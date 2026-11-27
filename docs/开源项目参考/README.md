@@ -38,6 +38,8 @@
 | TencentDB Agent Memory | [TencentCloud/TencentDB-Agent-Memory](https://github.com/TencentCloud/TencentDB-Agent-Memory) | 面向 AI Agent 团队的统一记忆中枢，提供分层记忆、Skill、Wiki 与 CodeGraph 四大资产 | 语义分层与白盒持久化实质重合；会话注入、混合检索与 Skill 部分重合；符号化短期记忆与多租户资产管理超出当前内置能力；写入闸门与有用性标注为本项目独有 | [tencentdb-agent-memory.md](tencentdb-agent-memory.md) |
 | WorkBuddy | 闭源 / 无公开仓库（[workbuddy.cn](https://www.workbuddy.cn/work/)） | 腾讯出品的 AI 办公工作台，以专家与专家团组织角色化与多智能体协作，CLI 侧提供脚本化工作流 | 技能实质重合；子代理委派、专家团与过程观察部分重合；成员互通与自主认领、脚本化编排、运行干预复用、市场分发与依赖授权引导超出当前内置能力 | [workbuddy.md](workbuddy.md) |
 | ZCode | [zai-org/ZCode](https://github.com/zai-org/ZCode) | Z.ai 官方开源 coding agent harness（Apache-2.0），桌面/Web/CLI/TUI 四形态，GLM-5.3 官方宿主 | 会话、子代理、受管浏览器、记忆、技能、MCP、用量、手机远程与模型接入实质重合；文件树、Git、执行模式、编辑历史与 AGENTS.md 注入部分重合；专家体系、技能门禁、任务工作区隔离为本项目独有；Goal、Wiki、定时与空闲任务、Bot、插件市场、Hooks、远程开发、编辑历史与多形态分列为对方独有 | [zcode.md](zcode.md) |
+| Qoder | 闭源 / 无公开仓库（[qoder.com](https://qoder.com/)，文档 [docs.qoder.com](https://docs.qoder.com/)） | 面向真实软件开发的 agentic coding 产品族，含桌面任务工作区、IDE、JetBrains 插件、CLI、Agent SDK、Cloud Agents、QoderWake 与企业档 | 会话、终端、文件与预览、受管浏览器、技能、MCP、记忆、Agent 与 Agent Team、子代理、用量实质重合；手机访问、隔离执行环境、轮次回滚、模型接入与执行模式部分重合；Plan 与 Goal、Automations、Cloud Agents、Agent SDK、QoderWake、企业治理、Repo Wiki 与知识层、Canvas、Computer Use 为对方独有；技能门禁、会话内卡片、记忆写入闸门与局域网直连为本项目独有 | [qoder.md](qoder.md) |
+| Better Harness | [QoderAI/better-harness](https://github.com/QoderAI/better-harness) | 跑在编码 Agent 宿主内的证据驱动审查工具（MIT），按五维 Agent Work Loop 评估并产出带证据边界的改进报告 | 技能供给、子代理取证与会话证据读取部分重合；五维评估与证据状态机、报告与 Harness Inspector、宿主适配矩阵、Harness as Code 与插件生命周期只读检查为本项目独有能力的反面（本项目无对应）；桌面宿主、编码工具面、专家团账本、全局记忆库与门禁为本项目独有 | [better-harness.md](better-harness.md) |
 
 ## 专题对照
 
