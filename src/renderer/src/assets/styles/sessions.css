@@ -580,117 +580,185 @@
     background: var(--color-desk-surface-subtle);
     color: var(--color-desk-accent);
   }
-/* 消息列、输入坞、扩展通知条、会话活动摘要条与 widget 文本块共用同一列宽，保证窗口变宽时纵向对齐。 */
+/* 消息列、输入坞、扩展通知条、会话阅读控制条与 widget 文本块共用同一列宽，保证窗口变宽时纵向对齐。 */
 .chat-column {
     width: 100%;
     /* 上限取设计宽度与可用宽度中的较小者，下限 62rem 保证中等窗口不被压缩。 */
     max-width: min(100%, max(62rem, var(--chat-column-max)));
   }
-/* 会话活动摘要条：对话区顶部的一条窄带，只有一行：左侧每类一枚胶囊（点击直达该类明细，浮层见下方 .session-activity-pop），
-     右侧是早期对话的整体折叠开关；因此展开与收起都不改变消息区的高度，也不影响正文的滚动与粘底判定。
-     底色留空、底线只画在消息列宽内：窄带与下方消息卡片左右同边，不再是一条全宽空带子中间浮着几个字。 */
+/* 会话阅读控制条：对话区顶部的一行窄带，只保留早期对话的整体折叠开关。
+     文件、技能、MCP、插件的计数与明细已移除，产物信息改由画布右侧的本轮产物块（.session-artifacts）
+     按回答归组展示。
+     底色留空、底线只画在消息列宽内：窄带与下方消息卡片左右同边。 */
 .session-activity {
     @apply shrink-0 px-4 py-1.5 sm:px-6;
   }
-/* 一行两端：左侧胶囊组占满剩余宽度，右侧对话折叠开关按内容宽度收在行尾；
-     没有活动时只剩开关，仍靠右对齐，位置不随活动有无左右跳。 */
+/* 只剩一个开关，靠右对齐：没有活动计数时位置不因有无内容而左右跳。 */
 .session-activity-row {
-    @apply flex min-w-0 items-center justify-between gap-2 border-b border-desk-line;
+    @apply flex min-w-0 items-center justify-end gap-2 border-b border-desk-line;
   }
-/* 分类胶囊组：每类一枚独立胶囊，窄窗口下只裁掉尾部，不换行、不撑高这一行。 */
-.session-activity-chips {
-    @apply flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden;
-  }
-/* 一枚分类胶囊：分类名用次要色、计数用正文色加粗，两者一眼分得开；
-     外观沿用输入坞用量 chip 的圆角细边规格，不为这一处另造一套视觉。 */
-.session-activity-chip {
-    @apply inline-flex shrink-0 items-baseline gap-1 rounded-full border px-2 py-0.5 text-2xs text-desk-muted transition-colors;
-    border-color: color-mix(in srgb, var(--color-desk-line-strong) 55%, transparent);
-    background: var(--color-desk-surface);
-  }
-/* 悬停整枚转强调色：胶囊里没有箭头，靠变色与 title 表达点一下就能看明细。 */
-.session-activity-chip:hover {
-    border-color: var(--color-desk-accent);
-    color: var(--color-desk-accent);
-  }
-/* 计数比分类名重一级，并保持等宽数字：数值变化时胶囊宽度不抖。 */
-.session-activity-chip-count {
-    @apply font-semibold tabular-nums text-desk-ink;
-  }
-.session-activity-chip:hover .session-activity-chip-count {
-    color: var(--color-desk-accent);
-  }
-/* 早期对话的整体折叠开关：与胶囊同高的安静文本按钮，不描边、不抢注意力，悬停才出底色。 */
+/* 折叠开关：不描边、不抢注意力的安静文本按钮，悬停才出底色。 */
 .session-activity-process {
     @apply inline-flex shrink-0 items-center gap-1 rounded-desk-sm px-1.5 py-1 text-2xs whitespace-nowrap text-desk-muted transition-colors;
   }
 .session-activity-process:hover {
     @apply bg-desk-surface-subtle text-desk-ink;
   }
-/* 明细浮层：定位与尺寸由锚定工具写入内联样式，这里只给外观与分层滚动；
-     Teleport 到 body，因此不参与工作区的布局与溢出裁切。 */
-.session-activity-pop {
-    position: fixed;
-    z-index: 40;
+/* 会话画布：对话列与右侧产物块同处一张画布，两者之间没有分割线、边框与背景色差。
+     窄窗口下产物块整体不渲染（见下方断点），对话列取回全部宽度。 */
+.session-canvas {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+  }
+.session-canvas-main {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+/* 本轮产物块：嵌在画布右侧留白里的悬浮信息块，不占列、不压正文、高度随内容自适应。
+     宽度与透明度一起过渡；外壳宽度归零时内层保持原宽，文字不在过渡期间重排。 */
+.session-artifacts {
+    position: sticky;
+    top: 20px;
+    display: flex;
+    width: 248px;
+    flex: none;
+    align-self: flex-start;
+    margin: 20px 28px 32px 0;
+    overflow: hidden;
+    transition:
+      width 280ms cubic-bezier(.22, 1, .36, 1),
+      margin 280ms cubic-bezier(.22, 1, .36, 1),
+      opacity 170ms ease,
+      transform 280ms cubic-bezier(.22, 1, .36, 1);
+  }
+.session-artifacts.is-collapsed {
+    width: 0;
+    margin-right: 0;
+    opacity: 0;
+    transform: translateX(10px);
+    pointer-events: none;
+  }
+.session-artifacts-inner {
+    width: 248px;
+    flex: none;
+  }
+/* 顶部摘要：状态图标、更新时间、摘要正文依次左对齐堆叠，不套卡片、不加底色。 */
+.sa-mark {
+    display: grid;
+    width: 16px;
+    height: 16px;
+    place-items: center;
+    color: var(--color-desk-success);
+  }
+.sa-mark svg {
+    width: 16px;
+    height: 16px;
+  }
+.sa-time {
+    margin-top: 10px;
+    color: var(--color-desk-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+.sa-summary {
+    display: -webkit-box;
+    margin-top: 6px;
+    overflow: hidden;
+    color: var(--color-desk-ink);
+    font-size: 12.5px;
+    line-height: 1.55;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+  }
+/* 分组：只有标题与列表，靠 22px 留白分段，不画分隔线。 */
+.sa-group {
+    margin-top: 22px;
+  }
+.sa-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0 0 9px;
+    color: var(--color-desk-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.4;
+  }
+.sa-list {
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-    border: 1px solid var(--color-desk-line-strong);
-    border-radius: var(--radius-desk-md);
-    background: var(--color-desk-surface);
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+/* 一条产物：20px 圆角图标底框 + 单行文本；可点项悬停出浅底，键盘焦点用统一强调色外环。 */
+.sa-item {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 9px;
+    padding: 3px 6px;
+    border: none;
+    border-radius: 5px;
+    background: none;
     color: var(--color-desk-ink);
-    box-shadow: var(--shadow-desk-pop);
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: left;
+    transition: background-color 140ms ease;
   }
-/* 明细区：浮层里唯一的滚动容器，四边内距一致（分类已由窄带胶囊选定，这里不再有页签栏）。 */
-.session-activity-panel {
-    @apply min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5;
+.sa-item.is-action {
+    cursor: pointer;
   }
-.session-activity-list {
-    @apply min-w-0 space-y-px;
+.sa-item.is-action:hover {
+    background: var(--color-desk-surface-subtle);
   }
-/* 一条明细：徽标列、路径与次数三段分开，各段之间留出固定间隔，不靠右对齐的 auto 撑开。
-     行内距保证约 26px 行高，长清单不会糊成一片。
-     行不可点，光标保持箭头，不显示可选中文本的 I 形光标。 */
-.session-activity-entry {
-    @apply relative flex w-full min-w-0 cursor-default items-center gap-2 rounded-desk-sm px-1.5 py-1 text-left text-desk-ink;
+.sa-item.is-action:focus-visible {
+    outline: 2px solid var(--color-desk-accent);
+    outline-offset: 1px;
   }
-/* 明细不可点：悬停只给浅底便于横着扫读，不改文字颜色，不暗示点击动作。 */
-.session-activity-entry:hover {
-    @apply bg-desk-surface-subtle;
-  }
-/* 行首操作徽标列：定宽两列字母，所有文件行的路径起点对齐，竖着扫一列就能分出改过与只读；
-     溢出直接裁掉而不是画到路径上；与路径的间隔由行的 gap 提供，这里不再加内距。 */
-.session-activity-badges {
-    @apply flex w-8 shrink-0 items-center gap-1 overflow-hidden;
-  }
-/* 状态字母：与右侧面板的文件列表同一规格——定宽、等宽、无底色，只靠颜色区分状态。 */
-.session-activity-badge {
-    @apply flex w-3.5 shrink-0 justify-center font-mono text-[11px] font-semibold;
-  }
-/* 改过的文件用警告色：与工具卡、diff 与文件列表的语义色保持同一套。 */
-.session-activity-badge.is-write {
-    color: var(--color-desk-warning);
-  }
-/* 只读过的文件退成中性色：一眼能看出这一行没动过文件。 */
-.session-activity-badge.is-read {
+.sa-box {
+    display: grid;
+    width: 20px;
+    height: 20px;
+    flex: none;
+    place-items: center;
+    border-radius: 4px;
+    background: var(--color-desk-surface-subtle);
     color: var(--color-desk-muted);
   }
-/* 文件名与目录合成一个路径块：内部间距比段间距小一档，读起来仍是一个路径，边界又分得清。 */
-.session-activity-entry-path {
-    @apply flex min-w-0 items-baseline gap-1.5;
+.sa-box svg {
+    width: 12px;
+    height: 12px;
   }
-/* 文件名：比目录亮一级，优先占宽，过长时才尾部省略。 */
-.session-activity-entry-label {
-    @apply min-w-0 truncate font-mono text-2xs;
-    color: inherit;
+/* 文件类弱化成一抹蓝：只表达类型分组，不占用状态语义色。 */
+.sa-box.is-file {
+    background: color-mix(in srgb, var(--color-desk-chart-1) 12%, transparent);
+    color: var(--color-desk-chart-1);
   }
-/* 所在目录：名称优先占宽，目录作为尾部提示被压缩（与右侧面板的文件列表一致）。 */
-.session-activity-entry-dir {
-    @apply max-w-[40%] shrink-0 truncate font-mono text-2xs text-desk-muted;
+.sa-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-/* 行尾次数：先靠左内距保证最少 12px 间隔，再在空间富余时推到行尾。 */
-.session-activity-entry-meta {
-    @apply ml-auto shrink-0 pl-3 text-2xs tabular-nums text-desk-muted;
+/* 窄窗口不给它留位置：对话内容优先，不拿产物块挤占阅读宽度。 */
+@media (max-width: 1179px) {
+    .session-artifacts {
+      display: none;
+    }
+  }
+@media (prefers-reduced-motion: reduce) {
+    .session-artifacts {
+      transition: none;
+    }
   }
 /*
    * 一轮对话：用户消息、折叠摘要行与展开后的各条 AI 消息；间距与消息列表一致，

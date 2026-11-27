@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责按项目读取会话列表、打开／新建／重载／删除会话、按会话读取历史（页、轮次与原文续段），监督 SDK 宿主、维护运行身份与占用，发送与中止、回退、压缩，投影聊天／工具／历史／活动与用量，管理会话内独立图片资料与编号标注，以及 SDK 扩展对话框、通知和 widget。
+负责按项目读取会话列表、打开／新建／重载／删除会话、按会话读取历史（页、轮次与原文续段），监督 SDK 宿主、维护运行身份与占用，发送与中止、回退、压缩，投影聊天／工具／历史／活动与用量，管理会话内独立图片资料与编号标注，以及 SDK 扩展对话框、通知和 widget。会话产物（子智能体、技能与 MCP、产出文件、网页查阅）按「一条回答」归组，嵌在画布右侧留白里展示，与右侧文件树面板互斥：面板展开时产物块收起让位。
 
 入口为侧栏、顶部栏的对话跳转入口、输入坞（含图片附件与标注）、聊天消息动作与资源重载。文件编辑器、终端、MCP 配置与供应商持久化属于其他模块；会话内 Agent 自己读写项目文件也不等于桌面文件编辑接口。
 
@@ -143,7 +143,9 @@
 | `src/renderer/src/sessions/components/ToolResultPreview.vue` | 工具结果的计数口径、命中内容、来源、历史状态与省略提示；只展示投影，不发起额外查询 |
 | `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex、OpenCode Go 账户额度展示、按需读取与手动刷新 |
 | `src/renderer/src/sessions/components/MemoryInjectionDialog.vue` | 记忆注入卡片：四个分段（适用偏好、语气风格、常驻约定、当前项目近况）以 tab 切换，点击条目展开摘要，被截断时记录条目按 ID、画像条目按领域、风格条目按 ID 只读取全文 |
-| `src/renderer/src/sessions/components/SessionActivityBar.vue` | 会话活动摘要和明细 |
+| `src/renderer/src/sessions/components/SessionActivityBar.vue` | 对话阅读控制：只保留早期对话的整体展开／折叠开关；文件、技能、MCP、插件的计数胶囊与明细浮层已移除，产物信息见 `SessionArtifactsRail.vue` |
+| `src/renderer/src/sessions/components/SessionArtifactsRail.vue` | 本轮产物块：按当前阅读轮列出子智能体、技能与 MCP、产出文件与网页查阅，顶部给更新时间与四行摘要；嵌在画布右侧留白，无容器与边框，右侧面板展开时整块收起 |
+| `src/renderer/src/sessions/round-artifacts.ts` | 一轮产物的纯函数派生：子智能体取自工具快照，技能取用户消息的技能块，MCP 按 `mcp__server__tool` 拆解，产出取 `activity.turns` 中同一轮次的写入事实，网页查阅取带 URL 的抓取调用 |
 | `src/renderer/src/sessions/components/ExtensionDialog.vue` | SDK 扩展交互队列的当前对话 |
 | `src/renderer/src/sessions/components/ExtensionNotificationBar.vue` | 扩展通知展示 |
 | `src/renderer/src/experts/components/ExpertSettingsSection.vue` | 「专家与专家团」插件详情：类型分段筛选与计数（只裁剪列表，不改变页面骨架）、专家与专家团共用一份行模板（类型与内置／自定义／覆盖内置来源由行内徽标表达；专家带能力范围与写入范围摘要、不可用技能与截断警示；专家团带可开团状态、团长与成员显示名）、创建动作跟随筛选（「全部」时并列、「专家」或「专家团」时只留主创建动作）、空态带主按钮、按来源合并的提示条（错误优先于提示）、加载诊断收在展开的折叠分组里且不随筛选裁剪、派生副本、内置专家的编辑（保存为覆盖定义）与「恢复默认」、新建与编辑入口、页尾折叠的默认能力分组、删除确认（删专家时列出引用它的团队） |
