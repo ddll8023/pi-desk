@@ -603,17 +603,20 @@
     flex: 1;
     flex-direction: column;
   }
-/* 本轮产物块：嵌在画布右侧留白里的悬浮信息块，不占列、不压正文、高度随内容自适应。
-     自身不设背景与边框，与画布同处一层底色，只在有产物时才占这块位置。
-     宽度与透明度一起过渡；外壳宽度归零时内层保持原宽，文字不在过渡期间重排。 */
+/* 会话快照：嵌在画布右侧留白里的常驻面板，与右侧文件树面板并排各占一列。
+     自身不设背景与边框，与画布同处一层底色；分组为空就不渲染该组，除环境外全空时整块不渲染。
+     高度锁在视口内：头部固定，摘要与各分组在 sa-body 里纵向滚动，数据再多也看得到全貌。
+     收起态不整块隅形，只留一条 34px 竖向入口；宽度过渡只在展开态参与。
+     是否渲染由 WorkspaceView 按画布实际宽度判定，样式里不再写视口断点。 */
 .session-artifacts {
     position: sticky;
     top: 20px;
     display: flex;
-    width: 248px;
+    width: 260px;
+    max-height: calc(100vh - 52px);
     flex: none;
     align-self: flex-start;
-    margin: 20px 28px 32px 0;
+    margin: 20px 24px 32px 0;
     overflow: hidden;
     transition:
       width 280ms cubic-bezier(.22, 1, .36, 1),
@@ -622,32 +625,124 @@
       transform 280ms cubic-bezier(.22, 1, .36, 1);
   }
 .session-artifacts.is-collapsed {
-    width: 0;
-    margin-right: 0;
-    opacity: 0;
-    transform: translateX(10px);
-    pointer-events: none;
+    width: 34px;
+    margin-right: 12px;
+    opacity: 1;
+    transform: none;
   }
-.session-artifacts-inner {
-    width: 248px;
+/* 竖向入口：图标在上、竖排文字在下；背景只在这枚按钮上，与画布仍同处一层。 */
+.sa-handle {
+    display: flex;
+    width: 34px;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 0 12px;
+    border: none;
+    border-radius: 8px;
+    background: var(--color-desk-surface-subtle);
+    color: var(--color-desk-muted);
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+.sa-handle svg {
+    width: 15px;
+    height: 15px;
     flex: none;
   }
-/* 顶部摘要：状态图标、更新时间、摘要正文依次左对齐堆叠，不套卡片、不加底色。 */
-.sa-mark {
+.sa-handle-text {
+    font-size: 11.5px;
+    line-height: 1.2;
+    letter-spacing: 0.08em;
+    writing-mode: vertical-rl;
+  }
+.sa-handle:hover {
+    color: var(--color-desk-ink);
+  }
+.sa-handle:focus-visible {
+    outline: 2px solid var(--color-desk-accent);
+    outline-offset: 2px;
+  }
+.session-artifacts-inner {
+    display: flex;
+    width: 260px;
+    max-height: 100%;
+    min-height: 0;
+    flex-direction: column;
+    flex: none;
+  }
+/* 滚动区：头部留在上面不随内容滑动，摘要与分组在这里滚动；滚动不会带动画布。 */
+.sa-body {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+/* 面板头部：状态图标、状态文字与更新时间一行，收起按钮贴右；这里是会话级状态的唯一入口。 */
+.sa-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+.sa-state {
     display: grid;
-    width: 16px;
-    height: 16px;
+    width: 15px;
+    height: 15px;
+    flex: none;
     place-items: center;
     color: var(--color-desk-success);
   }
-.sa-mark svg {
-    width: 16px;
-    height: 16px;
+.sa-state.is-running {
+    color: var(--color-desk-accent);
   }
-.sa-time {
-    margin-top: 10px;
+.sa-state.is-failed {
+    color: var(--color-desk-danger);
+  }
+.sa-state svg {
+    width: 15px;
+    height: 15px;
+  }
+.sa-state-text {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--color-desk-ink);
+    font-size: 12.5px;
+    font-weight: 500;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+.sa-toggle {
+    display: grid;
+    width: 20px;
+    height: 20px;
+    margin-left: auto;
+    flex: none;
+    place-items: center;
+    border: none;
+    border-radius: 4px;
+    background: none;
     color: var(--color-desk-muted);
-    font-size: 12px;
+    cursor: pointer;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+.sa-toggle svg {
+    width: 13px;
+    height: 13px;
+  }
+.sa-toggle:hover {
+    background: var(--color-desk-surface-subtle);
+    color: var(--color-desk-ink);
+  }
+.sa-toggle:focus-visible {
+    outline: 2px solid var(--color-desk-accent);
+    outline-offset: 1px;
+  }
+/* 顶部摘要：状态行下方的正文，不套卡片、不加底色。 */
+.sa-time {
+    color: var(--color-desk-muted);
+    font-size: 11.5px;
     font-variant-numeric: tabular-nums;
   }
 .sa-summary {
@@ -660,6 +755,61 @@
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
   }
+/* 分组标题：整行就是折叠开关，箭头在左，组名居中，右侧给条目数。 */
+.sa-group-toggle {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 4px;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--color-desk-muted);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    text-align: left;
+    transition: background-color 140ms ease, color 140ms ease;
+  }
+.sa-group-toggle:hover {
+    background: var(--color-desk-surface-subtle);
+    color: var(--color-desk-ink);
+  }
+.sa-group-toggle:focus-visible {
+    outline: 2px solid var(--color-desk-accent);
+    outline-offset: 1px;
+  }
+.sa-chevron {
+    width: 12px;
+    height: 12px;
+    flex: none;
+    transition: transform 140ms ease;
+  }
+.sa-group-toggle[aria-expanded="false"] .sa-chevron {
+    transform: rotate(-90deg);
+  }
+.sa-count {
+    margin-left: auto;
+    flex: none;
+    color: var(--color-desk-muted);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+/* 执行活动内的分节：技能、扩展工具、子智能体、MCP 各占一段，节间靠 14px 留白分隔。 */
+.sa-activity {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+.sa-subtitle {
+    margin: 0 0 6px;
+    color: var(--color-desk-muted);
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.02em;
+  }
 /* 分组：只有标题与列表，靠 22px 留白分段，不画分隔线。 */
 .sa-group {
     margin-top: 22px;
@@ -667,7 +817,6 @@
 .sa-title {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
     margin: 0 0 9px;
     color: var(--color-desk-muted);
@@ -735,14 +884,46 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-/* 窄窗口不给它留位置：对话内容优先，不拿产物块挤占阅读宽度。 */
-@media (max-width: 1179px) {
-    .session-artifacts {
-      display: none;
-    }
+/* 行尾元信息：写入次数、调用次数、命令耗时；固定不撑开文本列。 */
+.sa-meta {
+    margin-left: auto;
+    flex: none;
+    color: var(--color-desk-muted);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+/* 分组标题后的口径标注（如「第 N 轮」）：说明这一组只盖那个轮次，不与会话累计混看。 */
+.sa-hint {
+    color: var(--color-desk-muted);
+    font-size: 11px;
+    font-weight: 400;
+  }
+/* 计划项：勾完的弱化，进行中的用强调色，未开始的保持中性。 */
+.sa-box.is-plan {
+    background: none;
+    color: var(--color-desk-muted);
+  }
+.sa-item.is-active .sa-box.is-plan {
+    color: var(--color-desk-accent);
+  }
+.sa-item.is-active .sa-text {
+    color: var(--color-desk-ink);
+  }
+.sa-item.is-done .sa-box.is-plan {
+    color: var(--color-desk-success);
+  }
+.sa-item.is-done .sa-text {
+    color: var(--color-desk-muted);
+    text-decoration: line-through;
+  }
+/* 会话消息列：纵向滚动由 Tailwind 的 overflow-y-auto 提供，横向一概不滚。
+     长代码与表格各自在内部横向滚动，列本身不为内容让出宽度，否则底部会多出一条横向滚动条。 */
+.chat-scroll-area {
+    overflow-x: hidden;
   }
 @media (prefers-reduced-motion: reduce) {
-    .session-artifacts {
+    .session-artifacts,
+    .sa-handle {
       transition: none;
     }
   }
@@ -1333,6 +1514,8 @@
     font: inherit;
   }
 .markdown-table-scroll {
+    width: 100%;
+    min-width: 0;
     max-width: 100%;
     overflow-x: auto;
     border: 1px solid var(--color-desk-line);
@@ -1345,7 +1528,7 @@
     line-height: 1.65;
   }
 .markdown-body :is(th, td) {
-    min-width: 7rem;
+    min-width: 0;
     padding: 0.6875rem 0.875rem;
     border: 0;
     text-align: left;

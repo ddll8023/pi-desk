@@ -345,6 +345,8 @@ export interface SessionFileActivity {
   readonly label: string
   readonly reads: number
   readonly writes: number
+  /** 最近一次写入所在的轮次条目 ID；只读过未写过的文件为 null，界面据此排到后面且不可跳转。 */
+  readonly lastWriteTurn: string | null
 }
 
 export interface SessionSkillActivity {
@@ -383,9 +385,24 @@ export interface SessionTodoItem {
   readonly status: 'pending' | 'in_progress' | 'completed'
 }
 
-/** 会话当前那一份待办清单；不存在时为 null，不拿空数组冒充「已提交」。 */
-export interface SessionTodoList {
+/**
+ * 会话级计划：跨轮保留、由最近一次 `todo_write` 替换，
+ * 方便回到旧会话时直接看到「这个任务原本打算做什么」。
+ */
+export interface SessionPlanList {
   readonly items: readonly SessionTodoItem[]
+  /** 提交该份计划的轮次；无法归属时为 null。 */
+  readonly turnEntryId: string | null
+}
+
+/** 会话用到的来源：页面记地址，检索只记检索式，同一地址或检索式只保留一条。 */
+export interface SessionSourceRef {
+  readonly key: string
+  /** 页面地址；检索记录为 null，界面不给可点的假链接。 */
+  readonly url: string | null
+  readonly label: string
+  /** 产生该来源的轮次；无法归属时为 null。 */
+  readonly turnEntryId: string | null
 }
 
 /**
@@ -411,8 +428,10 @@ export interface SessionActivity {
    * 回合头展示与延续判定共用这一份口径，渲染端不自行汇总工具条目。
    */
   readonly turns: readonly SessionTurnFiles[]
-  /** 本轮待办清单：只取当前轮 `todo_write` 的结果，新一轮开始或提交空清单后为 null。 */
-  readonly todos: SessionTodoList | null
+  /** 会话级计划：跨轮保留，最近一次 `todo_write` 替换；从未提交过时为 null。 */
+  readonly plan: SessionPlanList | null
+  /** 来源聚合：会话内抓取过的页面与检索式，随检查点保存；无来源时为空数组。 */
+  readonly sources: readonly SessionSourceRef[]
   /**
    * 团队任务账本：团队模式根会话里最近一次 `team_board` 的结果；普通会话与非团长成员会话为 null。
    * 账本跨轮有效，不随新一轮开始清空。

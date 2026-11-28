@@ -52,6 +52,11 @@ export function isTerminalLinkOpenMode(value: unknown): value is TerminalLinkOpe
 /** 侧栏展开状态的上限；超出按最早记录丢弃，避免配置文件无界增长。 */
 export const MAX_EXPANDED_PROJECTS = 50
 
+/** 会话快照面板开合记录的会话数上限：只记最近用过的，避免偏好文件无界增长。 */
+export const MAX_ARTIFACTS_PANEL_SESSIONS = 50
+/** 会话键长度上限；只做完整性与容积防护，不解释键的构成。 */
+const MAX_SESSION_KEY_LENGTH = 200
+
 /**
  * 右侧面板宽度默认值与存储边界。
  * 默认宽度按“能容下两层目录名加图标”取值；边界只拒绝明显异常的宽度，实际拖拽范围由界面再收紧。
@@ -118,6 +123,8 @@ export interface UiPreferences {
   readonly showHiddenFiles: boolean
   /** 文件排除/隐藏规则列表（名称、相对路径或通配符）。 */
   readonly fileExcludePatterns: readonly string[]
+  /** 会话快照面板的开合记录：按会话各记一份，最新的在后；未记录的会话按展开处理。 */
+  readonly artifactsPanelOpenBySession: readonly { readonly sessionKey: string; readonly open: boolean }[]
   /** 任务合入后是否默认一并清理工作树；默认开。 */
   readonly gitAutoCleanWorktreeOnMerge: boolean
   /** 删除会话时是否清理该会话关联且无未提交改动的工作树；默认开。 */
@@ -139,6 +146,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
       || key === 'markdownDefaultView' || key === 'terminalLinkOpenMode'
       || key === 'showHiddenFiles' || key === 'fileExcludePatterns'
       || key === 'gitAutoCleanWorktreeOnMerge' || key === 'gitAutoCleanWorktreeOnSessionDelete'
+      || key === 'artifactsPanelOpenBySession'
   ))) return false
   if (typeof value.sidebarCollapsed !== 'boolean' || !isUiTheme(value.theme)) return false
   if (typeof value.showHiddenFiles !== 'boolean') return false
@@ -157,6 +165,17 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
     return false
   }
   if (!Array.isArray(value.fileExcludePatterns) || value.fileExcludePatterns.length > MAX_FILE_EXCLUDE_PATTERNS) {
+    return false
+  }
+  if (!Array.isArray(value.artifactsPanelOpenBySession)
+    || value.artifactsPanelOpenBySession.length > MAX_ARTIFACTS_PANEL_SESSIONS) {
+    return false
+  }
+  if (!value.artifactsPanelOpenBySession.every((entry) => (
+    isRecord(entry) && Object.keys(entry).every((key) => key === 'sessionKey' || key === 'open')
+      && typeof entry.sessionKey === 'string' && entry.sessionKey !== ''
+      && entry.sessionKey.length <= MAX_SESSION_KEY_LENGTH && typeof entry.open === 'boolean'
+  ))) {
     return false
   }
   return value.fileExcludePatterns.every((pattern) => (

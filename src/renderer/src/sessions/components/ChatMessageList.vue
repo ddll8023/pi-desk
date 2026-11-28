@@ -826,7 +826,7 @@ onBeforeUnmount(() => {
     <!-- 底部留白让出浮动「回到底部」条的高度，卡片与最后一行不被它盖住。 -->
     <div
       ref="scroller"
-      class="scroll-area min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-12 sm:px-6 [overflow-anchor:none]"
+      class="scroll-area chat-scroll-area min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-12 sm:px-6 [overflow-anchor:none]"
       @scroll.passive="onScroll"
       @wheel.passive="onWheel"
       @pointerdown="onScrollerPointerDown"

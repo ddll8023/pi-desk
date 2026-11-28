@@ -18,10 +18,11 @@
  * 因此接受「首轮命令仍可改文件」这一残留风险。
  */
 import type { ExtensionAPI, ExtensionFactory, SessionEntry } from '@earendil-works/pi-coding-agent'
-import type { SessionTodoItem, SessionTodoList } from '../shared/runtime-api'
+import type { SessionTodoItem } from '../shared/runtime-api'
 
 /** 工具结果 details 多一个版本号；条目形状与渲染端共用同一份定义，不在这里重复声明。 */
-export interface TodoListDetails extends SessionTodoList {
+export interface TodoListDetails {
+  readonly items: readonly SessionTodoItem[]
   readonly version: 1
 }
 

@@ -97,7 +97,8 @@ export interface SettingsSectionTarget {
  */
 export function resolveSettingsSection(value: string): SettingsSectionTarget | null {
   if (Object.hasOwn(PLUGIN_SECTION_ALIASES, value)) {
-    return { section: 'plugins', pluginId: PLUGIN_SECTION_ALIASES[value] }
+    // 索引签名可能给出 undefined；别名命中却没有值时同样按「只选中插件分节」处理。
+    return { section: 'plugins', pluginId: PLUGIN_SECTION_ALIASES[value] ?? null }
   }
   if (value === 'plugins') return { section: 'plugins', pluginId: null }
   const known = SETTINGS_NAV_GROUPS.some(group => group.items.some(item => item.id === value))

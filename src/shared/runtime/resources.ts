@@ -753,8 +753,13 @@ export function isHistoryQuery(value: unknown): value is HistoryQuery {
 export function isSessionActivity(value: unknown): value is SessionActivity {
   if (!isRecord(value)) return false
   const counted = (row: unknown): row is Record<string, unknown> => isRecord(row) && isCount(row.count)
+  const todoItems = (items: unknown): boolean => Array.isArray(items) && items.length <= 50
+    && items.every(item => isRecord(item) && typeof item.text === 'string' && item.text !== ''
+      && ['pending', 'in_progress', 'completed'].includes(String(item.status)))
+  const optionalTurn = (turn: unknown): boolean => turn === null || (typeof turn === 'string' && turn !== '')
   return Array.isArray(value.files) && value.files.every(row => isRecord(row)
-      && typeof row.key === 'string' && typeof row.label === 'string' && isCount(row.reads) && isCount(row.writes))
+      && typeof row.key === 'string' && typeof row.label === 'string' && isCount(row.reads) && isCount(row.writes)
+      && optionalTurn(row.lastWriteTurn))
     && Array.isArray(value.skills) && value.skills.every(row => counted(row) && typeof row.name === 'string'
       && ['command', 'file', 'host'].includes(String(row.source)) && (row.location === null || typeof row.location === 'string'))
     && Array.isArray(value.mcp) && value.mcp.every(row => counted(row) && typeof row.server === 'string'
@@ -767,10 +772,11 @@ export function isSessionActivity(value: unknown): value is SessionActivity {
       && (row.judgement === null || (isRecord(row.judgement)
         && ['continuation', 'new_task'].includes(String(row.judgement.verdict))
         && ['wording', 'file-reference'].includes(String(row.judgement.signal)))))
-    && (value.todos === null || (isRecord(value.todos) && Array.isArray(value.todos.items)
-      && value.todos.items.length <= 50 && value.todos.items.every(item => isRecord(item)
-        && typeof item.text === 'string' && item.text !== ''
-        && ['pending', 'in_progress', 'completed'].includes(String(item.status)))))
+    && (value.plan === null || (isRecord(value.plan) && todoItems(value.plan.items)
+      && optionalTurn(value.plan.turnEntryId)))
+    && Array.isArray(value.sources) && value.sources.length <= 50 && value.sources.every(row => isRecord(row)
+      && typeof row.key === 'string' && row.key !== '' && typeof row.label === 'string'
+      && (row.url === null || typeof row.url === 'string') && optionalTurn(row.turnEntryId))
     && (value.teamBoard === null || (isRecord(value.teamBoard)
       && typeof value.teamBoard.goal === 'string' && Array.isArray(value.teamBoard.items)
       && value.teamBoard.items.every(item => isRecord(item))))

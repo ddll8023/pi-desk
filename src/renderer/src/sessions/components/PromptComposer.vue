@@ -34,7 +34,6 @@ import RuntimeModelSelect from '../../providers/components/RuntimeModelSelect.vu
 import UsageDetailDialog from './UsageDetailDialog.vue'
 import MemoryInjectionDialog from './MemoryInjectionDialog.vue'
 import PromptImageMaterials from './PromptImageMaterials.vue'
-import TodoPanel from './TodoPanel.vue'
 import TeamPanel from './TeamPanel.vue'
 import TeamMemberDialog from './TeamMemberDialog.vue'
 import { useTeamPanelStore } from '../stores/team-panel'
@@ -1898,9 +1897,6 @@ onMounted(() => {
           @remove="removeImage"
           @change="updateImageAnnotations"
         />
-
-        <!-- 待办清单：标准模式提交后贴在输入坞上方；快速模式没有这个工具，永远不会出现。 -->
-        <TodoPanel :todos="runtimeStore.activity?.todos ?? null" />
 
         <!-- 团队面板：只在团队会话里读取成员清单与账本；普通会话整块不渲染。 -->
         <TeamPanel

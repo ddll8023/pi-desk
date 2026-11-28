@@ -27,6 +27,7 @@ import {
   DEFAULT_FILE_EXCLUDE_PATTERNS,
   DEFAULT_QUICK_SEND_MESSAGES,
   DEFAULT_RIGHT_PANEL_WIDTH,
+  MAX_ARTIFACTS_PANEL_SESSIONS,
   MAX_EXPANDED_PROJECTS,
   MAX_FILE_EXCLUDE_PATTERNS,
   MAX_FILE_EXCLUDE_PATTERN_LENGTH,
@@ -95,7 +96,9 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   // 合入后默认清理工作树：与既有合入弹窗的默认勾选一致，不改变已有行为；弹窗里仍可改。
   gitAutoCleanWorktreeOnMerge: true,
   // 删除会话时只清理无未提交改动的关联工作树，默认开启以免残留堆积。
-  gitAutoCleanWorktreeOnSessionDelete: true
+  gitAutoCleanWorktreeOnSessionDelete: true,
+  // 会话快照面板的开合记录：空数组即所有会话都按默认展开。
+  artifactsPanelOpenBySession: []
 }
 
 /** 窗口状态默认值；位置为 null 表示交给窗口自行居中。 */
@@ -362,8 +365,30 @@ function sanitizeUiPreferences(value: unknown): UiPreferences {
       : DEFAULT_UI_PREFERENCES.gitAutoCleanWorktreeOnMerge,
     gitAutoCleanWorktreeOnSessionDelete: typeof value.gitAutoCleanWorktreeOnSessionDelete === 'boolean'
       ? value.gitAutoCleanWorktreeOnSessionDelete
-      : DEFAULT_UI_PREFERENCES.gitAutoCleanWorktreeOnSessionDelete
+      : DEFAULT_UI_PREFERENCES.gitAutoCleanWorktreeOnSessionDelete,
+    artifactsPanelOpenBySession: sanitizeArtifactsPanelOpen(value.artifactsPanelOpenBySession)
   }
+}
+
+/**
+ * 会话快照面板开合清洗：只保留非空键与布尔值，同一会话只留最后一条，并截到上限；
+ * 缺失或非数组时回退到空记录（全部会话按展开处理）。
+ */
+function sanitizeArtifactsPanelOpen(value: unknown): readonly { readonly sessionKey: string; readonly open: boolean }[] {
+  if (!Array.isArray(value)) return DEFAULT_UI_PREFERENCES.artifactsPanelOpenBySession
+  const accepted = new Map<string, boolean>()
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null) continue
+    const record = entry as Record<string, unknown>
+    const sessionKey = record.sessionKey
+    const open = record.open
+    if (typeof sessionKey !== 'string' || sessionKey === '' || typeof open !== 'boolean') continue
+    accepted.delete(sessionKey)
+    accepted.set(sessionKey, open)
+  }
+  return [...accepted.entries()]
+    .slice(-MAX_ARTIFACTS_PANEL_SESSIONS)
+    .map(([sessionKey, open]) => ({ sessionKey, open }))
 }
 
 /**

@@ -57,6 +57,10 @@ export async function setUiPreferences(ui: UiPreferences): Promise<PreferencesRe
       terminalLinkOpenMode: ui.terminalLinkOpenMode,
       showHiddenFiles: ui.showHiddenFiles,
       fileExcludePatterns: [...ui.fileExcludePatterns],
+      artifactsPanelOpenBySession: ui.artifactsPanelOpenBySession.map(entry => ({
+        sessionKey: entry.sessionKey,
+        open: entry.open
+      })),
       gitAutoCleanWorktreeOnMerge: ui.gitAutoCleanWorktreeOnMerge,
       gitAutoCleanWorktreeOnSessionDelete: ui.gitAutoCleanWorktreeOnSessionDelete
     })

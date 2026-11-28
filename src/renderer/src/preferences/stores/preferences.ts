@@ -16,6 +16,7 @@ import {
   DEFAULT_FILE_EXCLUDE_PATTERNS,
   DEFAULT_QUICK_SEND_MESSAGES,
   DEFAULT_RIGHT_PANEL_WIDTH,
+  MAX_ARTIFACTS_PANEL_SESSIONS,
   MAX_FILE_EXCLUDE_PATTERNS,
   MAX_FILE_EXCLUDE_PATTERN_LENGTH,
   MAX_RIGHT_PANEL_WIDTH,
@@ -51,6 +52,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const rightPanelOpen = ref(true)
   /** 右侧面板宽度（像素）；拖拽期间由组件本地接管，松手后才走这里持久化。 */
   const rightPanelWidth = ref(DEFAULT_RIGHT_PANEL_WIDTH)
+  /** 会话快照面板开合记录：按会话键各记一份，最新在后；未记录的会话按展开处理。 */
+  const artifactsPanelOpenBySession = ref<readonly { readonly sessionKey: string; readonly open: boolean }[]>([])
   /** 右侧面板当前页签：文件树或源代码管理；切换只换内容，不改宽度与开合。 */
   const rightPanelTab = ref<RightPanelTab>('files')
   /** Markdown 文件新标签的默认视图；只影响新打开的标签，已打开的保持各自当前视图。 */
@@ -106,6 +109,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
       fileExcludePatterns.value = [...result.data.fileExcludePatterns]
       gitAutoCleanWorktreeOnMerge.value = result.data.gitAutoCleanWorktreeOnMerge
       gitAutoCleanWorktreeOnSessionDelete.value = result.data.gitAutoCleanWorktreeOnSessionDelete
+      artifactsPanelOpenBySession.value = [...result.data.artifactsPanelOpenBySession]
     } else actionError.value = result.error
     if (quickSend.ok) quickSendMessages.value = [...quickSend.data.messages]
     if (autoUpdate.ok) extensionAutoUpdate.value = autoUpdate.data.enabled
@@ -135,11 +139,32 @@ export const usePreferencesStore = defineStore('preferences', () => {
     void persistUi()
   }
 
+  /** 该会话的会话快照面板是否展开；未登记会话或没有记录时按展开处理。 */
+  function isArtifactsPanelOpen(sessionKey: string | null): boolean {
+    if (sessionKey === null) return true
+    return artifactsPanelOpenBySession.value.find(entry => entry.sessionKey === sessionKey)?.open ?? true
+  }
+
+  /**
+   * 记录会话快照面板开合：本地立即生效，最新的放末尾并裁到上限；
+   * 保存失败只提示，不回滚用户操作。未登记会话（新对话草稿）不落记录，统一按展开处理。
+   */
+  function setArtifactsPanelOpen(sessionKey: string | null, next: boolean): void {
+    if (sessionKey === null || isArtifactsPanelOpen(sessionKey) === next) return
+    const kept = artifactsPanelOpenBySession.value.filter(entry => entry.sessionKey !== sessionKey)
+    artifactsPanelOpenBySession.value = [...kept, { sessionKey, open: next }].slice(-MAX_ARTIFACTS_PANEL_SESSIONS)
+    void persistUi()
+  }
+
+  /** 切换会话快照面板开合。 */
+  function toggleArtifactsPanel(sessionKey: string | null): void {
+    setArtifactsPanelOpen(sessionKey, !isArtifactsPanelOpen(sessionKey))
+  }
+
   /**
    * 保存当前完整界面偏好；保存期间再次变化只排队一次补写。
    * 主进程返回的是规范化后的值，保存成功才用它覆盖本地状态。
-   */
-  async function persistUi(): Promise<void> {
+   */  async function persistUi(): Promise<void> {
     if (saving !== null) {
       saveQueued = true
       return
@@ -156,6 +181,10 @@ export const usePreferencesStore = defineStore('preferences', () => {
       terminalLinkOpenMode: terminalLinkOpenMode.value,
       showHiddenFiles: showHiddenFiles.value,
       fileExcludePatterns: [...fileExcludePatterns.value],
+      artifactsPanelOpenBySession: artifactsPanelOpenBySession.value.map(entry => ({
+        sessionKey: entry.sessionKey,
+        open: entry.open
+      })),
       gitAutoCleanWorktreeOnMerge: gitAutoCleanWorktreeOnMerge.value,
       gitAutoCleanWorktreeOnSessionDelete: gitAutoCleanWorktreeOnSessionDelete.value
     }
@@ -177,6 +206,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
       fileExcludePatterns.value = [...result.data.fileExcludePatterns]
       gitAutoCleanWorktreeOnMerge.value = result.data.gitAutoCleanWorktreeOnMerge
       gitAutoCleanWorktreeOnSessionDelete.value = result.data.gitAutoCleanWorktreeOnSessionDelete
+      artifactsPanelOpenBySession.value = [...result.data.artifactsPanelOpenBySession]
     })()
     saving = pending
     await pending
@@ -391,6 +421,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     fileExcludePatterns,
     gitAutoCleanWorktreeOnMerge,
     gitAutoCleanWorktreeOnSessionDelete,
+    artifactsPanelOpenBySession,
     quickSendMessages,
     quickSendView,
     extensionAutoUpdate,
@@ -403,6 +434,9 @@ export const usePreferencesStore = defineStore('preferences', () => {
     initialize,
     isProjectExpanded,
     setProjectExpanded,
+    isArtifactsPanelOpen,
+    setArtifactsPanelOpen,
+    toggleArtifactsPanel,
     setSidebarCollapsed,
     toggleSidebar,
     setRightPanelOpen,

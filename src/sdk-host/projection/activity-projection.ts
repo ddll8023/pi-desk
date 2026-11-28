@@ -27,7 +27,7 @@ import { createHash } from 'node:crypto'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { ToolArgSummaryEntry, ToolExecution, SkillActivitySource, SessionActivity,
   SessionFileActivity, SessionSkillActivity, SessionMcpActivity, SessionPluginActivity,
-  SessionTurnFiles, SessionTodoList, SessionContinuation } from '../../shared/runtime-api'
+  SessionTurnFiles, SessionPlanList, SessionSourceRef, SessionContinuation } from '../../shared/runtime-api'
 import { TODO_TOOL_NAME, parseTodoListDetails } from '../todo-list'
 import { TEAM_BOARD_TOOL_NAME, parseTeamBoardDetails } from '../../shared/team-board-api'
 import type { TeamBoard } from '../../shared/team-board-api'
@@ -69,8 +69,20 @@ const PATH_ARG_KEYS: readonly string[] = ['path', 'file_path', 'filePath', 'note
 const TURN_FILES_MAX_TURNS = 50
 const TURN_FILES_MAX_PER_TURN = 20
 
+/** 来源行上限：只保留最近的若干条，够回答「这次用过哪些页面」即可。 */
+const SOURCE_ROWS_MAX = 30
+/** 来源标签截断长度：宿主给出与面板同口径的短标签，渲染端不再二次拼接。 */
+const SOURCE_LABEL_CHARS = 56
+
+/** 只有这几个内置工具携带来源参数；MCP 工具与扩展工具不参与来源聚合。 */
+const SOURCE_TOOL_KINDS: Readonly<Record<string, 'page' | 'search'>> = {
+  fetch_content: 'page',
+  browser_navigate: 'page',
+  web_search: 'search'
+}
+
 /** 活动折叠语义变化时递增；不与 SDK 版本或绑定代际混用。 */
-export const ACTIVITY_STATE_VERSION = 3
+export const ACTIVITY_STATE_VERSION = 4
 
 export interface ActivityCommandState {
   readonly id: string
@@ -86,6 +98,14 @@ export interface ActivityToolState {
   readonly argsText: string | null
   /** 该调用所属轮次（该轮用户消息的条目 ID）；无法归属时为 null，不推到相邻轮次。 */
   readonly turnEntryId: string | null
+  /** 该调用携带的来源参数（页面地址或检索式）；只存这一个值，不存完整参数。 */
+  readonly sourceArg?: ActivitySourceArg | null
+}
+
+/** 会话级来源参数：页面地址或检索式；两类来自不同的工具参数键。 */
+export interface ActivitySourceArg {
+  readonly kind: 'page' | 'search'
+  readonly value: string
 }
 
 /** 已处理日志前缀的独立轻量快照，不含实时补充或原始条目引用。 */
@@ -101,8 +121,8 @@ export interface ActivityCheckpointState {
   readonly incomplete: boolean
   /** 已处理前缀末尾所在的轮次；恢复后继续追加条目时靠它把新调用归回正确轮次。 */
   readonly currentTurn: string | null
-  /** 待办清单：当前轮的 `todo_write` 结果，随检查点保存，恢复后不依赖重放。 */
-  readonly todos: SessionTodoList | null
+  /** 会话级计划：跨轮保留的最近一次 `todo_write`。 */
+  readonly plan: SessionPlanList | null
   /** 团队任务账本：最近一次 `team_board` 结果；账本跨轮有效，不随新一轮开始清空。 */
   readonly teamBoard: TeamBoard | null
   /** 成员轮次记录：宿主写入的观测事实，跨轮有效且只保留最近若干轮。 */
@@ -119,7 +139,8 @@ export interface SessionActivityCache {
     tools: readonly ToolExecution[],
     projectPath: string | null,
     turnOf: (toolCallId: string) => string | null,
-    judgements: ReadonlyMap<string, SessionContinuation>
+    judgements: ReadonlyMap<string, SessionContinuation>,
+    sourceOf: (toolCallId: string) => ActivitySourceArg | null
   ): SessionActivity
 }
 
@@ -144,12 +165,34 @@ interface FileBucket {
   readonly label: string
   reads: number
   writes: number
+  /** 最近一次写入所在轮次；只读文件为 null。 */
+  lastWriteTurn: string | null
 }
 
 interface McpBucket {
   readonly server: string
   readonly tools: Map<string, number>
   count: number
+}
+
+/** 从调用参数里取来源参数：只认内置的三个来源工具，MCP 与扩展工具不参与。 */
+function sourceArgOf(toolName: string, args: Record<string, unknown>): ActivitySourceArg | null {
+  const kind = SOURCE_TOOL_KINDS[toolName]
+  if (kind === undefined) return null
+  const raw = kind === 'page' ? args.url : args.query
+  if (typeof raw !== 'string') return null
+  const value = raw.trim()
+  return value === '' ? null : { kind, value }
+}
+
+/** 来源标签：去掉协议与结尾斜杠，窄栏里一眼能认出是哪一页。 */
+function linkLabel(url: string): string {
+  return url.replace(/^https?:\/\//iu, '').replace(/\/+$/u, '')
+}
+
+function clipLabel(text: string): string {
+  const flat = text.replace(/\s+/gu, ' ').trim()
+  return flat.length <= SOURCE_LABEL_CHARS ? flat : `${flat.slice(0, SOURCE_LABEL_CHARS)}…`
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -293,13 +336,16 @@ export function createSessionActivityCache(): SessionActivityCache {
   let toolEntries = new Map<string, { readonly source: ToolExecution; readonly facts: ToolFacts }>()
 
   return {
-    derive(commands, tools, projectPath, turnOf, judgements) {
+    derive(commands, tools, projectPath, turnOf, judgements, sourceOf) {
       const files = new Map<string, FileBucket>()
       // 轮次改动：外层键是轮次身份，内层键是路径键；只收写入事实。
       const turnFiles = new Map<string, Map<string, { label: string; writes: number }>>()
       const skills = new Map<string, { readonly name: string; readonly source: SkillActivitySource; readonly location: string | null; count: number }>()
       const servers = new Map<string, McpBucket>()
       const plugins = new Map<string, number>()
+      // 来源：按地址或检索式去重，保留出现顺序，条目数封顶。
+      const sources: SessionSourceRef[] = []
+      const sourceKeys = new Set<string>()
 
       const addSkill = (name: string, source: SkillActivitySource, location: string | null): void => {
         if (name === '') return
@@ -330,7 +376,8 @@ export function createSessionActivityCache(): SessionActivityCache {
             key: described.key,
             label: described.label,
             reads: 0,
-            writes: 0
+            writes: 0,
+            lastWriteTurn: null
           }
           if (facts.file.mode === 'read') bucket.reads += 1
           else bucket.writes += 1
@@ -338,10 +385,24 @@ export function createSessionActivityCache(): SessionActivityCache {
           if (facts.file.mode === 'write') {
             const turnEntryId = turnOf(tool.toolCallId)
             if (turnEntryId !== null) {
+              bucket.lastWriteTurn = turnEntryId
               const perTurn = turnFiles.get(turnEntryId) ?? new Map<string, { label: string; writes: number }>()
               perTurn.set(described.key, { label: described.label, writes: (perTurn.get(described.key)?.writes ?? 0) + 1 })
               turnFiles.set(turnEntryId, perTurn)
             }
+          }
+        }
+        const source = sourceOf(tool.toolCallId)
+        if (source !== null) {
+          const key = source.kind === 'page' ? source.value : `search:${source.value}`
+          if (!sourceKeys.has(key)) {
+            sourceKeys.add(key)
+            sources.push({
+              key,
+              url: source.kind === 'page' ? source.value : null,
+              label: source.kind === 'page' ? linkLabel(source.value) : `搜索 ${clipLabel(source.value)}`,
+              turnEntryId: turnOf(tool.toolCallId)
+            })
           }
         }
         if (facts.skill !== null) addSkill(facts.skill.name, 'file', facts.skill.location)
@@ -366,7 +427,8 @@ export function createSessionActivityCache(): SessionActivityCache {
           key: bucket.key,
           label: bucket.label,
           reads: bucket.reads,
-          writes: bucket.writes
+          writes: bucket.writes,
+          lastWriteTurn: bucket.lastWriteTurn
         }))
 
       const skillRows: SessionSkillActivity[] = [...skills.values()]
@@ -411,8 +473,9 @@ export function createSessionActivityCache(): SessionActivityCache {
         mcp: mcpRows,
         plugins: pluginRows,
         turns: turnRows,
-        // 待办清单与团队账本来自工具结果载荷，不进入工具条目。
-        todos: null,
+        // 待办计划与团队账本来自工具结果载荷，不进入工具条目。
+        plan: null,
+        sources: sources.slice(-SOURCE_ROWS_MAX),
         teamBoard: null,
         teamRuns: [],
         continuation: null,
@@ -481,7 +544,10 @@ export class ActivityProjection {
   private liveTools = new Map<string, ToolExecution>()
   private commands: ActivityCommandState[] = []
   private skills = new Map<string, SessionSkillActivity>()
-  private todos: SessionTodoList | null = null
+  /** 会话级计划：跨轮保留，只由最近一次 `todo_write` 结果替换。 */
+  private plan: SessionPlanList | null = null
+  /** 工具调用 ID → 来源参数；与工具条目分存，不扩大工具展示对象。 */
+  private sourceByTool = new Map<string, ActivitySourceArg>()
   private teamBoard: TeamBoard | null = null
   private teamRuns: TeamMemberRun[] = []
   /**
@@ -512,7 +578,9 @@ export class ActivityProjection {
       this.currentTurn = state.currentTurn ?? null
       this.commands = state.commands.map(command => ({ ...command }))
       this.skills = new Map(state.skills.map(skill => [`${skill.source}:${skill.name}:${skill.location}`, { ...skill }]))
-      this.todos = state.todos ?? null
+      this.plan = state.plan ?? null
+      this.sourceByTool = new Map(state.tools.flatMap(tool => (tool.sourceArg === undefined || tool.sourceArg === null
+        ? [] : [[tool.toolCallId, tool.sourceArg] as const])))
       this.teamBoard = state.teamBoard ?? null
       this.teamRuns = [...(state.teamRuns ?? [])]
       this.evidence = new Set(state.evidence)
@@ -544,6 +612,8 @@ export class ActivityProjection {
     const args = isRecord(input) ? input : {}
     const path = PATH_ARG_KEYS.map(key => args[key]).find(value => typeof value === 'string')
     const argsText = typeof path === 'string' ? JSON.stringify({ path }) : previous?.argsText ?? null
+    const sourceArg = sourceArgOf(name, args)
+    if (sourceArg !== null) this.sourceByTool.set(id, sourceArg)
     const nextPhase = phase === 'unknown' ? previous?.phase ?? phase : phase
     if (previous?.toolName === name && previous.phase === nextPhase && previous.argsText === argsText) return
     tools.set(id, activityTool({ toolCallId: id, toolName: name, phase: nextPhase, argsText,
@@ -587,10 +657,10 @@ export class ActivityProjection {
     }
     const derived = this.cache.derive(this.commands, [...tools.values()].filter(tool => tool.phase === 'succeeded'),
       projectPath, toolCallId => this.turnByTool.get(toolCallId) ?? null,
-      this.judgementByTurn)
+      this.judgementByTurn, toolCallId => this.sourceByTool.get(toolCallId) ?? null)
     const skills = [...derived.skills, ...this.skills.values()].sort(byCountThenName(item => item.name))
     this.view = { ...derived, skills, skillCount: skills.length,
-      todos: this.todos,
+      plan: this.plan,
       teamBoard: this.teamBoard,
       teamRuns: this.teamRuns,
       continuation: this.continuation,
@@ -610,12 +680,13 @@ export class ActivityProjection {
       tailEntryId: this.lastEntry?.id ?? null, prefixHash: this.prefixHash,
       tools: [...this.tools.values()].map(tool => ({ toolCallId: tool.toolCallId,
         toolName: tool.toolName, phase: tool.phase, argsText: tool.argsText,
-        turnEntryId: this.turnByTool.get(tool.toolCallId) ?? null })),
+        turnEntryId: this.turnByTool.get(tool.toolCallId) ?? null,
+        sourceArg: this.sourceByTool.get(tool.toolCallId) ?? null })),
       commands: this.commands.map(command => ({ ...command })),
       skills: [...this.skills.values()].map(skill => ({ ...skill })),
       evidence: [...this.evidence], incomplete: this.incomplete,
       currentTurn: this.currentTurn,
-      todos: this.todos,
+      plan: this.plan,
       teamBoard: this.teamBoard,
       teamRuns: this.teamRuns
     }
@@ -628,9 +699,9 @@ export class ActivityProjection {
     this.prefixHash = EMPTY_ACTIVITY_PREFIX
     this.lastEntry = null
     this.tools.clear(); this.liveTools.clear(); this.commands = []; this.skills.clear()
-    this.turnByTool.clear(); this.currentTurn = null
+    this.turnByTool.clear(); this.sourceByTool.clear(); this.currentTurn = null
     this.evidence.clear()
-    this.todos = null
+    this.plan = null
     this.teamBoard = null
     this.teamRuns = []
     this.pendingContinuation = null
@@ -677,8 +748,7 @@ export class ActivityProjection {
       // 先切换当前轮：即使该条不是技能调用，后续工具调用也要归到这一轮。
       if (this.currentTurn !== id) {
         this.currentTurn = id
-        // 清单按轮生效：新一轮开始就清掉上一轮的，避免面板显示早已完成的旧清单。
-        if (this.todos !== null) { this.todos = null; this.dirty = true }
+        // 新一轮出现只重排有轮的临时事实；会话级计划跨轮保留，不在这里清。
         // 新轮次出现才把暂存判定归档：此刻该轮条目 ID 才真实存在。
         if (this.pendingContinuation !== null) {
           this.judgementByTurn.set(id, this.pendingContinuation)
@@ -705,14 +775,14 @@ export class ActivityProjection {
     this.pendingContinuation = value
   }
 
-  /** 待办清单只认本工具的结果，且只写当前轮：迟到的旧轮结果不覆盖本轮。 */
+  /** 会话级计划：只认本工具的结果，迟到旧轮的结果不覆盖当前计划。 */
   private recordTodos(toolName: string, details: unknown, toolCallId: string): void {
     if (toolName !== TODO_TOOL_NAME) return
     const parsed = parseTodoListDetails(details)
     if (parsed === null) return
     const turn = this.turnByTool.get(toolCallId)
     if (turn !== undefined && this.currentTurn !== null && turn !== this.currentTurn) return
-    this.todos = { items: parsed.items }
+    this.plan = { items: parsed.items, turnEntryId: turn ?? this.currentTurn }
     this.dirty = true
   }
 

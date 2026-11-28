@@ -53,7 +53,8 @@ const PLUGIN_SETTINGS_VIEWS: Readonly<Record<string, Component>> = {
 }
 
 const settingsView = computed<Component | null>(() => (
-  Object.hasOwn(PLUGIN_SETTINGS_VIEWS, props.pluginId) ? PLUGIN_SETTINGS_VIEWS[props.pluginId] : null
+  // `Object.hasOwn` 已在运行时收窄，但索引签名仍可能给出 undefined；缺失与未登记同按「没有视图」处理。
+  Object.hasOwn(PLUGIN_SETTINGS_VIEWS, props.pluginId) ? PLUGIN_SETTINGS_VIEWS[props.pluginId] ?? null : null
 ))
 </script>
 

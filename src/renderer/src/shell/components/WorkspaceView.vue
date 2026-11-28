@@ -4,15 +4,15 @@
   面板层只显示活动标签，隐藏用 visibility 而不是 display：面板始终保持真实尺寸，
   输入框量高与终端尺寸测量在隐藏状态下也成立。运行中终端跨项目保留视图，
   退出终端仅在查看时恢复画面；文件与浏览器面板各自保持挂载，切回来仍是同一份编辑内容或页面渲染状态。
-  对话面板内分两栏：左列是通知条、消息列表与输入坞，右列是本轮产物块；
-  产物块占画布右侧留白且不压正文，右侧文件树面板展开时整块收起。
+  对话面板内分两栏：左列是通知条、消息列表与输入坞，右列是会话快照面板；
+  快照面板与右侧文件树面板并排各占一列，画布宽度不足时整块不渲染，避免挤压正文。
   支持左右双屏分栏模式：受管浏览器处于分屏时，左侧固定保持当前会话活跃，右侧渲染浏览器工作台。
   标签与命令的意图在这里转交对应 Store；打开会话仍经标签意图交给会话 Store。
   浏览器批注交付在这里核对来源、目标项目与标签身份，切到目标后由输入坞复核并合并草稿，不自动发送。
 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import ChatMessageList from '../../sessions/components/ChatMessageList.vue'
 import SessionArtifactsRail from '../../sessions/components/SessionArtifactsRail.vue'
 import ExtensionNotificationBar from '../../sessions/components/ExtensionNotificationBar.vue'
@@ -51,8 +51,29 @@ const sessionViewStore = useSessionViewStore()
 const sessionRunsStore = useSessionRunsStore()
 const settingsStore = useSettingsStore()
 const preferencesStore = usePreferencesStore()
-/** 右侧文件树面板展开时产物块收起：两者占同一块位置，不同时出现。 */
-const { rightPanelOpen } = storeToRefs(preferencesStore)
+/** 画布至少这么宽才展开会话快照：对话列下限 992px + 面板 260px + 间距 24px，再窄就会挤压正文。 */
+const ARTIFACTS_MIN_CANVAS_WIDTH = 1280
+/** 会话画布节点：只有它的实际宽度能反映右侧文件树面板占了多少。 */
+const sessionCanvasRef = ref<HTMLElement | null>(null)
+const artifactsFits = ref(true)
+let canvasObserver: ResizeObserver | null = null
+
+function updateArtifactsFits(): void {
+  artifactsFits.value = (sessionCanvasRef.value?.clientWidth ?? 0) >= ARTIFACTS_MIN_CANVAS_WIDTH
+}
+
+onMounted(() => {
+  updateArtifactsFits()
+  const canvas = sessionCanvasRef.value
+  if (canvas === null) return
+  canvasObserver = new ResizeObserver(updateArtifactsFits)
+  canvasObserver.observe(canvas)
+})
+
+onUnmounted(() => {
+  canvasObserver?.disconnect()
+  canvasObserver = null
+})
 const terminalStore = useTerminalStore()
 const workspaceTabsStore = useWorkspaceTabsStore()
 const taskWorkspacesStore = useTaskWorkspacesStore()
@@ -275,7 +296,7 @@ function openCommandSettings(): void {
       :aria-hidden="settingsOpen || (!isSplit && !chatVisible)"
       :aria-busy="chatVisible && sessionStore.opening"
     >
-      <div class="session-canvas">
+      <div ref="sessionCanvasRef" class="session-canvas">
         <div class="session-canvas-main">
       <ExtensionNotificationBar v-if="!chatContentHidden" />
       <!-- 原位新建不展示旧会话浮层；消息区保持挂载以保留失败时的阅读状态。 -->
@@ -297,8 +318,12 @@ function openCommandSettings(): void {
         <pre class="chat-column mx-auto widget-block">{{ widget.lines.join('\n') }}</pre>
       </div>
         </div>
-        <!-- 本轮产物块：嵌在同一张画布右侧的留白里，不占列、不压正文；会话内容不可读时不渲染。 -->
-        <SessionArtifactsRail v-if="!chatContentHidden" :collapsed="rightPanelOpen" />
+        <!-- 会话快照：与右侧文件树面板并排占列，开合按会话键持久化；画布不足或会话内容不可读时不渲染。 -->
+        <SessionArtifactsRail
+          v-if="!chatContentHidden && artifactsFits"
+          :open="preferencesStore.isArtifactsPanelOpen(sessionViewStore.key)"
+          @toggle="preferencesStore.toggleArtifactsPanel(sessionViewStore.key)"
+        />
       </div>
     </div>
 

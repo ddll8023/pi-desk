@@ -1,99 +1,96 @@
 <!--
-  本轮产物：嵌在会话画布右侧留白里的悬浮信息块，按「一条回答」列出子智能体、技能与 MCP、产出文件、
-  网页查阅，并给一行摘要与更新时间。正文里不再重复这些信息。
+  会话快照：嵌在会话画布右侧留白里的常驻面板，按「整个会话」聚合当前状态、计划、产物、执行活动与来源。
 
-  数据由 round-artifacts 从这里认定的“当前轮”派生：优先取对话导航登记的当前阅读轮，未登记时退回最后一轮；
-  文件写入取自宿主按轮归组的 activity.turns，用该轮用户消息的条目 ID 对齐。本组件不持有滚动与折叠权威，
-  也不改写正文，只读取投影并在收起态整体让位。四组与摘要都为空时整块不渲染，不占画布右侧宽度。
+  左侧消息区是流水账，这里是索引：分组只放聚合后的最新事实，点一条就回到左侧产生它的那一轮。
+  数据全部来自宿主按会话累计的 activity（文件、技能、扩展工具、MCP、计划与按轮归组）与全量工具执行，
+  不按单条回答推导——按轮口径只留给左侧回合头。
 
-  收起态由右侧文件树面板决定（父级传入 collapsed）：宽度与透明度走过渡，内层固定原宽，文字不在过渡期间重排。
+  与右侧文件树面板并排：两块各占一列，开合各自独立、按会话键记忆，不做覆盖式浮层。
+  分组为空就不渲染该组，分组与摘要全空时整块不渲染。
 -->
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRuntimeStore } from '../stores/runtime'
 import { useChatNavigationStore } from '../stores/chat-navigation'
+import { useSessionViewStore } from '../stores/session-view'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
-import { roundArtifactsOf, type RoundArtifact, type RoundTurnInput } from '../round-artifacts'
-import type { SessionTurnFiles } from '../../../../shared/runtime/projection'
-import type { ChatMessageView } from '../chat-view'
+import { createChatViewCache, type ChatTurnView } from '../chat-view'
+import { sessionArtifactsOf } from '../session-artifacts'
 
 const props = defineProps<{
-  /** 右侧文件树面板展开时整块收起，让出同一块位置。 */
-  readonly collapsed: boolean
+  /** 面板是否展开；收起后只剩一条竖向入口。 */
+  readonly open: boolean
+}>()
+
+const emit = defineEmits<{
+  /** 切换面板开合；状态由父级按会话键保存。 */
+  (event: 'toggle'): void
 }>()
 
 const runtimeStore = useRuntimeStore()
 const chatNavigation = useChatNavigationStore()
+const sessionViewStore = useSessionViewStore()
 const workspaceTabsStore = useWorkspaceTabsStore()
-const { displayMessages } = storeToRefs(runtimeStore)
+const { displayMessages, displayTools, activity } = storeToRefs(runtimeStore)
 
-/**
- * 当前轮：以对话导航发布的阅读轮为准（用户在正文里滚到哪一轮就显示哪一轮），
- * 未登记时用最后一轮；轮边界是用户消息到下一个用户消息之前。
- */
-const roundInput = computed<RoundTurnInput | null>(() => {
-  const messages = displayMessages.value
-  if (messages.length === 0) return null
-  const activeId = chatNavigation.activeId
-  let start = activeId === null ? -1 : messages.findIndex(message => message.id === activeId && message.role === 'user')
-  if (start < 0) {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      if (messages[index]?.role === 'user') {
-        start = index
-        break
-      }
-    }
-  }
-  if (start < 0) return null
-  const user = messages[start] ?? null
-  const responses: ChatMessageView[] = []
-  for (let index = start + 1; index < messages.length; index += 1) {
-    const message = messages[index]
-    if (message === undefined || message.role === 'user') break
-    responses.push(message)
-  }
-  let endedAt: number | null = null
-  for (let index = responses.length - 1; index >= 0; index -= 1) {
-    const ended = responses[index]?.generation?.endedAt ?? null
-    if (ended !== null) {
-      endedAt = ended
-      break
-    }
-  }
-  return { user, responses, endedAt }
-})
+/** 与消息列表同一套转换：技能块与工具执行条目只有渲染项里才有。 */
+const viewCache = createChatViewCache()
+const turns = computed<readonly ChatTurnView[]>(() => viewCache.toTurns(displayMessages.value, displayTools.value))
 
-/** 本轮写入的文件：宿主按轮归组，用本轮用户消息的条目 ID 对齐；没有条目 ID 时不给别的轮次的记录。 */
-const turnFiles = computed<SessionTurnFiles | null>(() => {
-  const entryId = roundInput.value?.user?.entryId ?? null
+const view = computed(() => sessionArtifactsOf({
+  activity: activity.value,
+  turns: turns.value,
+  tools: displayTools.value
+}))
+
+/** 计划的轮次标注：按提交轮在会话里的序号给出「第 N 轮」，取不到时不标。 */
+const planRoundLabel = computed(() => {
+  const entryId = view.value.plan.turnEntryId
   if (entryId === null) return null
-  return runtimeStore.activity?.turns.find(item => item.turnEntryId === entryId) ?? null
+  const index = turns.value.findIndex(turn => turn.user?.entryId === entryId)
+  return index < 0 ? null : `第 ${index + 1} 轮`
 })
 
-const view = computed(() => roundArtifactsOf(roundInput.value, turnFiles.value))
-/** 更新时间只作为元信息展示；时间戳缺失时整行不渲染，不写“未知”。 */
 const updatedLabel = computed(() => {
-  const timestamp = view.value.updatedAt
+  const timestamp = view.value.status.updatedAt
   if (timestamp === null) return null
   const date = new Date(timestamp)
   if (Number.isNaN(date.getTime())) return null
   const pad = (value: number): string => String(value).padStart(2, '0')
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 })
 
-/** 产出文件直接交给编辑器打开；相对路径由宿主折叠而成，不再二次拼接。 */
-function openArtifact(file: RoundArtifact): void {
-  workspaceTabsStore.openFileTab(file.key)
+/** 产物文件直接交给编辑器打开。 */
+function openFile(key: string): void {
+  workspaceTabsStore.openFileTab(key)
 }
 
-/** 网页查阅在内置浏览器里打开，与手动打开的浏览器共用同一套标签。 */
+/** 网页在内置浏览器里打开，与手动打开的浏览器共用同一套标签。 */
 function openLink(url: string): void {
   void workspaceTabsStore.openBrowserTab(url)
 }
 
-function mcpLabel(server: string, tool: string): string {
-  return `${server}:${tool}`
+/** 跳回左侧产生这一条的那一轮；锚点缺失时条目不可点。 */
+function jump(anchor: string | null): void {
+  if (anchor === null) return
+  chatNavigation.requestJump(sessionViewStore.key, anchor)
+}
+
+/** 分组折叠：只在本进程内记，默认全部展开；面板收起再展开、切换会话都保持当前选择。 */
+const groupOpen = reactive({ plan: true, files: true, activity: true, sources: true })
+type GroupKey = keyof typeof groupOpen
+
+function toggleGroup(key: GroupKey): void {
+  groupOpen[key] = !groupOpen[key]
+}
+
+/** 折叠后仍能看出该组有多少条：计数与展开时看到的行数一致，不另做统计。 */
+function groupCount(key: GroupKey): number {
+  if (key === 'plan') return view.value.plan.items.length
+  if (key === 'files') return view.value.files.length
+  if (key === 'sources') return view.value.sources.length
+  return view.value.agents.length + view.value.skills.length + view.value.plugins.length + view.value.mcp.length
 }
 </script>
 
@@ -101,96 +98,215 @@ function mcpLabel(server: string, tool: string): string {
   <aside
     v-if="!view.empty"
     class="session-artifacts"
-    :class="{ 'is-collapsed': props.collapsed }"
-    :inert="props.collapsed"
-    :aria-hidden="props.collapsed"
-    aria-label="本轮产物"
+    :class="{ 'is-collapsed': !props.open }"
+    aria-label="会话快照"
   >
-    <div class="session-artifacts-inner">
-      <span class="sa-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <circle cx="12" cy="12" r="9" /><path d="M8.5 12.4l2.3 2.3 4.7-4.9" />
-        </svg>
-      </span>
-      <p v-if="updatedLabel !== null" class="sa-time">更新于 {{ updatedLabel }}</p>
-      <p v-if="view.summary !== null" class="sa-summary">{{ view.summary }}</p>
+    <!-- 收起态只留一条竖向入口：面板收起时用户仍能看到这里有内容并一步展开。 -->
+    <button
+      v-if="!props.open"
+      type="button"
+      class="sa-handle"
+      title="展开会话快照"
+      aria-label="展开会话快照"
+      @click="emit('toggle')"
+    >
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" /><path d="M8.5 12.4l2.3 2.3 4.7-4.9" />
+      </svg>
+      <span class="sa-handle-text">会话快照</span>
+    </button>
 
-      <section v-if="view.agents.length > 0" class="sa-group">
-        <h2 class="sa-title">子智能体</h2>
-        <ul class="sa-list">
-          <li v-for="agent in view.agents" :key="agent.taskId">
-            <div class="sa-item">
-              <span class="sa-box" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2" /><path d="M5.5 19c.7-3 3.4-4.6 6.5-4.6s5.8 1.6 6.5 4.6" /></svg>
+    <div v-else class="session-artifacts-inner">
+      <header class="sa-head">
+        <span class="sa-state" :class="{ 'is-running': view.status.running, 'is-failed': view.status.failed }" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" /><path d="M8.5 12.4l2.3 2.3 4.7-4.9" />
+          </svg>
+        </span>
+        <span class="sa-state-text">{{ view.status.label }}</span>
+        <span v-if="updatedLabel !== null" class="sa-time">{{ updatedLabel }}</span>
+        <button type="button" class="sa-toggle" title="收起会话快照" aria-label="收起会话快照" @click="emit('toggle')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m14 6-6 6 6 6" />
+          </svg>
+        </button>
+      </header>
+
+      <!-- 面板高度锁在视口内：头部固定，摘要与各分组在 sa-body 里纵向滚动。 -->
+      <div class="sa-body">
+      <p v-if="view.status.summary !== null" class="sa-summary">{{ view.status.summary }}</p>
+
+      <section v-if="view.plan.items.length > 0" class="sa-group">
+        <h2 class="sa-title">
+          <button type="button" class="sa-group-toggle" :aria-expanded="groupOpen.plan" @click="toggleGroup('plan')">
+            <svg class="sa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            <span>计划</span>
+            <span v-if="planRoundLabel !== null" class="sa-hint">{{ planRoundLabel }}</span>
+            <span class="sa-count">{{ groupCount('plan') }}</span>
+          </button>
+        </h2>
+        <ul v-if="groupOpen.plan" class="sa-list">
+          <li v-for="(item, index) in view.plan.items" :key="`plan:${index}`">
+            <div class="sa-item" :class="{ 'is-done': item.status === 'completed', 'is-active': item.status === 'in_progress' }">
+              <span class="sa-box is-plan" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path v-if="item.status === 'completed'" d="m5 12.5 4 4 9-9" />
+                  <circle v-else cx="12" cy="12" r="5" :fill="item.status === 'in_progress' ? 'currentColor' : 'none'" />
+                </svg>
               </span>
-              <span class="sa-text">{{ agent.label }}</span>
+              <span class="sa-text">{{ item.text }}</span>
             </div>
           </li>
         </ul>
       </section>
 
-      <section v-if="view.skills.length > 0 || view.mcp.length > 0" class="sa-group">
-        <h2 class="sa-title">技能与 MCP</h2>
-        <ul class="sa-list">
-          <li v-for="skill in view.skills" :key="`skill:${skill.name}`">
-            <div class="sa-item">
-              <span class="sa-box" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 4.9 5.3.6-4 3.7 1.1 5.3-4.6-2.6-4.6 2.6 1.1-5.3-4-3.7 5.3-.6z" /></svg>
-              </span>
-              <span class="sa-text">{{ skill.name }}</span>
-            </div>
-          </li>
-          <li v-for="server in view.mcp" :key="`mcp:${server.server}:${server.tool}`">
-            <div class="sa-item">
-              <span class="sa-box" aria-hidden="true">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /><path d="M7 7.5h.01M7 16.5h.01" /></svg>
-              </span>
-              <span class="sa-text">{{ mcpLabel(server.server, server.tool) }}</span>
-            </div>
-          </li>
-        </ul>
-      </section>
-
-      <section v-if="view.artifacts.length > 0" class="sa-group">
-        <h2 class="sa-title">产出</h2>
-        <ul class="sa-list">
-          <li v-for="file in view.artifacts" :key="file.key">
-            <button type="button" class="sa-item is-action" :title="file.key" @click="openArtifact(file)">
+      <section v-if="view.files.length > 0" class="sa-group">
+        <h2 class="sa-title">
+          <button type="button" class="sa-group-toggle" :aria-expanded="groupOpen.files" @click="toggleGroup('files')">
+            <svg class="sa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            <span>产物</span>
+            <span class="sa-count">{{ groupCount('files') }}</span>
+          </button>
+        </h2>
+        <ul v-if="groupOpen.files" class="sa-list">
+          <li v-for="file in view.files" :key="file.key">
+            <button type="button" class="sa-item is-action" :title="file.key" @click="openFile(file.key)">
               <span class="sa-box is-file" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
               </span>
               <span class="sa-text">{{ file.label }}</span>
+              <span class="sa-meta">{{ file.writes }}</span>
             </button>
           </li>
         </ul>
       </section>
 
-      <section v-if="view.links.length > 0" class="sa-group">
-        <h2 class="sa-title">网页查阅</h2>
-        <ul class="sa-list">
-          <li v-for="link in view.links" :key="link.key">
+      <section v-if="view.skills.length > 0 || view.plugins.length > 0 || view.agents.length > 0 || view.mcp.length > 0" class="sa-group">
+        <h2 class="sa-title">
+          <button type="button" class="sa-group-toggle" :aria-expanded="groupOpen.activity" @click="toggleGroup('activity')">
+            <svg class="sa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            <span>执行活动</span>
+            <span class="sa-count">{{ groupCount('activity') }}</span>
+          </button>
+        </h2>
+        <div v-if="groupOpen.activity" class="sa-activity">
+          <!-- 技能与扩展工具分开列：前者是 Pi 展开的 Skill，后者是随包或用户装的扩展注册的工具。 -->
+          <div v-if="view.skills.length > 0" class="sa-sub">
+            <p class="sa-subtitle">技能</p>
+            <ul class="sa-list">
+              <li v-for="skill in view.skills" :key="`skill:${skill.name}`">
+                <div class="sa-item">
+                  <span class="sa-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 4.9 5.3.6-4 3.7 1.1 5.3-4.6-2.6-4.6 2.6 1.1-5.3-4-3.7 5.3-.6z" /></svg>
+                  </span>
+                  <span class="sa-text">{{ skill.name }}</span>
+                  <span class="sa-meta">{{ skill.count }}</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div v-if="view.plugins.length > 0" class="sa-sub">
+            <p class="sa-subtitle">扩展工具</p>
+            <ul class="sa-list">
+              <li v-for="plugin in view.plugins" :key="`plugin:${plugin.toolName}`">
+                <div class="sa-item">
+                  <span class="sa-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></svg>
+                  </span>
+                  <span class="sa-text">{{ plugin.toolName }}</span>
+                  <span class="sa-meta">{{ plugin.count }}</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div v-if="view.agents.length > 0" class="sa-sub">
+            <p class="sa-subtitle">子智能体</p>
+            <ul class="sa-list">
+              <li v-for="agent in view.agents" :key="`agent:${agent.taskId}`">
+                <button v-if="agent.anchor !== null" type="button" class="sa-item is-action" @click="jump(agent.anchor)">
+                  <span class="sa-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2" /><path d="M5.5 19c.7-3 3.4-4.6 6.5-4.6s5.8 1.6 6.5 4.6" /></svg>
+                  </span>
+                  <span class="sa-text">{{ agent.label }}</span>
+                </button>
+                <div v-else class="sa-item">
+                  <span class="sa-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2" /><path d="M5.5 19c.7-3 3.4-4.6 6.5-4.6s5.8 1.6 6.5 4.6" /></svg>
+                  </span>
+                  <span class="sa-text">{{ agent.label }}</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+          <div v-if="view.mcp.length > 0" class="sa-sub">
+            <p class="sa-subtitle">MCP</p>
+            <ul class="sa-list">
+              <li v-for="row in view.mcp" :key="`mcp:${row.key}`">
+                <button v-if="row.anchor !== null" type="button" class="sa-item is-action" @click="jump(row.anchor)">
+                  <span class="sa-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /></svg>
+                  </span>
+                  <span class="sa-text">{{ row.server }}:{{ row.tool }}</span>
+                  <span class="sa-meta">{{ row.count }}</span>
+                </button>
+                <div v-else class="sa-item">
+                  <span class="sa-box" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /></svg>
+                  </span>
+                  <span class="sa-text">{{ row.server }}:{{ row.tool }}</span>
+                  <span class="sa-meta">{{ row.count }}</span>
+                </div>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <section v-if="view.sources.length > 0" class="sa-group">
+        <h2 class="sa-title">
+          <button type="button" class="sa-group-toggle" :aria-expanded="groupOpen.sources" @click="toggleGroup('sources')">
+            <svg class="sa-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            <span>来源</span>
+            <span class="sa-count">{{ groupCount('sources') }}</span>
+          </button>
+        </h2>
+        <ul v-if="groupOpen.sources" class="sa-list">
+          <li v-for="row in view.sources" :key="`src:${row.key}`">
             <button
-              v-if="link.url !== null"
+              v-if="row.url !== null"
               type="button"
               class="sa-item is-action"
-              :title="link.url"
-              @click="link.url !== null && openLink(link.url)"
+              :title="row.url"
+              @click="openLink(row.url)"
             >
               <span class="sa-box" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M3.5 12h17M12 3.2c2.4 2.5 3.6 5.5 3.6 8.8S14.4 18.3 12 20.8c-2.4-2.5-3.6-5.5-3.6-8.8S9.6 5.7 12 3.2Z" /></svg>
               </span>
-              <span class="sa-text">{{ link.label }}</span>
+              <span class="sa-text">{{ row.label }}</span>
             </button>
-            <!-- 检索记录没有地址：只作为本轮查过什么的线索，不给点击。 -->
-            <div v-else class="sa-item" :title="link.label">
+            <button
+              v-else-if="row.anchor !== null"
+              type="button"
+              class="sa-item is-action"
+              :title="row.label"
+              @click="jump(row.anchor)"
+            >
               <span class="sa-box" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-3.6-3.6" /></svg>
               </span>
-              <span class="sa-text">{{ link.label }}</span>
+              <span class="sa-text">{{ row.label }}</span>
+            </button>
+            <div v-else class="sa-item" :title="row.label">
+              <span class="sa-box" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5" /><path d="m20 20-3.6-3.6" /></svg>
+              </span>
+              <span class="sa-text">{{ row.label }}</span>
             </div>
           </li>
         </ul>
       </section>
+
+      </div>
     </div>
   </aside>
 </template>
