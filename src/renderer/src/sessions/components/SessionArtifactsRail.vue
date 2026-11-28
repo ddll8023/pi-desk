@@ -7,6 +7,10 @@
 
   与右侧文件树面板并排：两块各占一列，开合各自独立、按会话键记忆，不做覆盖式浮层。
   分组为空就不渲染该组，分组与摘要全空时整块不渲染。
+
+  窄栏只放索引，不承载全文：计划与产物单行截断，完整内容看悬浮提示（计划给整条待办，产物给完整路径）；
+  产物路径从尾部开始显示，列宽装不下时裁掉开头的绝对路径段，留下文件名与末段目录。
+  这一组不提供点击动作——在快照里读路径时跳去文件标签页会打断当前阅读，打开文件走左侧文件树。
 -->
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
@@ -60,11 +64,6 @@ const updatedLabel = computed(() => {
   const pad = (value: number): string => String(value).padStart(2, '0')
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 })
-
-/** 产物文件直接交给编辑器打开。 */
-function openFile(key: string): void {
-  workspaceTabsStore.openFileTab(key)
-}
 
 /** 网页在内置浏览器里打开，与手动打开的浏览器共用同一套标签。 */
 function openLink(url: string): void {
@@ -147,7 +146,7 @@ function groupCount(key: GroupKey): number {
         </h2>
         <ul v-if="groupOpen.plan" class="sa-list">
           <li v-for="(item, index) in view.plan.items" :key="`plan:${index}`">
-            <div class="sa-item" :class="{ 'is-done': item.status === 'completed', 'is-active': item.status === 'in_progress' }">
+            <div class="sa-item" :title="item.text" :class="{ 'is-done': item.status === 'completed', 'is-active': item.status === 'in_progress' }">
               <span class="sa-box is-plan" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path v-if="item.status === 'completed'" d="m5 12.5 4 4 9-9" />
@@ -169,14 +168,15 @@ function groupCount(key: GroupKey): number {
           </button>
         </h2>
         <ul v-if="groupOpen.files" class="sa-list">
+          <!-- 产物行只做索引：路径从尾部显示（见 .sa-text.is-tail），整条路径在悬浮提示里。 -->
           <li v-for="file in view.files" :key="file.key">
-            <button type="button" class="sa-item is-action" :title="file.key" @click="openFile(file.key)">
+            <div class="sa-item" :title="file.key">
               <span class="sa-box is-file" aria-hidden="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /></svg>
               </span>
-              <span class="sa-text">{{ file.label }}</span>
+              <span class="sa-text is-tail"><span>{{ file.label }}</span></span>
               <span class="sa-meta">{{ file.writes }}</span>
-            </button>
+            </div>
           </li>
         </ul>
       </section>
@@ -195,7 +195,7 @@ function groupCount(key: GroupKey): number {
             <p class="sa-subtitle">技能</p>
             <ul class="sa-list">
               <li v-for="skill in view.skills" :key="`skill:${skill.name}`">
-                <div class="sa-item">
+                <div class="sa-item" :title="skill.name">
                   <span class="sa-box" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 4.9 5.3.6-4 3.7 1.1 5.3-4.6-2.6-4.6 2.6 1.1-5.3-4-3.7 5.3-.6z" /></svg>
                   </span>
@@ -209,7 +209,7 @@ function groupCount(key: GroupKey): number {
             <p class="sa-subtitle">扩展工具</p>
             <ul class="sa-list">
               <li v-for="plugin in view.plugins" :key="`plugin:${plugin.toolName}`">
-                <div class="sa-item">
+                <div class="sa-item" :title="plugin.toolName">
                   <span class="sa-box" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></svg>
                   </span>
@@ -223,13 +223,13 @@ function groupCount(key: GroupKey): number {
             <p class="sa-subtitle">子智能体</p>
             <ul class="sa-list">
               <li v-for="agent in view.agents" :key="`agent:${agent.taskId}`">
-                <button v-if="agent.anchor !== null" type="button" class="sa-item is-action" @click="jump(agent.anchor)">
+                <button v-if="agent.anchor !== null" type="button" class="sa-item is-action" :title="agent.title" @click="jump(agent.anchor)">
                   <span class="sa-box" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2" /><path d="M5.5 19c.7-3 3.4-4.6 6.5-4.6s5.8 1.6 6.5 4.6" /></svg>
                   </span>
                   <span class="sa-text">{{ agent.label }}</span>
                 </button>
-                <div v-else class="sa-item">
+                <div v-else class="sa-item" :title="agent.title">
                   <span class="sa-box" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.2" /><path d="M5.5 19c.7-3 3.4-4.6 6.5-4.6s5.8 1.6 6.5 4.6" /></svg>
                   </span>
@@ -242,14 +242,14 @@ function groupCount(key: GroupKey): number {
             <p class="sa-subtitle">MCP</p>
             <ul class="sa-list">
               <li v-for="row in view.mcp" :key="`mcp:${row.key}`">
-                <button v-if="row.anchor !== null" type="button" class="sa-item is-action" @click="jump(row.anchor)">
+                <button v-if="row.anchor !== null" type="button" class="sa-item is-action" :title="`${row.server}:${row.tool}`" @click="jump(row.anchor)">
                   <span class="sa-box" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /></svg>
                   </span>
                   <span class="sa-text">{{ row.server }}:{{ row.tool }}</span>
                   <span class="sa-meta">{{ row.count }}</span>
                 </button>
-                <div v-else class="sa-item">
+                <div v-else class="sa-item" :title="`${row.server}:${row.tool}`">
                   <span class="sa-box" aria-hidden="true">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="7" rx="2" /><rect x="3" y="13" width="18" height="7" rx="2" /></svg>
                   </span>

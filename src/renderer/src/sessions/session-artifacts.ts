@@ -51,6 +51,8 @@ export interface SessionMcpRow {
 export interface SessionAgentRow {
   readonly taskId: string
   readonly label: string
+  /** 悬浮提示用的完整目标：窄栏里的 label 会按 `LABEL_CHARS` 截断，这里保留未裁剪原文。 */
+  readonly title: string
   readonly anchor: string | null
 }
 
@@ -236,10 +238,13 @@ function agentsOf(tools: readonly ToolExecution[], anchors: ReadonlyMap<string, 
     for (const agent of tool.subAgents) {
       if (seen.has(agent.taskId)) continue
       seen.add(agent.taskId)
-      const objective = clip(agent.objective.replace(/\s+/g, ' ').trim(), LABEL_CHARS)
+      // label 供窄栏单行显示，title 给悬浮提示；两者只差是否裁剪，不各自推导。
+      const objective = agent.objective.replace(/\s+/g, ' ').trim()
+      const visible = clip(objective, LABEL_CHARS)
       rows.push({
         taskId: agent.taskId,
-        label: objective === '' ? agent.taskType : `${agent.taskType} · ${objective}`,
+        label: visible === '' ? agent.taskType : `${agent.taskType} · ${visible}`,
+        title: objective === '' ? agent.taskType : `${agent.taskType} · ${objective}`,
         anchor: anchors.get(tool.toolCallId) ?? null
       })
     }

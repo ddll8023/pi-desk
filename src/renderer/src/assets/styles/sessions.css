@@ -884,6 +884,18 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+/* 产物行的路径从尾部开始显示：列宽装不下时裁掉开头的绝对路径段，留下文件名与末段目录。
+     内层不收缩不换行，溢出发生在左侧（起始边溢出不产生滚动），左侧加一段渐隐避开切在半字上。 */
+.sa-text.is-tail {
+    display: flex;
+    justify-content: flex-end;
+    overflow: hidden;
+    mask-image: linear-gradient(to right, transparent, #000 10px);
+  }
+.sa-text.is-tail > span {
+    flex: none;
+    white-space: nowrap;
+  }
 /* 行尾元信息：写入次数、调用次数、命令耗时；固定不撑开文本列。 */
 .sa-meta {
     margin-left: auto;
