@@ -1,6 +1,6 @@
 <!-- 会话内卡片：present_card 工具交付的载荷，按随包枚举渲染固定外壳（标题、字段、正文、能力勾选、文件清单、记忆候选、主次按钮）。
      卡片只是数据展示与动作转发：按钮按动作 ID 调既有业务通道（保存专家走 desktop:expert-save，复制走剪贴板，
-     记忆候选保存走 desktop:memory-save-candidates），不在渲染层拼装写入规则、不写文件；
+     记忆候选修订走 desktop:memory-save-candidates），不在渲染层拼装写入规则、不写文件；
      动作是否成立仍由主进程判定，失败原因就地显示。
      所在位置由 ChatMessageItem 定为独立展示行，宽度占满消息列：不做限宽居中，也不套进执行记录面板。
      能力段的候选与默认基线来自能力候选通道，勾选换算与设置页编辑对话框共用 capability-selection 里的同一套规则。
@@ -131,7 +131,7 @@ function parseScopeText(text: string): { scope: string[]; error: string | null }
 const savedMemoryCount = ref<number | null>(null)
 
 /**
- * 记忆候选的可编辑副本：模型建议是初始值，用户改完勾选保存。
+ * 记忆候选的编辑副本：卡片上的条目标是已落库记录，编辑值只是待修订的草稿。
  * 勾选默认全选；替代链引用（supersede／source ID）不开放编辑，保存时按原候选透传给引擎校验。
  */
 interface CandidateEdit {
@@ -171,9 +171,20 @@ function candidateComplete(edit: CandidateEdit): boolean {
   return !(isRuleType(edit.type) && edit.ruleKey.trim() === '')
 }
 
-/** 勾选且形式完整的候选才会进保存请求；一条都不满足时保存按钮禁用（不选即不写）。 */
+/** 编辑值与卡片初值是否一致：一致的条目已落库，不生成替代记录，只有真正改过的才进保存请求。 */
+function candidateUnchanged(source: MemorySaveCandidate, edit: CandidateEdit): boolean {
+  const sameStatus = isRuleType(edit.type) || (source.status ?? 'active') === edit.status
+  return source.type === edit.type && source.topic === edit.topic.trim() && source.content === edit.content.trim()
+    && (isRuleType(edit.type) ? (source.rule_key ?? '') === edit.ruleKey.trim() : true) && sameStatus
+}
+
+/** 勾选、形式完整且有改动的候选才会进保存请求；一条都不满足时保存按钮禁用（不改不写）。 */
 const savableCandidates = computed<readonly MemorySaveCandidate[]>(() => candidateEdits.value
   .filter(edit => edit.checked && candidateComplete(edit))
+  .filter(edit => {
+    const source = props.card.candidates?.[edit.index]
+    return source === undefined || !candidateUnchanged(source, edit)
+  })
   .map(edit => {
     const source = props.card.candidates?.[edit.index]
     return {
@@ -281,7 +292,7 @@ const hasBody = computed(() => props.card.body !== null && props.card.body !== '
 const busy = computed(() => phase.value === 'busy')
 const saveDisabled = computed(() => busy.value || savedExpertId.value !== null || skillsEmpty.value
   || !expertDefinitionReady.value || titleInput.value.trim() === '' || subtitleInput.value.trim() === '')
-/** 记忆候选保存：写库后锁定全部编辑控件；可保存集合为空（全不勾或全不完整）时禁用。 */
+/** 记忆候选保存：把改过的条目替代原记录；可保存集合为空（全不改或全不完整）时禁用。 */
 const memorySaveDisabled = computed(() => busy.value || savedMemoryCount.value !== null || savableCandidates.value.length === 0)
 
 /** 团队草案的团长与成员编辑值：候选与设置页团队编辑对话框同一份专家清单。 */
@@ -540,8 +551,8 @@ async function copyBody(): Promise<void> {
 }
 
 /**
- * 保存勾选的记忆候选：只转发项目路径与编辑后的候选，归属与计划由主进程处理。
- * 未关联项目的会话传空路径，主进程按全局记忆落库并在回执里说明。
+ * 保存修订后的记忆候选：只转发真正改过的条目，归属与计划由主进程处理。
+ * 未关联项目的会话传空路径，主进程按全局记忆落库并在回执里说明；没改过的条目由可保存集合滤掉，不生成替代链。
  */
 async function saveCardCandidates(): Promise<void> {
   if (memorySaveDisabled.value) return
@@ -558,7 +569,7 @@ async function saveCardCandidates(): Promise<void> {
   savedMemoryCount.value = result.data.savedCount
   phase.value = 'saved'
   const globalNote = projectPath === '' ? '；未关联项目，已按全局记忆保存' : ''
-  notice.value = `已保存 ${result.data.savedCount} 条记忆${globalNote}。`
+  notice.value = `已更新 ${result.data.savedCount} 条记忆（原记录已由新版本替代）${globalNote}。`
 }
 
 /** 定位一行文件：复用既有「在文件管理器中显示」通道；路径是否可达由主进程解析判定。 */
@@ -1001,10 +1012,11 @@ async function saveTeamDefinition(): Promise<void> {
       </div>
       <p v-if="skillsEmpty" class="present-card-error" role="alert">「仅用选中」时至少要保留一个技能。</p>
 
-      <!-- 记忆候选段：类型段的宿主固定行为——候选默认全选、可编辑后再保存；替代链引用不在此展示。
-           保存前的编辑属于确认面，写库后（savedMemoryCount 有值）勾选与编辑一并锁定。 -->
+      <!-- 记忆候选段：卡片上的条目标是已落库记录。勾选与编辑只是修订草稿，
+           保存时只提交真正改过的条目并替代原记录；写库后（savedMemoryCount 有值）全部控件锁定。 -->
       <div v-if="candidateEdits.length > 0" class="present-card-candidates">
-        <p class="present-card-candidates-title">记忆候选（{{ savableCandidates.length }} / {{ candidateEdits.length }} 条可保存）</p>
+        <p class="present-card-candidates-title">已保存记忆（{{ candidateEdits.length }} 条{{ savableCandidates.length > 0 ? `，${savableCandidates.length} 条待更新` : '' }}）</p>
+        <p class="present-card-candidates-note">下面内容已经写入记忆库；改完点保存会用新版本替代原记录，不改不用点。</p>
         <div
           v-for="edit in candidateEdits"
           :key="edit.index"
@@ -1017,7 +1029,7 @@ async function saveTeamDefinition(): Promise<void> {
               type="checkbox"
               class="present-card-candidate-check"
               :disabled="busy || savedMemoryCount !== null"
-              :aria-label="`保存候选 ${edit.index + 1}`"
+              :aria-label="`更新候选 ${edit.index + 1}`"
             />
             <select
               v-model="edit.type"
@@ -1428,6 +1440,12 @@ async function saveTeamDefinition(): Promise<void> {
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-desk-ink);
+}
+.present-card-candidates-note {
+  margin: 0;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  color: var(--color-desk-muted);
 }
 .present-card-candidate + .present-card-candidate {
   padding-top: 0.5rem;

@@ -237,7 +237,7 @@ export function isMemoryStyleReadResult(value: unknown): value is MemoryStyleRea
     && typeof value.error.code === 'string'
 }
 
-/** 会话内卡片候选的保存通道：用户在卡片上勾选并编辑后由主进程经引擎计划提交；页面不指定 plan、store 或批准标志。 */
+/** 会话内卡片候选的修订通道：用户在卡片上改过的条目由主进程经引擎计划提交，落库为新增记录替代原记录，未改动条目不提交；页面不指定 plan、store 或批准标志。 */
 export const MEMORY_SAVE_CANDIDATES_CHANNEL = 'desktop:memory-save-candidates'
 
 /** 记录类型：与引擎及扩展侧 `memory_save` 同一枚举；decision／constraint 是规则类（需 rule_key，恒为 active）。 */

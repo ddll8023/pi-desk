@@ -122,7 +122,7 @@ export function setMemoryEnabled(enabled: boolean): Promise<MemoryResult> {
 }
 
 /**
- * 保存记忆候选卡片上勾选并编辑后的候选：只转发项目路径与候选，归属与计划由主进程处理。
+ * 保存记忆候选卡片上改过的条目：只转发项目路径与改动后的候选，归属与计划由主进程处理，落库时以新增记录替代原记录。
  * 与读取分开校验：保存回执的数据形状与失败语义不同，不把两种载荷混成一种。
  */
 export async function saveMemoryCandidates(request: MemorySaveCandidatesRequest): Promise<MemorySaveResult> {
