@@ -1,54 +1,55 @@
-<!-- 用户级全局记忆设置页：概览带（开关与读数）、记忆资产（画像与风格两个列表块）、运行与存储折叠块。
+<!-- 用户级全局记忆设置页：概览带（开关与读数）、服务器连接、记忆资产（画像与风格两个列表块）、运行与存储折叠块。
      资产读取、失败原因与刷新序列统一由 use-memory-assets 提供：页面只有一个刷新出口、一处错误条与一行操作反馈；
-     契约与保存语义不变——开关只切能力，建库只建空库且不覆盖既有内容，资产编辑仍走各自的编辑对话框。 -->
+     权威库在服务器记忆 API——连接配置只写地址与令牌（令牌以哨兵回传、留空即不改动），建库不再是桌面能力。 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import AppButton from '../../ui/AppButton.vue'
 import MemoryProfileSection from './MemoryProfileSection.vue'
 import MemoryStyleSection from './MemoryStyleSection.vue'
-import { initializeMemory, loadMemoryStatus, setMemoryEnabled } from '../services/memory'
+import { loadMemoryConnection, loadMemoryStatus, saveMemoryConnection, setMemoryEnabled, testMemoryConnection }
+  from '../services/memory'
 import { useMemoryAssets } from '../use-memory-assets'
-import { MEMORY_PROFILE_DOMAINS } from '../../../../shared/memory-api'
+import { MEMORY_API_SECRET_SENTINEL, MEMORY_PROFILE_DOMAINS } from '../../../../shared/memory-api'
 import type { MemorySnapshot } from '../../../../shared/memory-api'
 
 const snapshot = ref<MemorySnapshot | null>(null)
 const loading = ref(true)
 const busy = ref(false)
 const error = ref<string | null>(null)
-/** 页面级反馈：开关、建库与两类资产保存都写这一行，不再分散在各卡片底部。 */
+/** 页面级反馈：开关、连接保存与两类资产保存都写这一行，不再分散在各卡片底部。 */
 const statusLine = ref<string | null>(null)
-const timezone = ref<string>('UTC')
+
+/** 连接表单：令牌为哨兵时输入框显示为空，留空表示沿用磁盘上的旧令牌。 */
+const connectionUrl = ref('')
+const connectionToken = ref('')
+const connectionConfigured = ref(false)
+const connectionBusy = ref(false)
+const connectionLine = ref<string | null>(null)
 
 const {
   profiles, styles, loading: assetsLoading, loaded: assetsLoaded, error: assetsError,
   totals, refresh: refreshAssets
 } = useMemoryAssets()
 
-/** 默认给系统时区：用户仍可改成任意合法 IANA 名称后重新创建。 */
-function systemTimezone(): string {
-  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' }
-}
-
 const libraryReady = computed(() => snapshot.value?.library.state === 'ready')
 
 const libraryLabels: Record<MemorySnapshot['library']['state'], string> = {
-  missing: '尚未创建', ready: '可用', unavailable: '不可用', invalid: '需要人工检查'
+  ready: '可用', unavailable: '不可用'
 }
 const runtimeLabels: Record<MemorySnapshot['runtime']['state'], string> = {
   available: '可用', missing: '缺少资源', unsupported: '当前平台不支持'
 }
 
-/** 折叠块收起时的一行摘要：库状态、记录时区与 Python 版本，展开后才是逐项明细。 */
+/** 折叠块收起时的一行摘要：服务器可达状态、记录时区。 */
 const runtimeSummary = computed(() => {
   const value = snapshot.value
   if (value === null) return ''
   const parts = [`库${libraryLabels[value.library.state]}`]
   if (value.library.timezone !== null) parts.push(value.library.timezone)
-  if (value.runtime.pythonVersion !== null) parts.push(`Python ${value.runtime.pythonVersion}`)
   return parts.join(' · ')
 })
 
-/** 资产只对可用库有意义：读状态与建库之后都按同一个条件决定是否触发读取。 */
+/** 资产只对可用库有意义：连接保存之后都按同一个条件决定是否触发读取。 */
 async function loadAssets(): Promise<void> {
   if (snapshot.value?.library.state === 'ready') await refreshAssets()
 }
@@ -63,6 +64,49 @@ async function refresh(): Promise<void> {
   await loadAssets()
 }
 
+async function loadConnection(): Promise<void> {
+  const result = await loadMemoryConnection()
+  if (!result.ok) return
+  connectionUrl.value = result.data.url
+  connectionConfigured.value = result.data.configured
+  // 哨兵不放进输入框：显示为空，留空提交即表示沿用旧令牌。
+  connectionToken.value = result.data.token === MEMORY_API_SECRET_SENTINEL ? '' : result.data.token
+}
+
+/** 连接表单的令牌取值：已配置且留空即沿用旧令牌（发哨兵）；未配置时必须填写。 */
+function resolvedToken(): string {
+  return connectionToken.value === '' && connectionConfigured.value ? MEMORY_API_SECRET_SENTINEL : connectionToken.value
+}
+
+async function saveConnection(): Promise<void> {
+  const url = connectionUrl.value.trim()
+  const token = resolvedToken()
+  if (connectionBusy.value || url === '' || token === '') return
+  connectionBusy.value = true
+  statusLine.value = null
+  const result = await saveMemoryConnection({ url, token })
+  connectionBusy.value = false
+  if (!result.ok) { error.value = result.error.message; return }
+  error.value = null
+  snapshot.value = result.data
+  statusLine.value = '服务器连接已保存；会话在重新装配后使用新配置。'
+  await loadAssets()
+}
+
+/** 用表单当前值直接探测服务器：不落盘；令牌为空且已配置时按哨兵还原磁盘旧值。 */
+async function testConnection(): Promise<void> {
+  const url = connectionUrl.value.trim()
+  if (connectionBusy.value || url === '' || resolvedToken() === '') return
+  connectionBusy.value = true
+  connectionLine.value = null
+  const result = await testMemoryConnection({ url, token: resolvedToken() })
+  connectionBusy.value = false
+  if (!result.ok) { connectionLine.value = result.error.message; return }
+  connectionLine.value = result.data.state === 'ready'
+    ? '连接成功，服务器记忆库可用。'
+    : result.data.message ?? '连接失败。'
+}
+
 async function toggle(enabled: boolean): Promise<void> {
   if (busy.value || snapshot.value === null || snapshot.value.enabled === enabled) return
   busy.value = true
@@ -72,25 +116,7 @@ async function toggle(enabled: boolean): Promise<void> {
   if (!result.ok) { error.value = result.error.message; return }
   error.value = null
   snapshot.value = result.data
-  statusLine.value = enabled ? '已开启全局记忆。' : '已停用全局记忆；既有记录仍然保留。'
-}
-
-async function create(): Promise<void> {
-  if (busy.value) return
-  busy.value = true
-  statusLine.value = null
-  const result = await initializeMemory(timezone.value.trim() || 'UTC')
-  busy.value = false
-  if (!result.ok) {
-    // 用户取消不是故障：只提示未创建，不当作错误条。
-    if (result.error.code === 'CANCELLED') { statusLine.value = '已取消，未创建记忆库。'; return }
-    error.value = result.error.message
-    return
-  }
-  error.value = null
-  snapshot.value = result.data
-  statusLine.value = '记忆库已创建，可以开始记录。'
-  await loadAssets()
+  statusLine.value = enabled ? '已开启全局记忆。' : '已停用全局记忆；服务器上的记录仍然保留。'
 }
 
 /** 资产保存后的反馈由列表块给出（两类的说法不同），页面只负责转述并重读。 */
@@ -100,8 +126,8 @@ async function onAssetSaved(message: string): Promise<void> {
 }
 
 onMounted(() => {
-  timezone.value = systemTimezone()
   void refresh()
+  void loadConnection()
 })
 </script>
 
@@ -110,7 +136,7 @@ onMounted(() => {
     <header>
       <h1 class="text-xl font-semibold tracking-tight">记忆</h1>
       <p class="mt-1 text-sm text-desk-muted">
-        记忆保存在本机用户目录，所有项目共用，不写入项目目录。
+        记忆的权威库保存在服务器记忆 API，所有项目与设备共用，不写入项目目录。
       </p>
     </header>
 
@@ -130,7 +156,7 @@ onMounted(() => {
             {{ snapshot.enabled ? '已开启' : '已停用' }}
           </h2>
           <p class="min-w-0 flex-1 text-xs leading-5 text-desk-muted">
-            回答前可读取历史记录与偏好；关闭只停用这项能力，已保存的记录仍然保留。
+            回答前可读取历史记录与偏好；关闭只停用这项能力，服务器上已保存的记录仍然保留。
           </p>
           <div class="segment w-full sm:w-48" role="group" aria-label="全局记忆开关">
             <AppButton
@@ -188,6 +214,62 @@ onMounted(() => {
       </p>
       <p v-if="statusLine !== null" role="status" class="text-xs text-desk-muted">{{ statusLine }}</p>
 
+      <!-- 服务器连接：地址与令牌是仅有的两个配置项；库不可用时默认展开，可用时收成一行。 -->
+      <details class="fold-group" :open="!libraryReady">
+        <summary>
+          <span class="disclosure" aria-hidden="true"></span>
+          <span>服务器连接</span>
+          <span class="ml-auto text-2xs font-normal tabular-nums text-desk-muted">
+            {{ connectionConfigured ? connectionUrl : '未配置' }}
+          </span>
+        </summary>
+        <div class="fold-group-body">
+          <label class="block space-y-1">
+            <span class="field-label">服务器地址</span>
+            <input
+              v-model="connectionUrl"
+              class="text-control"
+              type="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="http://服务器地址:端口"
+              :disabled="connectionBusy"
+            >
+          </label>
+          <label class="mt-3 block space-y-1">
+            <span class="field-label">访问令牌</span>
+            <input
+              v-model="connectionToken"
+              class="text-control"
+              type="password"
+              autocomplete="off"
+              :placeholder="connectionConfigured ? '已保存，留空表示不修改' : 'Bearer 访问令牌'"
+              :disabled="connectionBusy"
+            >
+          </label>
+          <p class="mt-2 text-2xs leading-5 text-desk-muted">
+            记忆记录、画像与风格都保存在这台服务器上；令牌由服务器管理员发放。
+          </p>
+          <div class="mt-3 flex items-center gap-2">
+            <AppButton
+              variant="compact"
+              :disabled="connectionBusy || connectionUrl.trim() === '' || (connectionToken === '' && !connectionConfigured)"
+              @click="testConnection"
+            >
+              {{ connectionBusy ? '测试中…' : '测试连接' }}
+            </AppButton>
+            <AppButton
+              variant="primary"
+              :disabled="connectionBusy || connectionUrl.trim() === '' || (connectionToken === '' && !connectionConfigured)"
+              @click="saveConnection"
+            >
+              {{ connectionBusy ? '处理中…' : '保存连接' }}
+            </AppButton>
+          </div>
+          <p v-if="connectionLine !== null" role="status" class="mt-2 text-xs text-desk-muted">{{ connectionLine }}</p>
+        </div>
+      </details>
+
       <!-- 记忆资产：画像与风格同在一张卡内分层，页面只有一个刷新入口与一处错误条。 -->
       <section v-if="libraryReady" class="settings-section" aria-labelledby="settings-memory-assets">
         <div class="settings-section-heading">
@@ -210,7 +292,7 @@ onMounted(() => {
         </template>
       </section>
 
-      <!-- 运行与存储：库不可用时默认展开（要先看原因或建库），可用时收成一行摘要。 -->
+      <!-- 运行与存储：库不可用时默认展开（要看原因），可用时收成一行摘要。 -->
       <details class="fold-group" :open="!libraryReady">
         <summary>
           <span class="disclosure" aria-hidden="true"></span>
@@ -241,33 +323,6 @@ onMounted(() => {
           <p v-if="snapshot.library.message !== null" role="status" class="status-notice status-notice-warn">
             {{ snapshot.library.message }}
           </p>
-
-          <template v-if="snapshot.library.state === 'missing'">
-            <label class="mt-2 block space-y-1">
-              <span class="field-label">记录时区</span>
-              <input
-                v-model="timezone"
-                class="text-control"
-                type="text"
-                maxlength="128"
-                placeholder="Asia/Shanghai"
-                :disabled="busy"
-              >
-            </label>
-            <p class="text-2xs leading-5 text-desk-muted">用于按日期归档记录；创建后不再随系统设置变化。</p>
-            <div class="mt-2 flex items-center gap-2">
-              <AppButton
-                variant="primary"
-                :disabled="busy || snapshot.runtime.state !== 'available'"
-                @click="create"
-              >
-                {{ busy ? '处理中…' : '创建记忆库' }}
-              </AppButton>
-              <p v-if="snapshot.runtime.state !== 'available'" class="text-2xs text-desk-muted">
-                运行环境不可用，暂不能创建。
-              </p>
-            </div>
-          </template>
         </div>
       </details>
     </template>

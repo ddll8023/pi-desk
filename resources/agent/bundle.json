@@ -21,6 +21,7 @@
         "extensions/pi-memory/engine.ts",
         "extensions/pi-memory/files.ts",
         "extensions/pi-memory/host.ts",
+        "extensions/pi-memory/remote-engine.ts",
         "extensions/pi-memory/style-sampling.ts",
         "extensions/pi-memory/tools.ts",
         "extensions/pi-memory/write-gate.ts"
@@ -94,6 +95,7 @@
         "skills/memory/SKILL.md",
         "skills/memory/references/cli.md",
         "skills/memory/references/integrity.md",
+        "skills/memory/references/maintenance.md",
         "skills/memory/references/monthly.md",
         "skills/memory/references/profile.md",
         "skills/memory/references/save.md",

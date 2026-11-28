@@ -1,6 +1,6 @@
 /** 主进程业务实例的唯一装配处：配置、项目、信任、会话、只读解析宿主池、终端、供应商、资源、更新、记忆、Git 清理、用量统计与手机访问各一份，按依赖顺序建立并互相注入回调。本文件只做实例化，不注册 IPC、不写业务判断；其中系统目录选择与终端守护状态广播经 window-channel.ts 提供，是本文件对窗口投递层的唯一依赖。 */
 
-import { app, dialog } from 'electron'
+import { app } from 'electron'
 import { join } from 'node:path'
 import { WorkspaceStore } from './workspaces/workspace-store'
 import { WorkspaceManager } from './workspaces/workspace-manager'
@@ -84,7 +84,9 @@ export const projectManager = new ProjectManager({
   runtime: sdkRuntime,
   store: configStore,
   trust: trustManager,
-  runs: sessionRuns
+  runs: sessionRuns,
+  // 注册表是记忆归属的权威：变更后把「项目 id → 显示名」镜像推送到服务器（幂等），失败只留 stderr。
+  notifyRegistryChanged: () => { void memoryManager.mirrorProjects() }
 })
 
 /** 工作区身份独立持久化；应用装配只创建所有者，不提前读写用户任务数据。 */
@@ -158,31 +160,12 @@ export const packageUpdater = new PackageUpdater({
 export const piAgentUpdater = new PiAgentUpdater({ runtimeRoot: getRuntimeRoot })
 
 /**
- * 首次创建记忆库的确认：在唯一业务窗口展示目标位置与影响。
- * 取消、窗口不可用或对话框异常一律视为未确认，不执行创建。
- */
-async function confirmMemoryInitialization(detail: string): Promise<boolean> {
-  const target = mainWindow
-  if (target === null || target.isDestroyed()) return false
-  try {
-    const result = await dialog.showMessageBox(target, {
-      type: 'question', buttons: ['创建', '取消'], defaultId: 0, cancelId: 1, noLink: true,
-      title: '创建记忆库', message: '创建用户级全局记忆库？', detail
-    })
-    return result.response === 0
-  } catch {
-    return false
-  }
-}
-
-/**
- * 用户级全局记忆：开关、受管运行时、库状态与首次创建的唯一所有者。
- * 资源位置相对宿主产物固定；不读项目目录，也不在启动时自动创建用户库。
+ * 用户级全局记忆：开关、服务器连接与状态探测的唯一所有者。
+ * 权威库在服务器记忆 API，桌面侧读写都经 remote-api；不在启动时做本地动作。
  */
 export const memoryManager = new MemoryManager({
   store: configStore,
   hostEntry: getSdkHostEntryPath,
-  confirmInitialize: confirmMemoryInitialization,
   notifyHosts: () => sdkRuntime.notifyMemoryConfiguration()
 })
 

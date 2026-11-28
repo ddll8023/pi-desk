@@ -1,7 +1,6 @@
 /** 用户级全局记忆的受限桌面接口；页面不指定解释器、脚本、数据根或批准标志。 */
 export const MEMORY_STATUS_CHANNEL = 'desktop:memory-status'
 export const MEMORY_ENABLED_CHANNEL = 'desktop:memory-enabled'
-export const MEMORY_INITIALIZE_CHANNEL = 'desktop:memory-initialize'
 /** 只读：按真实记录 ID 取回正文，供会话内的注入条目展开；不写库、不产生标注。 */
 export const MEMORY_READ_CHANNEL = 'desktop:memory-read'
 /** 只读：按领域取回画像正文，供注入卡片展开画像条目；不写库、不产生标注。 */
@@ -12,7 +11,6 @@ export const MEMORY_STYLE_READ_CHANNEL = 'desktop:memory-style-read'
 export const MEMORY_STYLE_MAX_IDS = 10
 
 export interface MemoryPreference { readonly enabled: boolean }
-export interface MemoryInitializeRequest { readonly timezone: string }
 
 /** 正文读取只接受真实记录 ID：页面不能按关键词、路径或数量扫描库。 */
 export interface MemoryReadRequest { readonly ids: readonly string[] }
@@ -69,7 +67,6 @@ export type MemoryStyleReadResult =
 export interface MemorySnapshot {
   readonly enabled: boolean
   readonly activation: 'applied' | 'unconfirmed'
-  readonly initializing: boolean
   readonly notice: string | null
   readonly runtime: {
     readonly state: 'available' | 'missing' | 'unsupported'
@@ -78,20 +75,20 @@ export interface MemorySnapshot {
     readonly message: string | null
   }
   readonly library: {
-    readonly state: 'missing' | 'ready' | 'unavailable' | 'invalid'
+    /** 权威库在服务器：只有「连通可用」与「不可用」两种状态，本地建库不再是桌面能力。 */
+    readonly state: 'ready' | 'unavailable'
     readonly path: string
     readonly timezone: string | null
     readonly message: string | null
   }
 }
 export type MemoryErrorCode = 'FORBIDDEN' | 'INVALID_REQUEST' | 'INTERNAL_ERROR' | 'CANCELLED'
-  | 'RUNTIME_MISSING' | 'STORE_UNAVAILABLE' | 'INITIALIZATION_FAILED' | 'BUSY' | 'BRIDGE_UNAVAILABLE' | 'INVALID_RESPONSE'
+  | 'RUNTIME_MISSING' | 'STORE_UNAVAILABLE' | 'BUSY' | 'BRIDGE_UNAVAILABLE' | 'INVALID_RESPONSE'
 export type MemoryResult = { readonly ok: true; readonly data: MemorySnapshot }
   | { readonly ok: false; readonly error: { readonly code: MemoryErrorCode; readonly message: string } }
 export interface MemoryApi {
   readonly getMemoryStatus: () => Promise<MemoryResult>
   readonly setMemoryEnabled: (request: MemoryPreference) => Promise<MemoryResult>
-  readonly initializeMemory: (request: MemoryInitializeRequest) => Promise<MemoryResult>
   readonly readMemoryRecords: (request: MemoryReadRequest) => Promise<MemoryReadResult>
   readonly readMemoryProfiles: (request: MemoryProfileReadRequest) => Promise<MemoryProfileReadResult>
   readonly readMemoryStyles: (request: MemoryStyleReadRequest) => Promise<MemoryStyleReadResult>
@@ -100,6 +97,9 @@ export interface MemoryApi {
   readonly saveMemoryProfile: (request: MemoryProfileSaveRequest) => Promise<MemoryProfileSaveResult>
   readonly saveMemoryStyle: (request: MemoryStyleSaveRequest) => Promise<MemoryStyleSaveResult>
   readonly saveMemoryCandidates: (request: MemorySaveCandidatesRequest) => Promise<MemorySaveResult>
+  readonly getMemoryConnection: () => Promise<MemoryApiConnectionResult>
+  readonly saveMemoryConnection: (request: MemoryApiConnectionSaveRequest) => Promise<MemoryResult>
+  readonly testMemoryConnection: (request: MemoryApiConnectionSaveRequest) => Promise<MemoryApiConnectionTestResult>
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -109,22 +109,14 @@ function nullableText(value: unknown): value is string | null { return value ===
 export function isMemoryPreference(value: unknown): value is MemoryPreference {
   return record(value) && Object.keys(value).length === 1 && typeof value.enabled === 'boolean'
 }
-export function isMemoryInitializeRequest(value: unknown): value is MemoryInitializeRequest {
-  // 只做形式与长度约束，接受单段名（Japan、CET、EST5EDT）与多段名；
-  // 是否真实可用由主进程的 Intl 与引擎的 ZoneInfo 判定，这里不重复收窄。
-  return record(value) && Object.keys(value).length === 1 && typeof value.timezone === 'string'
-    && value.timezone.length <= 128
-    && /^[A-Za-z][A-Za-z0-9_+.-]{0,63}(?:\/[A-Za-z0-9_+.-]{1,64}){0,3}$/.test(value.timezone)
-    && !value.timezone.split('/').some(part => part === '.' || part === '..')
-}
 export function isMemorySnapshot(value: unknown): value is MemorySnapshot {
-  if (!record(value) || typeof value.enabled !== 'boolean' || typeof value.initializing !== 'boolean'
+  if (!record(value) || typeof value.enabled !== 'boolean'
     || !['applied', 'unconfirmed'].includes(String(value.activation)) || !nullableText(value.notice)
     || !record(value.runtime) || !record(value.library)) return false
   const runtime = value.runtime, library = value.library
   return ['available', 'missing', 'unsupported'].includes(String(runtime.state))
     && nullableText(runtime.pythonVersion) && nullableText(runtime.timezoneVersion) && nullableText(runtime.message)
-    && ['missing', 'ready', 'unavailable', 'invalid'].includes(String(library.state))
+    && ['ready', 'unavailable'].includes(String(library.state))
     && typeof library.path === 'string' && nullableText(library.timezone) && nullableText(library.message)
 }
 export function isMemoryResult(value: unknown): value is MemoryResult {
@@ -132,7 +124,7 @@ export function isMemoryResult(value: unknown): value is MemoryResult {
   if (value.ok === true) return isMemorySnapshot(value.data)
   return value.ok === false && record(value.error) && typeof value.error.message === 'string'
     && ['FORBIDDEN', 'INVALID_REQUEST', 'INTERNAL_ERROR', 'CANCELLED', 'RUNTIME_MISSING', 'STORE_UNAVAILABLE',
-      'INITIALIZATION_FAILED', 'BUSY', 'BRIDGE_UNAVAILABLE', 'INVALID_RESPONSE'].includes(String(value.error.code))
+      'BUSY', 'BRIDGE_UNAVAILABLE', 'INVALID_RESPONSE'].includes(String(value.error.code))
 }
 
 const RECORD_ID = /^m_[0-9A-HJKMNP-TV-Z]{26}$/
@@ -328,7 +320,7 @@ export function isMemorySaveResult(value: unknown): value is MemorySaveResult {
   return value.ok === false && record(value.error) && typeof value.error.message === 'string'
     && typeof value.error.code === 'string'
     && ['FORBIDDEN', 'INVALID_REQUEST', 'INTERNAL_ERROR', 'CANCELLED', 'RUNTIME_MISSING', 'STORE_UNAVAILABLE',
-      'INITIALIZATION_FAILED', 'BUSY', 'BRIDGE_UNAVAILABLE', 'INVALID_RESPONSE'].includes(String(value.error.code))
+      'BUSY', 'BRIDGE_UNAVAILABLE', 'INVALID_RESPONSE'].includes(String(value.error.code))
 }
 
 /**
@@ -413,6 +405,62 @@ export type MemoryStyleSaveResult =
 function isFailureResult(value: Record<string, unknown>): boolean {
   return value.ok === false && record(value.error) && typeof value.error.message === 'string'
     && typeof value.error.code === 'string'
+}
+
+/* ---------------------------------------------------------------- 服务器连接 */
+
+/** 服务器连接通道：页面读写连接配置并测试连通；令牌只在主进程持有，页面只见哨兵占位。 */
+export const MEMORY_API_CONNECTION_CHANNEL = 'desktop:memory-connection'
+export const MEMORY_API_CONNECTION_SAVE_CHANNEL = 'desktop:memory-connection-save'
+export const MEMORY_API_CONNECTION_TEST_CHANNEL = 'desktop:memory-connection-test'
+
+/** 令牌哨兵：与模型供应商 API Key 同值，页面读到哨兵表示「磁盘上有真实令牌，本次未改动」。 */
+export const MEMORY_API_SECRET_SENTINEL = '__PI_DESK_PRESERVED_SECRET__'
+/** 令牌长度上限：与服务器 env 形态对齐，超限在请求校验即拒绝。 */
+export const MEMORY_API_TOKEN_MAX = 512
+
+export interface MemoryApiConnectionView {
+  readonly url: string
+  /** 哨兵或空串：页面不接触真实令牌。 */
+  readonly token: string
+  readonly configured: boolean
+}
+export type MemoryApiConnectionResult =
+  | { readonly ok: true; readonly data: MemoryApiConnectionView }
+  | { readonly ok: false; readonly error: { readonly code: MemoryErrorCode; readonly message: string } }
+
+/** 连接保存／测试请求：URL 必须 http(s) 开头，令牌为哨兵时主进程还原磁盘旧值。 */
+export interface MemoryApiConnectionSaveRequest {
+  readonly url: string
+  readonly token: string
+}
+
+export function isMemoryApiConnectionSaveRequest(value: unknown): value is MemoryApiConnectionSaveRequest {
+  if (!record(value) || Object.keys(value).length !== 2) return false
+  return typeof value.url === 'string' && /^https?:\/\//.test(value.url) && value.url.length <= 2_048
+    && typeof value.token === 'string' && value.token !== '' && value.token.length <= MEMORY_API_TOKEN_MAX
+}
+
+export type MemoryApiConnectionTestResult =
+  | { readonly ok: true; readonly data: { readonly state: 'ready' | 'unavailable'; readonly message: string | null } }
+  | { readonly ok: false; readonly error: { readonly code: MemoryErrorCode; readonly message: string } }
+
+export function isMemoryApiConnectionResult(value: unknown): value is MemoryApiConnectionResult {
+  if (!record(value)) return false
+  if (value.ok === true) {
+    return record(value.data) && typeof value.data.url === 'string'
+      && typeof value.data.token === 'string' && typeof value.data.configured === 'boolean'
+  }
+  return isFailureResult(value)
+}
+
+export function isMemoryApiConnectionTestResult(value: unknown): value is MemoryApiConnectionTestResult {
+  if (!record(value)) return false
+  if (value.ok === true) {
+    return record(value.data) && ['ready', 'unavailable'].includes(String(value.data.state))
+      && nullableText(value.data.message)
+  }
+  return isFailureResult(value)
 }
 
 /** ID 名单：形态匹配、不重复、不超过上限；空数组合法（表示不引用、不替换）。 */

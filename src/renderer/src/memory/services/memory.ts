@@ -1,19 +1,20 @@
-/** 记忆域的受限桥接：设置页用开关、状态、首次创建、画像／风格列表与保存（画像保存回执带被剔除的失效来源条数），会话卡片用按记录 ID、按领域与按风格 ID 的正文读取和候选保存；不向页面开放路径或命令。 */
+/** 记忆域的受限桥接：设置页用开关、状态、服务器连接与画像／风格列表保存（画像保存回执带被剔除的失效来源条数），会话卡片用按记录 ID、按领域与按风格 ID 的正文读取和候选保存；不向页面开放路径或命令。 */
 import {
-  isMemoryProfileListResult, isMemoryProfileReadResult, isMemoryProfileSaveResult, isMemoryReadResult,
-  isMemoryResult, isMemorySaveResult, isMemoryStyleListResult, isMemoryStyleReadResult, isMemoryStyleSaveResult
+  isMemoryApiConnectionResult, isMemoryApiConnectionTestResult, isMemoryProfileListResult, isMemoryProfileReadResult,
+  isMemoryProfileSaveResult, isMemoryReadResult, isMemoryResult, isMemorySaveResult, isMemoryStyleListResult,
+  isMemoryStyleReadResult, isMemoryStyleSaveResult
 } from '../../../../shared/memory-api'
 import type {
-  MemoryInitializeRequest, MemoryPreference, MemoryProfileDomain, MemoryProfileListResult, MemoryProfileReadResult,
-  MemoryProfileSaveRequest, MemoryProfileSaveResult, MemoryReadRequest, MemoryReadResult, MemoryResult,
-  MemorySaveCandidatesRequest, MemorySaveResult, MemoryStyleListResult, MemoryStyleReadRequest, MemoryStyleReadResult,
-  MemoryStyleSaveRequest, MemoryStyleSaveResult
+  MemoryApiConnectionResult, MemoryApiConnectionSaveRequest, MemoryApiConnectionTestResult,
+  MemoryPreference, MemoryProfileDomain, MemoryProfileListResult, MemoryProfileReadResult, MemoryProfileSaveRequest,
+  MemoryProfileSaveResult, MemoryReadRequest, MemoryReadResult, MemoryResult, MemorySaveCandidatesRequest,
+  MemorySaveResult, MemoryStyleListResult, MemoryStyleReadRequest, MemoryStyleReadResult, MemoryStyleSaveRequest,
+  MemoryStyleSaveResult
 } from '../../../../shared/memory-api'
 
 interface MemoryBridge {
   readonly getMemoryStatus: () => Promise<unknown>
   readonly setMemoryEnabled: (request: MemoryPreference) => Promise<unknown>
-  readonly initializeMemory: (request: MemoryInitializeRequest) => Promise<unknown>
   readonly readMemoryRecords?: (request: MemoryReadRequest) => Promise<unknown>
   readonly readMemoryProfiles?: (request: { readonly domain: MemoryProfileDomain }) => Promise<unknown>
   readonly readMemoryStyles?: (request: MemoryStyleReadRequest) => Promise<unknown>
@@ -22,12 +23,15 @@ interface MemoryBridge {
   readonly saveMemoryProfile?: (request: MemoryProfileSaveRequest) => Promise<unknown>
   readonly saveMemoryStyle?: (request: MemoryStyleSaveRequest) => Promise<unknown>
   readonly saveMemoryCandidates?: (request: MemorySaveCandidatesRequest) => Promise<unknown>
+  readonly getMemoryConnection?: () => Promise<unknown>
+  readonly saveMemoryConnection?: (request: MemoryApiConnectionSaveRequest) => Promise<unknown>
+  readonly testMemoryConnection?: (request: MemoryApiConnectionSaveRequest) => Promise<unknown>
 }
 
 function bridge(): MemoryBridge | null {
   const value = window.desktop as Partial<MemoryBridge> | undefined
   if (value === undefined || typeof value.getMemoryStatus !== 'function'
-    || typeof value.setMemoryEnabled !== 'function' || typeof value.initializeMemory !== 'function') return null
+    || typeof value.setMemoryEnabled !== 'function') return null
   return value as MemoryBridge
 }
 
@@ -142,10 +146,6 @@ export async function saveMemoryCandidates(request: MemorySaveCandidatesRequest)
   }
 }
 
-export function initializeMemory(timezone: string): Promise<MemoryResult> {
-  return call(target => target.initializeMemory({ timezone }))
-}
-
 /**
  * 设置页画像列表：一次取全部画像，用于展示与编辑；不按关键词、ID 或数量扫描。
  */
@@ -217,5 +217,59 @@ export async function saveMemoryStyle(request: MemoryStyleSaveRequest): Promise<
   } catch (error) {
     return { ok: false, error: { code: 'INTERNAL_ERROR',
       message: error instanceof Error ? error.message : '风格保存失败。' } }
+  }
+}
+
+/** 连接配置读取：令牌是哨兵或空串，页面不接触真实值。 */
+export async function loadMemoryConnection(): Promise<MemoryApiConnectionResult> {
+  const target = bridge()
+  if (target === null || typeof target.getMemoryConnection !== 'function') {
+    return { ok: false, error: { code: 'BRIDGE_UNAVAILABLE', message: '当前环境没有桌面记忆接口。' } }
+  }
+  try {
+    const response = await target.getMemoryConnection()
+    if (!isMemoryApiConnectionResult(response)) {
+      return { ok: false, error: { code: 'INVALID_RESPONSE', message: '连接配置返回了不符合契约的结果。' } }
+    }
+    return response
+  } catch (error) {
+    return { ok: false, error: { code: 'INTERNAL_ERROR',
+      message: error instanceof Error ? error.message : '连接配置读取失败。' } }
+  }
+}
+
+/** 连接配置保存：令牌为哨兵时由主进程还原磁盘旧值；返回最新状态快照。 */
+export async function saveMemoryConnection(request: MemoryApiConnectionSaveRequest): Promise<MemoryResult> {
+  const target = bridge()
+  if (target === null || typeof target.saveMemoryConnection !== 'function') {
+    return { ok: false, error: { code: 'BRIDGE_UNAVAILABLE', message: '当前环境没有桌面记忆接口。' } }
+  }
+  try {
+    const response = await target.saveMemoryConnection(request)
+    if (!isMemoryResult(response)) {
+      return { ok: false, error: { code: 'INVALID_RESPONSE', message: '连接保存返回了不符合契约的结果。' } }
+    }
+    return response
+  } catch (error) {
+    return { ok: false, error: { code: 'INTERNAL_ERROR',
+      message: error instanceof Error ? error.message : '连接保存失败。' } }
+  }
+}
+
+/** 连接测试：用表单当前值探测服务器，不落盘。 */
+export async function testMemoryConnection(request: MemoryApiConnectionSaveRequest): Promise<MemoryApiConnectionTestResult> {
+  const target = bridge()
+  if (target === null || typeof target.testMemoryConnection !== 'function') {
+    return { ok: false, error: { code: 'BRIDGE_UNAVAILABLE', message: '当前环境没有桌面记忆接口。' } }
+  }
+  try {
+    const response = await target.testMemoryConnection(request)
+    if (!isMemoryApiConnectionTestResult(response)) {
+      return { ok: false, error: { code: 'INVALID_RESPONSE', message: '连接测试返回了不符合契约的结果。' } }
+    }
+    return response
+  } catch (error) {
+    return { ok: false, error: { code: 'INTERNAL_ERROR',
+      message: error instanceof Error ? error.message : '连接测试失败。' } }
   }
 }

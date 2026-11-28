@@ -76,6 +76,8 @@ export interface ProjectManagerOptions {
   readonly trust: TrustManager
   /** 运行实例归属查询：项目范围收敛只依据登记结果。 */
   readonly runs: SessionRunQuery
+  /** 注册表变更后的通用通知（新增或移除项目后触发）；由组合根接线，本模块不关心订阅方是谁。 */
+  readonly notifyRegistryChanged?: () => void
 }
 
 export class ProjectManager {
@@ -196,7 +198,10 @@ export class ProjectManager {
           throw new ProjectFailure('PROJECT_REMOVE_BLOCKED', '运行实例未确认释放，项目未移除。')
         }
       }
-      return { ok: true, data: await this.options.store.removeProject(project.id) }
+      const result = await this.options.store.removeProject(project.id)
+      // 注册表变更通知在保存成功后发出；订阅方的失败不影响项目移除的真实结果。
+      try { this.options.notifyRegistryChanged?.() } catch { /* 订阅方自担失败。 */ }
+      return { ok: true, data: result }
     } catch (error) {
       return this.failure(error, {
         code: 'INTERNAL_ERROR',
@@ -216,6 +221,8 @@ export class ProjectManager {
   ): Promise<ProjectList> {
     const projectPath = await this.loadPath(request.path)
     const list = await this.options.store.selectProject(projectPath, projectNameFromPath(projectPath), trustDecision)
+    // 登记变更（新项目或首次打开）后通知订阅方；切换已有项目也通知，由订阅方按幂等推送消化。
+    try { this.options.notifyRegistryChanged?.() } catch { /* 订阅方自担失败。 */ }
     this.options.runtime.focusProject(projectPath)
     return list
   }

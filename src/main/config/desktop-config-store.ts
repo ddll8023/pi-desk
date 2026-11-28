@@ -142,6 +142,8 @@ interface StoredConfig {
   readonly extensionAutoUpdate: boolean
   /** 可选字段：用户级全局记忆开关；缺失或非法按开启处理，显式关闭保留。 */
   readonly memoryEnabled: boolean
+  /** 可选字段：记忆服务器连接；缺失、非法或不完整按未配置处理，令牌明文落盘（读取侧由主进程脱敏）。 */
+  readonly memoryApi: { readonly url: string; readonly token: string } | null
   /** 可选字段：执行模式；缺失或非法按标准模式处理，它只影响新建会话的能力集。 */
   readonly executionMode: ExecutionMode
   /** 手机设备保存身份记录与高熵凭证摘要，不保存 Cookie 原文。 */
@@ -207,6 +209,8 @@ interface PersistPayload {
   readonly extensionAutoUpdate?: boolean
   /** 未显式更新时保留当前值，避免其他配置写入将记忆开关复位。 */
   readonly memoryEnabled?: boolean
+  /** 未显式更新时保留当前值，避免其他配置写入把记忆服务器连接清除。 */
+  readonly memoryApi?: { readonly url: string; readonly token: string } | null
   /** 未显式更新时保留当前值，避免其他配置写入将执行模式复位。 */
   readonly executionMode?: ExecutionMode
   readonly lanDevices?: readonly LanStoredDevice[]
@@ -594,6 +598,8 @@ export class DesktopConfigStore {
   private extensionAutoUpdate = false
   /** 记忆开关默认开启：它是内置特性，用户可在设置页显式关闭。 */
   private memoryEnabled = true
+  /** 记忆服务器连接：默认未配置，远程模式是桌面唯一权威路径，缺失时记忆明确不可用。 */
+  private memoryApi: { url: string; token: string } | null = null
   /** 执行模式默认标准：裁剪能力集会改变 Agent 的行为范围，不由程序自己替用户收紧。 */
   private executionMode: ExecutionMode = 'standard'
   private lanDevices: LanStoredDevice[] = []
@@ -1158,6 +1164,37 @@ export class DesktopConfigStore {
     })
   }
 
+  /** 读取记忆服务器连接；缺失或非法按未配置处理。 */
+  readMemoryApi(): Promise<{ url: string; token: string } | null> {
+    return this.enqueue(async () => {
+      await this.loadFromDisk()
+      return this.memoryApi === null ? null : { url: this.memoryApi.url, token: this.memoryApi.token }
+    })
+  }
+
+  /** 服务器连接保存成功后才提交；`null` 表示清除配置。只读降级不能假称已保存。 */
+  saveMemoryApi(connection: { url: string; token: string } | null): Promise<{ url: string; token: string } | null> {
+    return this.enqueue(async () => {
+      await this.loadFromDisk()
+      if (this.readOnly) {
+        throw new DesktopConfigStorageError('本地配置处于只读状态，服务器连接未保存。')
+      }
+      const next = connection === null ? null
+        : { url: connection.url.trim(), token: connection.token }
+      await this.persist({
+        projects: this.projects,
+        currentProjectId: this.currentProjectId,
+        ui: this.ui,
+        windowState: this.windowState,
+        projectTrust: this.projectTrust,
+        authDeviceId: this.deviceIdForPersist(),
+        memoryApi: next
+      })
+      this.memoryApi = next
+      return next === null ? null : { url: next.url, token: next.token }
+    })
+  }
+
   /** 读取被停用的能力插件标识；缺失或非法条目逐条丢弃，缺失字段按全部启用处理。 */
   readDisabledPlugins(): Promise<readonly string[]> {
     return this.enqueue(async () => {
@@ -1377,6 +1414,7 @@ export class DesktopConfigStore {
       this.quickCommands = parsed.quickCommands.map((command) => ({ ...command }))
       this.extensionAutoUpdate = parsed.extensionAutoUpdate
       this.memoryEnabled = parsed.memoryEnabled
+      this.memoryApi = parsed.memoryApi === null ? null : { ...parsed.memoryApi }
       this.executionMode = parsed.executionMode
       this.lanDevices = [...parsed.lanDevices]
       this.sessionExperts = parsed.sessionExperts.map(item => ({ ...item }))
@@ -1397,6 +1435,7 @@ export class DesktopConfigStore {
     this.quickCommands = parsed.quickCommands.map((command) => ({ ...command }))
     this.extensionAutoUpdate = parsed.extensionAutoUpdate
     this.memoryEnabled = parsed.memoryEnabled
+    this.memoryApi = parsed.memoryApi === null ? null : { ...parsed.memoryApi }
     this.executionMode = parsed.executionMode
     this.sessionExperts = parsed.sessionExperts.map(item => ({ ...item }))
     this.sessionTeams = parsed.sessionTeams.map(item => ({ ...item }))
@@ -1432,6 +1471,7 @@ export class DesktopConfigStore {
       extensionAutoUpdate: value.extensionAutoUpdate === true,
       // 缺失按开启：旧配置文件里没有这个字段，而记忆默认可用；显式关闭保留。
       memoryEnabled: value.memoryEnabled !== false,
+      memoryApi: this.sanitizeMemoryApi(value.memoryApi),
       // 缺失按标准：模式会裁剪能力集，旧配置与非法值都回落标准，不默默收紧。
       executionMode: isExecutionMode(value.executionMode) ? value.executionMode : 'standard',
       lanDevices: sanitizeLanDevices(value.lanDevices),
@@ -1443,6 +1483,15 @@ export class DesktopConfigStore {
       projectTrust: sanitizeProjectTrust(value.projectTrust),
       authDeviceId: sanitizeAuthDeviceId(value.authDeviceId)
     }
+  }
+
+  /** 服务器连接的逐条校验：URL 必须 http(s)，令牌非空；不完整按未配置处理，不保留半份配置。 */
+  private sanitizeMemoryApi(value: unknown): { url: string; token: string } | null {
+    if (!isRecord(value)) return null
+    const url = typeof value.url === 'string' ? value.url.trim() : ''
+    const token = typeof value.token === 'string' ? value.token : ''
+    if (!/^https?:\/\//.test(url) || token === '' || token.length > 512) return null
+    return { url, token }
   }
 
   /** 只接受同时满足共享契约与"绝对路径"的记录；保持文件顺序，重复路径或重复 id 只保留先出现的一条。 */
@@ -1505,6 +1554,7 @@ export class DesktopConfigStore {
         : next.quickCommands.map((command) => ({ ...command })),
       extensionAutoUpdate: next.extensionAutoUpdate === undefined ? this.extensionAutoUpdate : next.extensionAutoUpdate,
       memoryEnabled: next.memoryEnabled === undefined ? this.memoryEnabled : next.memoryEnabled,
+      memoryApi: next.memoryApi === undefined ? this.memoryApi : next.memoryApi,
       executionMode: next.executionMode === undefined ? this.executionMode : next.executionMode,
       lanDevices: (next.lanDevices ?? this.lanDevices).map(device => ({ ...device })),
       sessionExperts: (next.sessionExperts ?? this.sessionExperts).map(item => ({ ...item })),

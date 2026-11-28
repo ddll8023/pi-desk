@@ -6,7 +6,7 @@ import type { ExtensionAPI, ExtensionToolContext } from '@earendil-works/pi-codi
 import { CONTROL_TYPE, applicableProfiles, resolveProjectId, resolveProjectTarget } from './context.ts'
 import type { Lease, MemoryRuntime } from './context.ts'
 import { DOMAINS, array, domain, errorText, object, text } from './engine.ts'
-import type { GeneratedPlan, JsonObject } from './engine.ts'
+import type { JsonObject } from './engine.ts'
 import { collectStyleSamples, sampleKey } from './style-sampling.ts'
 import { assertWritableHost } from './write-gate.ts'
 
@@ -83,8 +83,7 @@ function diarySessionId(sessionId: string): string {
   return `s_${encoded}`
 }
 /** 回执只列本次提交的内容摘要；记录 ID 以提交返回的 new_record_ids 为准。 */
-function receipt(operation: 'save' | 'profile' | 'style', plan: GeneratedPlan): JsonObject {
-  const preview = plan.preview
+function receipt(operation: 'save' | 'profile' | 'style', preview: JsonObject): JsonObject {
   if (operation === 'profile') {
     return { profile: preview.new_profile ?? null, replace_profile_ids: preview.replace_profile_ids ?? null }
   }
@@ -178,13 +177,30 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
         if (ctx.sessionManager.getLeafId() !== leaf) throw new Error('生成计划期间当前分支已改变，未提交')
         assertWritableHost(ctx)
       }
+      if (runtime.config.api !== null) {
+        // 远程模式：服务端执行 plan→commit，客户端只转发候选；提交开始后不可撤销，取消与分支变化仍使本次写入失效。
+        stillCurrent()
+        if (lease.signal.aborted) throw new Error('保存已取消，未提交权威记忆')
+        const write = operation === 'save' ? runtime.engine.saveViaApi
+          : operation === 'style' ? runtime.engine.styleSaveViaApi : runtime.engine.profileSaveViaApi
+        if (write === undefined) throw new Error('远程引擎缺少写入端点实现')
+        const data = await write.call(runtime.engine, input, lease.signal)
+        const preview = object(data.preview, '保存预览')
+        const committed = object(data.committed ?? {}, '提交回执')
+        // 提交期间换代也返回真实结果而不是宣称撤销；committed 的记录/风格/状态 ID 照常带出，供卡片修订按 ID 引用。
+        return result({ ...committed, committed: true,
+          plan_id: typeof preview.plan_id === 'string' ? preview.plan_id : null,
+          receipt: receipt(operation, preview),
+          source_pi_session_id: lease.state.sessionId, source_cwd: lease.state.cwd,
+          note: '已在服务器提交；没有其他文件沙箱或跨域事务保证' })
+      }
       const plan = await runtime.engine.plan(operation, input, lease.signal)
       stillCurrent()
       // 写入已由 memory Skill 判定为值得保存，计划生成后直接提交；取消与分支变化仍使本次写入失效。
       if (lease.signal.aborted) throw new Error('保存已取消，未提交权威记忆')
       const data = await runtime.engine.commit(plan, stillCurrent)
       // commit 一旦开始不强杀；如在提交期间换代，返回真实结果而不是宣称撤销。
-      return result({ ...data, committed: true, plan_id: plan.id, receipt: receipt(operation, plan),
+      return result({ ...data, committed: true, plan_id: plan.id, receipt: receipt(operation, plan.preview),
         source_pi_session_id: lease.state.sessionId, source_cwd: lease.state.cwd,
         note: '仅此具体计划已提交；没有其他文件沙箱或跨域事务保证' })
     } finally { finishSave() }

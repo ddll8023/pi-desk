@@ -1,8 +1,10 @@
-/** 记忆域 IPC：校验调用者与参数，转发给唯一所有者（状态、开关、创建、记录／画像／风格读取、画像／风格保存与候选保存）；不提供路径、命令或批准参数。 */
+/** 记忆域 IPC：校验调用者与参数，转发给唯一所有者（状态、开关、连接配置与测试、记录／画像／风格读取、画像／风格保存与候选保存）；不提供路径、命令或批准参数。 */
 import type { IpcMainInvokeEvent } from 'electron'
 import {
+  MEMORY_API_CONNECTION_CHANNEL,
+  MEMORY_API_CONNECTION_SAVE_CHANNEL,
+  MEMORY_API_CONNECTION_TEST_CHANNEL,
   MEMORY_ENABLED_CHANNEL,
-  MEMORY_INITIALIZE_CHANNEL,
   MEMORY_PROFILE_READ_CHANNEL,
   MEMORY_PROFILES_CHANNEL,
   MEMORY_PROFILE_SAVE_CHANNEL,
@@ -12,7 +14,7 @@ import {
   MEMORY_READ_CHANNEL,
   MEMORY_SAVE_CANDIDATES_CHANNEL,
   MEMORY_STATUS_CHANNEL,
-  isMemoryInitializeRequest,
+  isMemoryApiConnectionSaveRequest,
   isMemoryPreference,
   isMemoryProfileReadRequest,
   isMemoryProfileSaveRequest,
@@ -22,8 +24,9 @@ import {
   isMemorySaveCandidatesRequest
 } from '../../shared/memory-api'
 import type {
-  MemoryProfileListResult, MemoryProfileReadResult, MemoryProfileSaveResult, MemoryReadResult, MemoryResult,
-  MemorySaveResult, MemoryStyleListResult, MemoryStyleReadResult, MemoryStyleSaveResult
+  MemoryApiConnectionResult, MemoryApiConnectionTestResult, MemoryProfileListResult, MemoryProfileReadResult,
+  MemoryProfileSaveResult, MemoryReadResult, MemoryResult, MemorySaveResult, MemoryStyleListResult,
+  MemoryStyleReadResult, MemoryStyleSaveResult
 } from '../../shared/memory-api'
 import { handle, isTrustedCaller } from '../ipc/dispatch'
 import { memoryManager } from '../services'
@@ -49,17 +52,6 @@ export function registerMemoryHandlers(pageUrl: string): void {
         return { ok: false, error: { code: 'INVALID_REQUEST', message: '记忆开关只接受一个布尔值。' } }
       }
       return memoryManager.setEnabled(args[0])
-    })
-
-  handle(MEMORY_INITIALIZE_CHANNEL,
-    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<MemoryResult> => {
-      if (!isTrustedCaller(event, pageUrl)) {
-        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
-      }
-      if (args.length !== 1 || !isMemoryInitializeRequest(args[0])) {
-        return { ok: false, error: { code: 'INVALID_REQUEST', message: '记忆库创建只接受一个 IANA 时区。' } }
-      }
-      return memoryManager.initialize(args[0])
     })
 
   /** 正文读取只接受真实记录 ID：不提供关键词、路径或数量扫描入口。 */
@@ -156,5 +148,41 @@ export function registerMemoryHandlers(pageUrl: string): void {
         return { ok: false, error: { code: 'INVALID_REQUEST', message: '风格保存只接受 1 至 10 条含原句样本的风格定义。' } }
       }
       return memoryManager.saveStyle(args[0])
+    })
+
+  /** 连接配置读取：令牌以哨兵回传，页面不接触真实值。 */
+  handle(MEMORY_API_CONNECTION_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<MemoryApiConnectionResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+      }
+      if (args.length !== 0) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '连接配置读取不接受参数。' } }
+      }
+      return memoryManager.connectionView()
+    })
+
+  /** 连接配置保存：URL 与令牌由页面给出，令牌为哨兵时主进程还原磁盘旧值。 */
+  handle(MEMORY_API_CONNECTION_SAVE_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<MemoryResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+      }
+      if (args.length !== 1 || !isMemoryApiConnectionSaveRequest(args[0])) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '连接保存只接受 http(s) 地址与非空令牌。' } }
+      }
+      return memoryManager.saveConnection(args[0])
+    })
+
+  /** 连接测试：用表单当前值直接探测服务器，不落盘、不改变运行状态。 */
+  handle(MEMORY_API_CONNECTION_TEST_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<MemoryApiConnectionTestResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+      }
+      if (args.length !== 1 || !isMemoryApiConnectionSaveRequest(args[0])) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '连接测试只接受 http(s) 地址与非空令牌。' } }
+      }
+      return memoryManager.testConnection(args[0])
     })
 }

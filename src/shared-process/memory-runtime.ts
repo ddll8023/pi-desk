@@ -10,7 +10,7 @@ export interface MemoryProject {
   readonly path: string
 }
 export interface MemoryHostConfiguration {
-  readonly version: 2
+  readonly version: 3
   readonly revision: number
   readonly enabled: boolean
   /** 是否由执行模式关闭：用户开关仍开着，但这个会话不注入记忆。 */
@@ -19,6 +19,8 @@ export interface MemoryHostConfiguration {
   readonly store: string
   readonly engine: string
   readonly python: string
+  /** 服务器记忆 API 连接：桌面宿主必填，权威库在服务器；本地引擎路径只服务独立 CLI。 */
+  readonly api: { readonly url: string; readonly token: string }
   readonly tzdata: string | null
   readonly pythonVersion: string | null
   readonly timezoneVersion: string | null
@@ -49,23 +51,26 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 function nullableText(value: unknown): boolean { return value === null || typeof value === 'string' }
 export function isMemoryHostConfiguration(value: unknown): value is MemoryHostConfiguration {
-  return record(value) && value.version === 2 && typeof value.revision === 'number'
+  return record(value) && value.version === 3 && typeof value.revision === 'number'
     && Number.isSafeInteger(value.revision) && value.revision >= 0
     && typeof value.enabled === 'boolean' && typeof value.disabledByMode === 'boolean'
     && typeof value.available === 'boolean'
     && typeof value.store === 'string' && isAbsolute(value.store)
     && typeof value.engine === 'string' && isAbsolute(value.engine)
     && typeof value.python === 'string' && isAbsolute(value.python)
+    && record(value.api) && Object.keys(value.api).length === 2
+    && typeof value.api.url === 'string' && typeof value.api.token === 'string'
+    // 未配置连接是合法形态（记忆明确不可用并引导配置）；只有 available=true 才要求连接有效
+    && (!value.available || (/^https?:\/\//.test(value.api.url) && value.api.token !== ''))
     && typeof value.sessions === 'string' && isAbsolute(value.sessions)
     && (value.tzdata === null || (typeof value.tzdata === 'string' && isAbsolute(value.tzdata)))
-    && (!value.available || value.tzdata !== null)
     && nullableText(value.pythonVersion) && nullableText(value.timezoneVersion) && nullableText(value.error)
     && Array.isArray(value.projects) && value.projects.every(project => record(project)
       && Object.keys(project).length === 3 && typeof project.id === 'string' && project.id !== ''
       && typeof project.name === 'string' && project.name !== ''
       && typeof project.path === 'string' && isAbsolute(project.path))
     && typeof value.projectsUnavailable === 'boolean'
-    && Object.keys(value).every(key => ['version', 'revision', 'enabled', 'disabledByMode', 'available', 'store', 'engine', 'python',
+    && Object.keys(value).every(key => ['version', 'revision', 'enabled', 'disabledByMode', 'available', 'store', 'engine', 'python', 'api',
       'tzdata', 'pythonVersion', 'timezoneVersion', 'projects', 'projectsUnavailable', 'sessions', 'error'].includes(key))
 }
 function resource(root: string, name: unknown, directory = false): string {
@@ -80,17 +85,20 @@ function resource(root: string, name: unknown, directory = false): string {
 }
 export function globalMemoryDirectory(): string { return join(homedir(), '.agents', 'memory-store') }
 
-/** 缺资源仍返回受管配置，使普通对话可用；记忆操作会明确失败，绝不回退系统解释器。 */
+/** 未配置服务器连接时记忆明确不可用；受管 Python 仅独立 CLI 路径需要，解析失败不再影响可用性。 */
 export function managedMemoryConfiguration(hostEntry: string, enabled: boolean, revision: number,
-  projects: readonly MemoryProject[], projectsUnavailable: boolean, sessions: string): MemoryHostConfiguration {
+  projects: readonly MemoryProject[], projectsUnavailable: boolean, sessions: string,
+  api: { url: string; token: string } | null): MemoryHostConfiguration {
   const hostRoot = dirname(hostEntry)
   const runtimeRoot = join(hostRoot, 'memory-runtime')
   const engine = join(hostRoot, 'agent-resources/skills/memory/scripts/memory_store.py')
-  const base: MemoryHostConfiguration = { version: 2, revision, enabled, disabledByMode: false, available: false,
-    store: globalMemoryDirectory(), engine, python: join(runtimeRoot, 'unavailable'), tzdata: null,
+  const base: MemoryHostConfiguration = { version: 3, revision, enabled, disabledByMode: false, available: false,
+    store: globalMemoryDirectory(), engine, python: join(runtimeRoot, 'unavailable'),
+    api: { url: api?.url ?? '', token: api?.token ?? '' }, tzdata: null,
     pythonVersion: null, timezoneVersion: null, projects, projectsUnavailable, sessions, error: null }
-  if (!['win32', 'darwin'].includes(process.platform) || !['x64', 'arm64'].includes(process.arch)) {
-    return { ...base, error: '当前平台或架构没有受管记忆运行环境。' }
+  // 远程模式是桌面唯一权威路径：可用性只取决于服务器连接；不因受管 Python 缺失拒绝远程模式。
+  if (api === null || !/^https?:\/\//.test(api.url) || api.token === '') {
+    return { ...base, error: '未配置记忆服务器连接；请在设置页填写服务器地址与访问令牌。' }
   }
   try {
     const root = realpathSync(runtimeRoot)
@@ -106,10 +114,10 @@ export function managedMemoryConfiguration(hostEntry: string, enabled: boolean, 
     const python = resource(root, metadata.python)
     const tzdata = resource(root, metadata.timezoneDirectory, true)
     resource(tzdata, 'UTC')
-    if (!statSync(engine).isFile()) throw new Error('配套记忆引擎缺失')
     return { ...base, available: true, python, tzdata, pythonVersion: metadata.pythonVersion,
       timezoneVersion: metadata.timezoneVersion, error: null }
   } catch {
-    return { ...base, error: '受管 Python、配套引擎或时区资源缺失／无效；不会使用系统 Python 或项目虚拟环境。' }
+    // 受管 Python 缺失／无效只影响独立 CLI 路径；桌面远程模式照常可用，字段留空。
+    return { ...base, available: true, error: null }
   }
 }

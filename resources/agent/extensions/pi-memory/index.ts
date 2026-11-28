@@ -2,15 +2,16 @@
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
 import { CONTEXT_TYPE, CONTROL_TYPE, INJECTION_TYPE, MemoryRuntime, memoryDisabledByRequest, statusSummary } from './context.ts'
-import { MemoryEngine, errorText, loadConfig } from './engine.ts'
+import { errorText, loadConfig } from './engine.ts'
 import { registerMemoryTools } from './tools.ts'
 import { readHostConfiguration, subscribeHostConfiguration } from './host.ts'
+import { createMemoryEngine } from './remote-engine.ts'
 
 export default async function piMemory(pi: ExtensionAPI): Promise<void> {
-  // 桌面由宿主显式提供受管运行时；没有桌面通道时保留独立 CLI 的既有行为。
+  // 桌面由宿主显式提供受管运行时（走服务器 API）；没有桌面通道时保留独立 CLI 的本地引擎路径。
   const host = readHostConfiguration()
   const config = await loadConfig(host)
-  const runtime = new MemoryRuntime(config, new MemoryEngine(config))
+  const runtime = new MemoryRuntime(config, createMemoryEngine(config))
   registerMemoryTools(pi, runtime)
 
   // 开关或运行时资源变化由桌面推送：只替换配置与引擎，不重载代码、不强杀已启动的提交。

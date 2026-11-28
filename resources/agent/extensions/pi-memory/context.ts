@@ -1,10 +1,11 @@
-/** 用户级全局记忆的请求背景与分支控制；提供适用偏好、用户本人的表达风格、常驻约定与当前项目近况；约定与近况合并为一份按日期统一结算的共享预算，风格段另有独立 20,000 字符预算；按工作目录匹配项目归属、按名称解析检索范围，不把背景正文写入会话；装配只留下不含正文的审计元数据。 */
+/** 用户级全局记忆的请求背景与分支控制；提供适用偏好、用户本人的表达风格、常驻约定与当前项目近况；约定与近况合并为一份按日期统一结算的共享预算（桌面模式取服务器 resident 端点的结算结果，本地引擎路径在本文件结算），风格段另有独立 20,000 字符预算；按工作目录匹配项目归属、按名称解析检索范围，不把背景正文写入会话；装配只留下不含正文的审计元数据。 */
 import { appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { array, domain, errorText, object, text } from './engine.ts'
-import type { Domain, JsonObject, MemoryConfig, MemoryEngine, ProfileSignature } from './engine.ts'
+import type { Domain, JsonObject, MemoryConfig, MemoryEngineLike, ProfileSignature } from './engine.ts'
+import { createMemoryEngine } from './remote-engine.ts'
 
 export const CONTEXT_TYPE = 'pi-memory.background.v1'
 export const CONTROL_TYPE = 'pi-memory.control.v1'
@@ -217,6 +218,17 @@ function recordEntry(row: JsonObject, body: string): JsonObject {
     excerpt: content.slice(0, AUDIT_EXCERPT_CHARS), truncated: content.length > AUDIT_EXCERPT_CHARS }
 }
 
+/** 服务器常驻响应的条目 → 审计条目：块首行是 `■ <ID> …` 头，正文从第二行起截摘要。 */
+function entryFromRemoteBlock(row: JsonObject): JsonObject {
+  const block = typeof row.block === 'string' ? row.block : ''
+  const body = block.includes('\n') ? block.slice(block.indexOf('\n') + 1) : ''
+  const content = body.replace(/\r/g, '').trim()
+  return { id: text(row.id), rule_key: typeof row.rule_key === 'string' ? row.rule_key : '',
+    title: typeof row.title === 'string' ? row.title : '', type: text(row.type), date: text(row.date),
+    topic: typeof row.topic === 'string' ? row.topic : '',
+    excerpt: content.slice(0, AUDIT_EXCERPT_CHARS), truncated: content.length > AUDIT_EXCERPT_CHARS }
+}
+
 /** 风格审计条目的场景上限：低于跨进程读端的 300 上限，超出时先截断，否则整份快照会被判非法。 */
 const AUDIT_STYLE_SCENE_CHARS = 200
 
@@ -244,11 +256,11 @@ function idFields(entries: readonly JsonObject[]): { ids: string[]; ids_total: n
 
 export class MemoryRuntime {
   private readonly states = new WeakMap<ExtensionContext['sessionManager'], State>()
-  /** 同一实例不并发保存；独立宿主之间由数据库写事务与库版本协调。 */
+  /** 同一实例不并发保存；跨宿主并发由服务器引擎串行与本地写事务协调。 */
   private saving = false
   config: MemoryConfig
-  engine: MemoryEngine
-  constructor(config: MemoryConfig, engine: MemoryEngine) { this.config = config; this.engine = engine }
+  engine: MemoryEngineLike
+  constructor(config: MemoryConfig, engine: MemoryEngineLike) { this.config = config; this.engine = engine }
 
   /** 当前会话的项目归属；保存时写入记录，也用于 `scope=current-project` 的范围解析。 */
   projectId(cwd: string): string | null { return resolveProjectId(this.config.projects, cwd) }
@@ -261,11 +273,11 @@ export class MemoryRuntime {
 
   /**
    * 采纳桌面推送的新配置。
-   * 只替换配置与引擎；已进入执行的操作不被强杀，其租约因版本变化在下一次 assert 失效。
+   * 只替换配置与引擎（按服务器连接重新选择实现）；已进入执行的操作不被强杀，其租约因版本变化在下一次 assert 失效。
    */
   updateHost(config: MemoryConfig): void {
     this.config = config
-    this.engine = new MemoryEngine(config)
+    this.engine = createMemoryEngine(config)
   }
 
   private state(ctx: ExtensionContext): State {
@@ -371,10 +383,13 @@ export class MemoryRuntime {
       disabled_by: state.enabled && !state.closed ? null : (this.config.hostDisabledByMode ? 'execution-mode' : 'user'),
       session_enabled: state.sessionEnabled,
       memory_scope: 'global', session_id: state.sessionId,
-      store: this.engine.store, engine: this.config.engine, python: this.config.python,
+      store: this.engine.store,
+      engine: this.config.api !== null ? `服务器记忆 API（${this.config.api.url}）` : this.config.engine,
+      python: this.config.api !== null ? '服务器引擎' : this.config.python,
       managed: this.config.managed, available: this.config.available,
       unavailable_reason: this.config.unavailableReason, tzdata: this.config.tzdata,
-      python_version: this.config.pythonVersion, timezone_version: this.config.timezoneVersion,
+      python_version: this.config.api !== null ? null : this.config.pythonVersion,
+      timezone_version: this.config.api !== null ? null : this.config.timezoneVersion,
       config_revision: this.config.revision, projects_unavailable: this.config.projectsUnavailable,
       projects: this.config.projects.map(project => ({ id: project.id, name: project.name })),
       current_project: this.currentProject(state.cwd),
@@ -401,6 +416,8 @@ export class MemoryRuntime {
    * 两段共用一份缓存：任一读取失败整份不缓存，下一请求整份重算。
    */
   private async residentPool(lease: Lease): Promise<{ resident: string; notes: string }> {
+    // 远程模式：服务器已按唯一权威口径结算常驻（预算、排除、索引行），pi-desk 只消费结果，不复制装配口径。
+    if (this.config.api !== null) return this.residentPoolRemote(lease)
     const state = lease.state
     if (state.pool !== undefined) return state.pool
     if ((state.poolAttempts ?? 0) >= 2) return { resident: '', notes: '' }
@@ -496,6 +513,64 @@ export class MemoryRuntime {
     } finally { clearTimeout(timer) }
   }
 
+  /**
+   * 远程常驻装配：直接消费 `/api/memory/resident` 的结算结果——约定块、索引行、近况与全套统计。
+   * 条目身份取服务器响应，摘要从块正文剥离块头后截取；失败口径与本地装配一致（整份不缓存，下一请求重算一次）。
+   */
+  private async residentPoolRemote(lease: Lease): Promise<{ resident: string; notes: string }> {
+    const state = lease.state
+    if (state.pool !== undefined) return state.pool
+    if ((state.poolAttempts ?? 0) >= 2) return { resident: '', notes: '' }
+    state.poolAttempts = (state.poolAttempts ?? 0) + 1
+    const projectId = this.projectId(state.cwd)
+    const controller = new AbortController()
+    const signal = AbortSignal.any([lease.signal, controller.signal])
+    const timer = setTimeout(() => controller.abort(), RESIDENT_TIMEOUT)
+    try {
+      const data = await this.engine.resident!(projectId, signal)
+      lease.assert()
+      const expanded = array(data.expanded).map(value => object(value))
+      const indexLines = array(data.index_lines).map(value => object(value))
+      const notesData = object(data.notes ?? {}, '近况')
+      const noteEntries = array(notesData.entries).map(value => object(value))
+      const indexedCount = count(data.indexed)
+      const excludedFamilies = count(data.excluded_families)
+      const cutoff = typeof data.cutoff === 'string' && data.cutoff ? data.cutoff : ''
+      const lines = expanded.map(item => text(item.block))
+      for (const item of indexLines.slice(0, RESIDENT_INDEX_ROWS)) {
+        lines.push(typeof item.index_line === 'string' ? item.index_line : `· ${text(item.id)} ${text(item.topic)}`)
+      }
+      if (indexedCount > 0) {
+        lines.push(`另有 ${indexedCount} 条约定未展开正文${cutoff ? `（本次覆盖至 ${cutoff}）` : ''}：memory_rules 取摘要，memory_read 取全文。`)
+      }
+      if (excludedFamilies > 0) lines.push(`其他项目另有 ${excludedFamilies} 条约定未进入常驻；需要时用 memory_rules 或 memory_search 检索。`)
+      const resident = expanded.length > 0 ? ['以下「决定 / 约束」是约定，须遵守。', ...lines].join('\n') : lines.join('\n')
+      const notes = noteEntries.map(item => text(item.block)).join('\n')
+      state.pool = { resident, notes }
+      state.poolEntries = { resident: expanded.map(entryFromRemoteBlock), notes: noteEntries.map(entryFromRemoteBlock) }
+      const used = count(data.used_chars)
+      const budget = count(data.budget) || RESIDENT_BUDGET
+      state.poolStats = { status: 'provided', budget, used,
+        remaining: count(data.remaining_chars), cutoff: cutoff || null, dropped: count(data.dropped),
+        candidates: count(data.families) + count(notesData.candidates),
+        resident: { status: 'provided', families: count(data.families), injected: count(data.injected),
+          indexed: indexedCount, omitted: count(data.omitted), excluded: excludedFamilies,
+          excluded_records: count(data.excluded_records), ...idFields(state.poolEntries.resident) },
+        notes: projectId === null ? { status: 'no_project' }
+          : { status: 'provided', project: projectId, candidates: count(notesData.candidates),
+            injected: count(notesData.injected), dropped: count(notesData.dropped), ...idFields(state.poolEntries.notes) } }
+      return state.pool
+    } catch (error) {
+      lease.assert()
+      // 与本地装配同口径：失败整份不缓存，下一次请求整份重算一次，仍失败才不再尝试。
+      state.pool = undefined
+      state.poolEntries = undefined
+      state.poolStats = { status: 'unavailable', reason: errorText(error),
+        resident: { status: 'unavailable' }, notes: { status: 'unavailable' } }
+      return { resident: '', notes: '' }
+    } finally { clearTimeout(timer) }
+  }
+
   /** 约定全文按 ID 读取；取不到时退回摘要并在块内指向 memory_read，不放大为整体失败。 */
   private async residentBodies(ids: string[], signal: AbortSignal): Promise<Map<string, string>> {
     const bodies = new Map<string, string>()
@@ -545,10 +620,11 @@ export class MemoryRuntime {
       const cached = state.profiles?.signature === signature.signature ? state.profiles : undefined
       if (cached !== undefined) return { value: cached.value, available: true, entries: cached.entries }
       // 领域之间互不依赖：并行读取后仍按领域顺序拼接，段文本与逐次读取时一致。
-      // 每个响应自带库变更序号，与本轮序号不一致就说明读取期间有写入，不把旧内容挂在新序号下缓存。
+      // 每个响应自带库变更序号，与本轮序号不一致就说明读取期间有写入，不把旧内容挂在新序号下缓存；
+      // 远程模式没有变更序号，缓存以会话为界，保存与刷新后整体失效。
       const domains = await Promise.all(this.config.profileDomains.map(async selected => {
         const data = await this.engine.profiles(selected, lease.signal)
-        if (data.store_version !== signature.version) throw new Error('画像读取期间发生变化')
+        if (this.config.api === null && data.store_version !== signature.version) throw new Error('画像读取期间发生变化')
         return applicableProfiles(data, selected, this.config.profileDomains)
       }))
       const sections: string[] = []
@@ -593,8 +669,9 @@ export class MemoryRuntime {
       }
       const data = await this.engine.styles(lease.signal)
       lease.assert()
-      // 风格响应自带库变更序号：与本轮序号不一致说明读取期间有写入，旧内容不能挂在新序号下缓存整个会话。
-      if (data.store_version !== signature.version) throw new Error('风格读取期间发生变化')
+      // 风格响应自带库变更序号：与本轮序号不一致说明读取期间有写入，旧内容不能挂在新序号下缓存整个会话；
+      // 远程模式没有变更序号，缓存以会话为界，保存与刷新后整体失效。
+      if (this.config.api === null && data.store_version !== signature.version) throw new Error('风格读取期间发生变化')
       const rows = array(data.styles).map(value => object(value)).sort((left, right) => {
         // 合并会更新 saved_at 而保留 date；按保存时间倒序才能让刚完善的条目优先入背景。
         const leftAt = String(object(left.session ?? {}).saved_at ?? left.date ?? '')
@@ -683,8 +760,12 @@ export class MemoryRuntime {
     // 库变更序号只在本轮装配内共用；每轮重置，保存或刷新后的旧序号不会带进下一轮。
     lease.state.signature = undefined
     if (!this.config.available) {
-      this.recordSkip(lease.state, 'unavailable', this.config.unavailableReason ?? '资源缺失')
-      return `受管记忆运行环境不可用：${this.config.unavailableReason ?? '资源缺失'}。未回退系统 Python。`
+      const reason = this.config.unavailableReason ?? '资源缺失'
+      this.recordSkip(lease.state, 'unavailable', reason)
+      // 远程模式下不可用即连接未配置；本地路径（独立 CLI）才涉及受管 Python 与回退语义。
+      return this.config.api !== null
+        ? `记忆背景本次未注入：${reason}。`
+        : `受管记忆运行环境不可用：${reason}。未回退系统 Python。`
     }
     // 停用也留一行说明与一条审计：模型与用户都要能区分「没有相关记忆」与「记忆被关掉」。
     if (!lease.state.enabled) {
@@ -694,7 +775,7 @@ export class MemoryRuntime {
     try {
       if (!await this.engine.hasStore()) {
         this.recordSkip(lease.state, 'unavailable', '用户级全局记忆库尚未初始化')
-        return `用户级全局记忆库尚未初始化：${this.engine.store}；请在设置中确认创建。`
+        return `用户级全局记忆库尚未初始化：${this.engine.store}；独立 CLI 请用引擎的 init 命令创建后再使用。`
       }
       // 三段互不依赖：并发装配，总耗时降到最长一段，而不是三段之和；
       // 每段内部已自行捕获失败并降级，Promise.all 只会在租约失效时上抛。

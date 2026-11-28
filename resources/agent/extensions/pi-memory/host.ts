@@ -6,7 +6,7 @@ export const HOST_CHANGED = 'pi-desk:memory-configuration-changed:v1'
 /** 与主进程 shared-process/memory-runtime.ts 的 MEMORY_CONFIGURATION_ENV 一致。 */
 const HOST_ENV = 'PI_DESK_MEMORY_CONFIG'
 export interface MemoryHostConfiguration {
-  version: 2
+  version: 3
   revision: number
   enabled: boolean
   disabledByMode: boolean
@@ -14,6 +14,8 @@ export interface MemoryHostConfiguration {
   store: string
   engine: string
   python: string
+  /** 服务器记忆 API 连接：桌面宿主必填，权威库在服务器；本地引擎路径只服务独立 CLI。 */
+  api: { url: string; token: string }
   tzdata: string | null
   pythonVersion: string | null
   timezoneVersion: string | null
@@ -30,6 +32,19 @@ export function parseHostConfiguration(value: unknown): MemoryHostConfiguration 
   const row = value as Record<string, unknown>
   const path = (name: string): boolean => typeof row[name] === 'string' && isAbsolute(row[name])
   const nullableText = (name: string): boolean => row[name] === null || typeof row[name] === 'string'
+  const api = (): { url: string; token: string } => {
+    const value = row.api
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('桌面记忆配置字段无效')
+    const entry = value as Record<string, unknown>
+    // 未配置连接是合法形态（available=false 时记忆明确不可用并引导配置）；只有 available=true 才要求有效
+    if (Object.keys(entry).length !== 2 || typeof entry.url !== 'string' || typeof entry.token !== 'string') {
+      throw new Error('桌面记忆配置字段无效')
+    }
+    if (row.available === true && (!/^https?:\/\//.test(entry.url) || entry.token === '')) {
+      throw new Error('桌面记忆配置字段无效')
+    }
+    return { url: entry.url, token: entry.token }
+  }
   const projects = (): { id: string; name: string; path: string }[] => {
     if (!Array.isArray(row.projects)) throw new Error('桌面记忆配置字段无效')
     return row.projects.map(project => {
@@ -41,19 +56,19 @@ export function parseHostConfiguration(value: unknown): MemoryHostConfiguration 
       return { id: entry.id, name: entry.name, path: entry.path }
     })
   }
-  if (row.version !== 2 || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0
+  if (row.version !== 3 || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0
     || typeof row.enabled !== 'boolean' || typeof row.disabledByMode !== 'boolean'
     || typeof row.available !== 'boolean'
     || !path('store') || !path('engine') || !path('python') || !path('sessions') || !(row.tzdata === null || path('tzdata'))
-    || (row.available && row.tzdata === null) || !nullableText('error')
+    || !nullableText('error')
     || !nullableText('pythonVersion') || !nullableText('timezoneVersion')
     || typeof row.projectsUnavailable !== 'boolean'
-    || Object.keys(row).some(key => !['version', 'revision', 'enabled', 'disabledByMode', 'available', 'store', 'engine', 'python', 'tzdata',
+    || Object.keys(row).some(key => !['version', 'revision', 'enabled', 'disabledByMode', 'available', 'store', 'engine', 'python', 'api', 'tzdata',
       'pythonVersion', 'timezoneVersion', 'projects', 'projectsUnavailable', 'sessions', 'error'].includes(key))) throw new Error('桌面记忆配置字段无效')
   const projectMap = projects()
-  return { version: 2, revision: row.revision, enabled: row.enabled, disabledByMode: row.disabledByMode,
+  return { version: 3, revision: row.revision, enabled: row.enabled, disabledByMode: row.disabledByMode,
     available: row.available,
-    store: String(row.store), engine: String(row.engine), python: String(row.python),
+    store: String(row.store), engine: String(row.engine), python: String(row.python), api: api(),
     tzdata: row.tzdata === null ? null : String(row.tzdata), sessions: String(row.sessions),
     error: row.error === null ? null : String(row.error),
     pythonVersion: row.pythonVersion === null ? null : String(row.pythonVersion),

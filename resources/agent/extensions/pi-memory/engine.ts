@@ -1,4 +1,4 @@
-/** 既有记忆引擎的固定协议适配；不提供 shell、初始化、迁移、维护或外部计划提交入口。 */
+/** 记忆引擎的本地协议适配与配置加载；不提供 shell、初始化、迁移、维护或外部计划提交入口。`MemoryEngineLike` 是本地与远程（`remote-engine.ts`）实现的共同方法面。 */
 import { spawn } from 'node:child_process'
 import { lstat, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -10,6 +10,8 @@ export const DOMAINS = ['communication', 'coding', 'learning', 'workflow'] as co
 export type Domain = typeof DOMAINS[number]
 export type SearchMode = 'auto' | 'records' | 'recent' | 'historical' | 'month'
 export type JsonObject = Record<string, unknown>
+/** 服务器记忆 API 连接：桌面配置下发，令牌随宿主配置注入，不进仓库代码。 */
+export interface MemoryApiConfig { url: string; token: string }
 export interface MemoryConfig {
   python: string
   engine: string
@@ -26,7 +28,9 @@ export interface MemoryConfig {
   /** 受管运行环境是否完整可用；不可用时读取与保存都明确失败，不回退其他解释器。 */
   available: boolean
   unavailableReason: string | null
-  /** 随包 IANA 时区目录；仅桌面受管环境提供，独立 CLI 保持自身默认。 */
+  /** 桌面下发的服务器记忆 API 连接；非空时引擎走远程实现，本地引擎只服务独立 CLI。 */
+  api: MemoryApiConfig | null
+  /** 随包 IANA 时区目录；仅本地路径需要，远程模式下不用。 */
   tzdata: string | null
   pythonVersion: string | null
   timezoneVersion: string | null
@@ -47,6 +51,8 @@ export interface ManagedHostConfig {
   store: string
   engine: string
   python: string
+  /** 服务器记忆 API 连接；桌面宿主必填，远程模式是唯一权威路径。 */
+  api: MemoryApiConfig
   tzdata: string | null
   pythonVersion: string | null
   timezoneVersion: string | null
@@ -186,7 +192,7 @@ export async function loadConfig(host?: ManagedHostConfig): Promise<MemoryConfig
     return { python: host.python, engine: host.engine, store: host.store, profileDomains,
       revision: host.revision, managed: true, hostEnabled: host.enabled, hostDisabledByMode: host.disabledByMode,
       available: host.available,
-      unavailableReason: host.error, tzdata: host.tzdata, pythonVersion: host.pythonVersion,
+      unavailableReason: host.error, api: host.api, tzdata: host.tzdata, pythonVersion: host.pythonVersion,
       timezoneVersion: host.timezoneVersion, projects: host.projects,
       projectsUnavailable: host.projectsUnavailable, sessions: host.sessions }
   }
@@ -197,11 +203,44 @@ export async function loadConfig(host?: ManagedHostConfig): Promise<MemoryConfig
   const engine = await detectEngine(rawEngine)
   return { python, engine, store: join(homedir(), '.agents', 'memory-store'), profileDomains,
     revision: 0, managed: false, hostEnabled: true, hostDisabledByMode: false, available: true, unavailableReason: null,
-    tzdata: null, pythonVersion: null, timezoneVersion: null, projects: [], projectsUnavailable: false,
+    api: null, tzdata: null, pythonVersion: null, timezoneVersion: null, projects: [], projectsUnavailable: false,
     sessions: null }
 }
 
-export class MemoryEngine {
+/**
+ * 本地与远程引擎的共同方法面：调用方（context.ts / tools.ts）只依赖它，不感知实现。
+ * 远程实现额外提供 resident / saveViaApi / styleSaveViaApi（服务器端结算与直接提交），
+ * 本地引擎没有对应物——本地常驻装配在 context.ts、本地写入走 plan→commit。
+ */
+export interface MemoryEngineLike {
+  readonly store: string
+  hasStore(): Promise<boolean>
+  requireStore(): Promise<void>
+  storeVersion(signal?: AbortSignal): Promise<number>
+  profileSignature(selected: Domain[], signal?: AbortSignal): Promise<ProfileSignature>
+  status(signal?: AbortSignal): Promise<JsonObject>
+  profiles(selected: Domain, signal?: AbortSignal): Promise<JsonObject>
+  rules(query: string, offset: number, limit: number, project: string | null, signal?: AbortSignal): Promise<JsonObject>
+  recentNotes(project: string, dateFrom: string, limit: number, signal?: AbortSignal): Promise<JsonObject>
+  search(query: string, mode: SearchMode, month: string | undefined,
+    offset: number, limit: number, project: string | null, signal?: AbortSignal): Promise<JsonObject>
+  read(ids: string[], signal?: AbortSignal): Promise<JsonObject>
+  styles(signal?: AbortSignal): Promise<JsonObject>
+  styleRead(ids: string[], signal?: AbortSignal): Promise<JsonObject>
+  styleExclusions(signal?: AbortSignal): Promise<JsonObject>
+  reinforce(ids: string[], sessionId: string, beforeSpawn: () => void): Promise<JsonObject>
+  plan(operation: 'save' | 'profile' | 'style', input: JsonObject, signal?: AbortSignal): Promise<GeneratedPlan>
+  assertPlan(plan: GeneratedPlan): Promise<void>
+  commit(plan: GeneratedPlan, stillCurrent: () => void): Promise<JsonObject>
+  /** 仅远程引擎：服务器端已结算的常驻装配。 */
+  resident?(project: string | null, signal?: AbortSignal): Promise<JsonObject>
+  /** 仅远程引擎：经服务器写端点直接提交（服务端执行 plan→commit）。 */
+  saveViaApi?(input: JsonObject, signal?: AbortSignal): Promise<JsonObject>
+  styleSaveViaApi?(input: JsonObject, signal?: AbortSignal): Promise<JsonObject>
+  profileSaveViaApi?(input: JsonObject, signal?: AbortSignal): Promise<JsonObject>
+}
+
+export class MemoryEngine implements MemoryEngineLike {
   readonly store: string
   constructor(readonly config: MemoryConfig) { this.store = config.store }
 
