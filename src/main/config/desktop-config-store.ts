@@ -20,6 +20,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { app } from 'electron'
+import { readMemoryToken, writeMemoryToken } from '../../shared-process/memory-token'
 import { projectIdForName } from './project-identity'
 import { isExecutionMode, isMarkdownDefaultView, isRightPanelTab, isTerminalLinkOpenMode } from '../../shared/preferences-api'
 import type { AutoUpdatePreference, ExecutionMode, ExecutionModePreference, ModelDisplayPreference, QuickSendPreference, UiPreferences, UiTheme } from '../../shared/preferences-api'
@@ -142,8 +143,8 @@ interface StoredConfig {
   readonly extensionAutoUpdate: boolean
   /** 可选字段：用户级全局记忆开关；缺失或非法按开启处理，显式关闭保留。 */
   readonly memoryEnabled: boolean
-  /** 可选字段：记忆服务器连接；缺失、非法或不完整按未配置处理，令牌明文落盘（读取侧由主进程脱敏）。 */
-  readonly memoryApi: { readonly url: string; readonly token: string } | null
+  /** 可选字段：记忆服务器连接；缺失或非法按未配置处理。令牌不落盘，只存用户级令牌文件。 */
+  readonly memoryApi: { readonly url: string } | null
   /** 可选字段：执行模式；缺失或非法按标准模式处理，它只影响新建会话的能力集。 */
   readonly executionMode: ExecutionMode
   /** 手机设备保存身份记录与高熵凭证摘要，不保存 Cookie 原文。 */
@@ -210,7 +211,7 @@ interface PersistPayload {
   /** 未显式更新时保留当前值，避免其他配置写入将记忆开关复位。 */
   readonly memoryEnabled?: boolean
   /** 未显式更新时保留当前值，避免其他配置写入把记忆服务器连接清除。 */
-  readonly memoryApi?: { readonly url: string; readonly token: string } | null
+  readonly memoryApi?: { readonly url: string } | null
   /** 未显式更新时保留当前值，避免其他配置写入将执行模式复位。 */
   readonly executionMode?: ExecutionMode
   readonly lanDevices?: readonly LanStoredDevice[]
@@ -598,8 +599,8 @@ export class DesktopConfigStore {
   private extensionAutoUpdate = false
   /** 记忆开关默认开启：它是内置特性，用户可在设置页显式关闭。 */
   private memoryEnabled = true
-  /** 记忆服务器连接：默认未配置，远程模式是桌面唯一权威路径，缺失时记忆明确不可用。 */
-  private memoryApi: { url: string; token: string } | null = null
+  /** 记忆服务器连接：默认未配置，远程模式是桌面唯一权威路径，缺失时记忆明确不可用。令牌只存用户级令牌文件。 */
+  private memoryApi: { url: string } | null = null
   /** 执行模式默认标准：裁剪能力集会改变 Agent 的行为范围，不由程序自己替用户收紧。 */
   private executionMode: ExecutionMode = 'standard'
   private lanDevices: LanStoredDevice[] = []
@@ -1164,11 +1165,13 @@ export class DesktopConfigStore {
     })
   }
 
-  /** 读取记忆服务器连接；缺失或非法按未配置处理。 */
+  /** 读取记忆服务器连接：地址来自本配置，令牌来自用户级令牌文件；任一缺失按未配置处理。 */
   readMemoryApi(): Promise<{ url: string; token: string } | null> {
     return this.enqueue(async () => {
       await this.loadFromDisk()
-      return this.memoryApi === null ? null : { url: this.memoryApi.url, token: this.memoryApi.token }
+      if (this.memoryApi === null) return null
+      const token = readMemoryToken()
+      return token === '' ? null : { url: this.memoryApi.url, token }
     })
   }
 
@@ -1179,8 +1182,10 @@ export class DesktopConfigStore {
       if (this.readOnly) {
         throw new DesktopConfigStorageError('本地配置处于只读状态，服务器连接未保存。')
       }
-      const next = connection === null ? null
-        : { url: connection.url.trim(), token: connection.token }
+      const next = connection === null ? null : { url: connection.url.trim() }
+      // 令牌只落用户级令牌文件：配置里保存地址，避免凭据随配置备份与同步外泄。
+      // 空令牌不覆盖共用文件，否则会连带清掉其他宿主正在使用的凭据。
+      if (connection !== null && connection.token.trim() !== '') writeMemoryToken(connection.token)
       await this.persist({
         projects: this.projects,
         currentProjectId: this.currentProjectId,
@@ -1191,7 +1196,7 @@ export class DesktopConfigStore {
         memoryApi: next
       })
       this.memoryApi = next
-      return next === null ? null : { url: next.url, token: next.token }
+      return next === null ? null : { url: next.url, token: connection?.token ?? '' }
     })
   }
 
@@ -1485,13 +1490,12 @@ export class DesktopConfigStore {
     }
   }
 
-  /** 服务器连接的逐条校验：URL 必须 http(s)，令牌非空；不完整按未配置处理，不保留半份配置。 */
-  private sanitizeMemoryApi(value: unknown): { url: string; token: string } | null {
+  /** 服务器连接只保存地址：令牌在用户级令牌文件里，旧配置中的 token 字段读取时丢弃。 */
+  private sanitizeMemoryApi(value: unknown): { url: string } | null {
     if (!isRecord(value)) return null
     const url = typeof value.url === 'string' ? value.url.trim() : ''
-    const token = typeof value.token === 'string' ? value.token : ''
-    if (!/^https?:\/\//.test(url) || token === '' || token.length > 512) return null
-    return { url, token }
+    if (!/^https?:\/\//.test(url) || url.length > 2048) return null
+    return { url }
   }
 
   /** 只接受同时满足共享契约与"绝对路径"的记录；保持文件顺序，重复路径或重复 id 只保留先出现的一条。 */
