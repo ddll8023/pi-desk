@@ -143,9 +143,8 @@
 | `src/renderer/src/sessions/components/ToolResultPreview.vue` | 工具结果的计数口径、命中内容、来源、历史状态与省略提示；只展示投影，不发起额外查询 |
 | `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex、OpenCode Go 账户额度展示、按需读取与手动刷新 |
 | `src/renderer/src/sessions/components/MemoryInjectionDialog.vue` | 记忆注入卡片：四个分段（适用偏好、语气风格、常驻约定、当前项目近况）以 tab 切换，点击条目展开摘要，被截断时记录条目按 ID、画像条目按领域、风格条目按 ID 只读取全文 |
-| `src/renderer/src/sessions/components/SessionActivityBar.vue` | 对话阅读控制：只保留早期对话的整体展开／折叠开关；文件、技能、MCP、插件的计数胶囊与明细浮层已移除，产物信息见 `SessionArtifactsRail.vue` |
-| `src/renderer/src/sessions/components/SessionArtifactsRail.vue` | 本轮产物块：按当前阅读轮列出子智能体、技能与 MCP、产出文件与网页查阅，顶部给更新时间与四行摘要；嵌在画布右侧留白，无容器与边框，右侧面板展开时整块收起 |
-| `src/renderer/src/sessions/round-artifacts.ts` | 一轮产物的纯函数派生：子智能体取自工具快照，技能取用户消息的技能块，MCP 按 `mcp__server__tool` 拆解，产出取 `activity.turns` 中同一轮次的写入事实，网页查阅取带 URL 的抓取调用 |
+| `src/renderer/src/sessions/components/SessionArtifactsRail.vue` | 本轮产物块：按当前阅读轮列出子智能体、技能与 MCP、产出文件与网页查阅，顶部给更新时间与四行摘要；四组与摘要都为空时整块不渲染，时间或摘要缺失时不渲染对应行；嵌在画布右侧留白，无容器与边框，右侧面板展开时整块收起 |
+| `src/renderer/src/sessions/round-artifacts.ts` | 一轮产物的纯函数派生：子智能体取自工具快照，技能取用户消息的技能块，MCP 按 `mcp__server__tool` 拆解，产出取 `activity.turns` 中同一轮次的写入事实，网页查阅取抓取与导航调用的 URL，检索式记成不可点的「搜索 …」 |
 | `src/renderer/src/sessions/components/ExtensionDialog.vue` | SDK 扩展交互队列的当前对话 |
 | `src/renderer/src/sessions/components/ExtensionNotificationBar.vue` | 扩展通知展示 |
 | `src/renderer/src/experts/components/ExpertSettingsSection.vue` | 「专家与专家团」插件详情：类型分段筛选与计数（只裁剪列表，不改变页面骨架）、专家与专家团共用一份行模板（类型与内置／自定义／覆盖内置来源由行内徽标表达；专家带能力范围与写入范围摘要、不可用技能与截断警示；专家团带可开团状态、团长与成员显示名）、创建动作跟随筛选（「全部」时并列、「专家」或「专家团」时只留主创建动作）、空态带主按钮、按来源合并的提示条（错误优先于提示）、加载诊断收在展开的折叠分组里且不随筛选裁剪、派生副本、内置专家的编辑（保存为覆盖定义）与「恢复默认」、新建与编辑入口、页尾折叠的默认能力分组、删除确认（删专家时列出引用它的团队） |

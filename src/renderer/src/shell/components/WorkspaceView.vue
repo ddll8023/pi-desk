@@ -4,7 +4,7 @@
   面板层只显示活动标签，隐藏用 visibility 而不是 display：面板始终保持真实尺寸，
   输入框量高与终端尺寸测量在隐藏状态下也成立。运行中终端跨项目保留视图，
   退出终端仅在查看时恢复画面；文件与浏览器面板各自保持挂载，切回来仍是同一份编辑内容或页面渲染状态。
-  对话面板内分两栏：左列是通知条、阅读控制条、消息列表与输入坞，右列是本轮产物块；
+  对话面板内分两栏：左列是通知条、消息列表与输入坞，右列是本轮产物块；
   产物块占画布右侧留白且不压正文，右侧文件树面板展开时整块收起。
   支持左右双屏分栏模式：受管浏览器处于分屏时，左侧固定保持当前会话活跃，右侧渲染浏览器工作台。
   标签与命令的意图在这里转交对应 Store；打开会话仍经标签意图交给会话 Store。
@@ -20,7 +20,6 @@ import FileEditorView from '../../editor/components/FileEditorView.vue'
 import BrowserView from '../../browser/components/BrowserView.vue'
 import { useBrowserAnnotationsStore } from '../../browser/stores/browser-annotations'
 import PromptComposer from '../../sessions/components/PromptComposer.vue'
-import SessionActivityBar from '../../sessions/components/SessionActivityBar.vue'
 import TerminalView from '../../workspace/components/TerminalView.vue'
 import WorkspaceTabBar from '../../workspace/components/WorkspaceTabBar.vue'
 import { useExtensionUiStore } from '../../sessions/stores/extension-ui'
@@ -279,8 +278,7 @@ function openCommandSettings(): void {
       <div class="session-canvas">
         <div class="session-canvas-main">
       <ExtensionNotificationBar v-if="!chatContentHidden" />
-      <!-- 原位新建不展示旧会话活动与浮层；消息区保持挂载以保留失败时的阅读状态。 -->
-      <SessionActivityBar v-if="!chatContentHidden" />
+      <!-- 原位新建不展示旧会话浮层；消息区保持挂载以保留失败时的阅读状态。 -->
       <ChatMessageList :hidden="chatContentHidden" />
       <div v-if="workspaceTabsStore.isChatNewDraft && sessionViewStore.pendingPrompt === null" class="empty-state flex-1 justify-center" role="status">
         <p class="empty-state-title">新对话</p>

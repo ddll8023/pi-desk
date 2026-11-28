@@ -1811,8 +1811,8 @@ onMounted(() => {
 </script>
 
 <template>
-  <!-- 与消息区同色，输入坞靠描边与阴影浮起；不再用顶部分隔线切开两块。上下内距与消息列底部留白同节奏。 -->
-  <section class="bg-desk-canvas-sunken px-4 pt-3 pb-4 sm:px-6">
+  <!-- 与画布同色（沉陷面由 .session-canvas 提供），输入坞靠描边与阴影浮起；不再用顶部分隔线切开两块。上下内距与消息列底部留白同节奏。 -->
+  <section class="px-4 pt-3 pb-4 sm:px-6">
     <div class="chat-column mx-auto">
       <div v-if="pendingSyncPrompt !== null" class="mb-2 flex flex-wrap items-center gap-2">
         <p v-if="pendingSyncPrompt.phase === 'unconfirmed'" class="text-xs text-desk-muted" role="status">提交结果未确认，文字和附件已保留。</p>

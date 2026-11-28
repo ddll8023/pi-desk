@@ -2,7 +2,7 @@
      原位新建时保持消息区挂载与阅读留底，但隐藏旧内容、暂停旧会话操作并收起浮层。
      消息区：按投影渲染、粘底与对话内跳转；承接用户消息回退确认与修改提交，回退会新建会话（列表折叠为一条），项目文件不回退；回退将提示词回填输入框，图片及绑定说明恢复到独立资料区；修改重试在没能重发时交回修改后的提示词与原图片资料。
      每一轮的用户输入摘要与当前所在轮由这里发布给顶部栏的跳转列表，跳转意图也回到这里执行，滚动与折叠仍只有本组件一处权威。
-     渲染与折叠都以轮为单位：当前轮与上一轮始终完整展开，更早的轮次只留用户输入、其后的 AI 回答与过程压成一行摘要（见 ChatTurnItem）；开合状态按会话保存，顶部开关控制全局默认。
+     渲染与折叠都以轮为单位：当前轮与上一轮始终完整展开，更早的轮次只留用户输入、其后的 AI 回答与过程压成一行摘要（见 ChatTurnItem）；开合状态按会话保存，未手动开合时按是否为最后两轮取默认展开。
      卡片（思考、工具、技能、压缩摘要）的手动展开由子组件上报，收到后停止粘底：摘要行留在原处，内容从它下面长出来，只有外层滚动范围变大。
      滚动位置仍只由本组件决定，子组件不持有滚动逻辑。 -->
 <script setup lang="ts">
@@ -88,14 +88,15 @@ const pendingPromptText = computed(() => {
 })
 
 /**
- * 一轮是否展开：手动开合优先，其次是默认——当前轮与上一轮始终展开，更早的轮次看顶部全局开关。
+ * 一轮是否展开：手动开合优先，其次是默认——当前轮与上一轮始终展开，更早的轮次默认为收起，
+ * 让长会话只留当前阅读区，需要时逐轮点开。
  * 留上一轮是为了让刚结束的回答仍可直接阅读；最后一条消息可能还在生成，
  * 所以「最后一轮」而不是「最后一个完成的轮」才是当前轮。
  */
 function isTurnExpanded(turn: ChatTurnView, index: number): boolean {
   const override = sessionViewStore.turnExpansion(sessionViewStore.key, turn.key)
   if (override !== null) return override
-  return index >= turns.value.length - 2 ? true : sessionViewStore.historyExpanded
+  return index >= turns.value.length - 2
 }
 
 /**
@@ -654,7 +655,7 @@ function topVisibleTurn(element: HTMLElement): HTMLElement | null {
 }
 
 /**
- * 收起与顶部开关会改变视口上方的高度，而正文禁用了滚动锚定：先记下顶部可见轮的位置，
+ * 收起与投影替换会改变视口上方的高度，而正文禁用了滚动锚定：先记下顶部可见轮的位置，
  * 更新后按它的位移补偿 scrollTop，阅读位置不跳；贴底时不补偿，交给粘底逻辑跟到最新内容。
  * 展开走的是跳到该轮开头，见 revealTurn。
  */
@@ -776,11 +777,6 @@ watch(turns, () => withAnchoredLayout(() => {}), { flush: 'pre' })
 
 /** DOM 更新与实际尺寸变化都同步粘底与顶部栏跳转；会话切换清除上一次阅读目标。 */
 watch([turns, streaming, syncNotice, truncationNotice], onLayoutChange, { flush: 'post' })
-/**
- * 顶部开关改的是全局默认：在 DOM 更新前记下锚点、更新后补偿位置，一次展开或收起多轮也不跳屏。
- * 用 pre 才能在补丁前量到旧位置。
- */
-watch(() => sessionViewStore.historyExpanded, () => withAnchoredLayout(() => {}), { flush: 'pre' })
 /** 点击发送即回到底部，不再等首次启动或 Pi 受理回执。 */
 watch(() => pendingPrompt.value?.id, (id) => { if (id !== undefined) jumpToBottom() }, { flush: 'post' })
 watch(showPendingPrompt, onLayoutChange, { flush: 'post' })
@@ -826,7 +822,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-show="!props.hidden || pendingPrompt !== null" class="relative flex min-h-0 flex-1 flex-col bg-desk-canvas-sunken" :inert="props.hidden && pendingPrompt === null" :aria-hidden="props.hidden && pendingPrompt === null">
+  <section v-show="!props.hidden || pendingPrompt !== null" class="relative flex min-h-0 flex-1 flex-col" :inert="props.hidden && pendingPrompt === null" :aria-hidden="props.hidden && pendingPrompt === null">
     <!-- 底部留白让出浮动「回到底部」条的高度，卡片与最后一行不被它盖住。 -->
     <div
       ref="scroller"

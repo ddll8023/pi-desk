@@ -17,8 +17,8 @@
  * 另有一条不挂在会话键上的通道：回退与修改重试把原消息文本与附件交回输入区，
  * 它跨越回退新建的会话身份变化，因此只保留一份、由输入区消费一次。
  *
- * 对话折叠分两层：全局开关只决定「非当前轮是否收起」，所有会话共用一份，也不写磁盘；
- * 用户单独开合某一轮属于阅读状态，按会话键分开保存，切会话不串，重启后回到默认视图。
+ * 对话折叠只保留单层：用户单独开合某一轮属于阅读状态，按会话键分开保存，切会话不串，重启后回到默认视图；
+ * 未手动开合时由消息列表按是否为最后两轮决定默认值。
  */
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
@@ -105,11 +105,6 @@ export const useSessionViewStore = defineStore('session-view', () => {
    * 它跨越会话身份变化（回退会新建会话），因此不挂在会话键上；输入区消费一次后不再保留。
    */
   const requestedInput = ref<SessionInput | null>(null)
-  /**
-   * 已加载的早期对话是否整体展开。默认 false：当前轮与上一轮展开，更早轮次收起成摘要，
-   * 用户点顶部开关后铺开已加载轮次，缺失详情按可见区域回读。
-   */
-  const historyExpanded = ref(false)
   /**
    * 用户对单轮的单独开合，按会话键分组：外层是会话，内层是轮标识到展开状态的映射。
    * 读时按会话取，切会话不会把上一个会话的展开选择带进来。
@@ -403,13 +398,7 @@ export const useSessionViewStore = defineStore('session-view', () => {
     return value
   }
 
-  /** 切换早期对话的整体展开；改的是全局默认，并清掉当前会话的手动开合，回到一致状态。 */
-  function toggleHistoryExpanded(): void {
-    historyExpanded.value = !historyExpanded.value
-    turnExpansions.delete(key.value)
-  }
-
-  /** 某一轮的手动开合；未手动调过时为 null，由全局开关与「是否为最后一轮」决定。 */
+  /** 某一轮的手动开合；未手动调过时为 null，由「是否为最后两轮」决定。 */
   function turnExpansion(sessionKey: string, turnKey: string): boolean | null {
     return turnExpansions.get(sessionKey)?.get(turnKey) ?? null
   }
@@ -448,7 +437,6 @@ export const useSessionViewStore = defineStore('session-view', () => {
     finishPendingPrompt,
     restoreInput,
     annotationTargetMatches,
-    historyExpanded,
     initialize,
     dispose,
     takeInput,
@@ -457,7 +445,6 @@ export const useSessionViewStore = defineStore('session-view', () => {
     saveReading,
     requestInput,
     consumeRequestedInput,
-    toggleHistoryExpanded,
     turnExpansion,
     setTurnExpansion,
     createImage,

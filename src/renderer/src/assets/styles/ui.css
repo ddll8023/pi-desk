@@ -718,7 +718,7 @@ details[open] > summary .disclosure {
   }
 /* 细滚动条；不改变滚动行为，只避免默认滚动条压住内容。滚动容器一律适用——带 scroll-area 类的外壳、
      弹层体、消息区内的横向滚动容器、可折叠卡片的内容区、文件编辑器的 CodeMirror 与图片预览、
-     公式的横向滚动、终端视口、会话活动浮层的明细区，以及所有多行输入框（textarea 超过最大高度后自己滚动）。
+     公式的横向滚动、终端视口，以及所有多行输入框（textarea 超过最大高度后自己滚动）。
      名单里没有 scroll-area 类的几项是因为结构上拿不到它：AppSelect 的选项列表在 SFC 的 scoped 样式里，
      全局选择器进不去；.file-rich-body .tableWrapper 由 prosemirror-tables 生成，模板无法加类。
      只用 ::-webkit-scrollbar 定制：Chromium 里 scrollbar-color 与 scrollbar-width 一旦不是 auto，
@@ -733,7 +733,6 @@ details[open] > summary .disclosure {
   .markdown-math-block::-webkit-scrollbar,
   .cm-scroller::-webkit-scrollbar,
   .terminal-view-host .xterm-viewport::-webkit-scrollbar,
-  .session-activity-panel::-webkit-scrollbar,
   .markdown-code-block pre::-webkit-scrollbar,
   .markdown-table-scroll::-webkit-scrollbar,
   .file-markdown .file-rich-body .tableWrapper::-webkit-scrollbar,
@@ -758,7 +757,6 @@ details[open] > summary .disclosure {
   .markdown-math-block::-webkit-scrollbar-track,
   .cm-scroller::-webkit-scrollbar-track,
   .terminal-view-host .xterm-viewport::-webkit-scrollbar-track,
-  .session-activity-panel::-webkit-scrollbar-track,
   .markdown-code-block pre::-webkit-scrollbar-track,
   .markdown-table-scroll::-webkit-scrollbar-track,
   .file-markdown .file-rich-body .tableWrapper::-webkit-scrollbar-track,
@@ -783,7 +781,6 @@ details[open] > summary .disclosure {
   .markdown-math-block::-webkit-scrollbar-thumb,
   .cm-scroller::-webkit-scrollbar-thumb,
   .terminal-view-host .xterm-viewport::-webkit-scrollbar-thumb,
-  .session-activity-panel::-webkit-scrollbar-thumb,
   .markdown-code-block pre::-webkit-scrollbar-thumb,
   .markdown-table-scroll::-webkit-scrollbar-thumb,
   .file-markdown .file-rich-body .tableWrapper::-webkit-scrollbar-thumb,
@@ -810,7 +807,6 @@ details[open] > summary .disclosure {
   .markdown-math-block::-webkit-scrollbar-thumb:hover,
   .cm-scroller::-webkit-scrollbar-thumb:hover,
   .terminal-view-host .xterm-viewport::-webkit-scrollbar-thumb:hover,
-  .session-activity-panel::-webkit-scrollbar-thumb:hover,
   .markdown-code-block pre::-webkit-scrollbar-thumb:hover,
   .markdown-table-scroll::-webkit-scrollbar-thumb:hover,
   .file-markdown .file-rich-body .tableWrapper::-webkit-scrollbar-thumb:hover,

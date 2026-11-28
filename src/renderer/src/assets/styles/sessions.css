@@ -580,37 +580,22 @@
     background: var(--color-desk-surface-subtle);
     color: var(--color-desk-accent);
   }
-/* 消息列、输入坞、扩展通知条、会话阅读控制条与 widget 文本块共用同一列宽，保证窗口变宽时纵向对齐。 */
+/* 消息列、输入坞、扩展通知条与 widget 文本块共用同一列宽，保证窗口变宽时纵向对齐。 */
 .chat-column {
     width: 100%;
     /* 上限取设计宽度与可用宽度中的较小者，下限 62rem 保证中等窗口不被压缩。 */
     max-width: min(100%, max(62rem, var(--chat-column-max)));
   }
-/* 会话阅读控制条：对话区顶部的一行窄带，只保留早期对话的整体折叠开关。
-     文件、技能、MCP、插件的计数与明细已移除，产物信息改由画布右侧的本轮产物块（.session-artifacts）
-     按回答归组展示。
-     底色留空、底线只画在消息列宽内：窄带与下方消息卡片左右同边。 */
-.session-activity {
-    @apply shrink-0 px-4 py-1.5 sm:px-6;
-  }
-/* 只剩一个开关，靠右对齐：没有活动计数时位置不因有无内容而左右跳。 */
-.session-activity-row {
-    @apply flex min-w-0 items-center justify-end gap-2 border-b border-desk-line;
-  }
-/* 折叠开关：不描边、不抢注意力的安静文本按钮，悬停才出底色。 */
-.session-activity-process {
-    @apply inline-flex shrink-0 items-center gap-1 rounded-desk-sm px-1.5 py-1 text-2xs whitespace-nowrap text-desk-muted transition-colors;
-  }
-.session-activity-process:hover {
-    @apply bg-desk-surface-subtle text-desk-ink;
-  }
-/* 会话画布：对话列与右侧产物块同处一张画布，两者之间没有分割线、边框与背景色差。
+/* 会话画布：对话列与右侧产物块同处一张画布，画布底色由这里唯一提供（沉陷面），
+     两者之间没有分割线、边框与背景色差，产物块内容直接浮在这层底色上。
+     消息区不再自带底色，否则画布与消息区会形成一条竖直色差分界，右侧看着像另一块区域。
      窄窗口下产物块整体不渲染（见下方断点），对话列取回全部宽度。 */
 .session-canvas {
     display: flex;
     min-width: 0;
     min-height: 0;
     flex: 1;
+    background: var(--color-desk-canvas-sunken);
   }
 .session-canvas-main {
     display: flex;
@@ -619,6 +604,7 @@
     flex-direction: column;
   }
 /* 本轮产物块：嵌在画布右侧留白里的悬浮信息块，不占列、不压正文、高度随内容自适应。
+     自身不设背景与边框，与画布同处一层底色，只在有产物时才占这块位置。
      宽度与透明度一起过渡；外壳宽度归零时内层保持原宽，文字不在过渡期间重排。 */
 .session-artifacts {
     position: sticky;

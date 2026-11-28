@@ -4,7 +4,7 @@
 
   数据由 round-artifacts 从这里认定的“当前轮”派生：优先取对话导航登记的当前阅读轮，未登记时退回最后一轮；
   文件写入取自宿主按轮归组的 activity.turns，用该轮用户消息的条目 ID 对齐。本组件不持有滚动与折叠权威，
-  也不改写正文，只读取投影并在收起态整体让位。
+  也不改写正文，只读取投影并在收起态整体让位。四组与摘要都为空时整块不渲染，不占画布右侧宽度。
 
   收起态由右侧文件树面板决定（父级传入 collapsed）：宽度与透明度走过渡，内层固定原宽，文字不在过渡期间重排。
 -->
@@ -99,6 +99,7 @@ function mcpLabel(server: string, tool: string): string {
 
 <template>
   <aside
+    v-if="!view.empty"
     class="session-artifacts"
     :class="{ 'is-collapsed': props.collapsed }"
     :inert="props.collapsed"
