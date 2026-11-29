@@ -85,7 +85,7 @@ export const projectManager = new ProjectManager({
   store: configStore,
   trust: trustManager,
   runs: sessionRuns,
-  // 注册表是记忆归属的权威：变更后把「项目 id → 显示名」镜像推送到服务器（幂等），失败只留 stderr。
+  // 注册表是记忆归属的权威：变更后把本地项目登记到服务器项目注册表（幂等），失败只留 stderr。
   notifyRegistryChanged: () => { void memoryManager.mirrorProjects() }
 })
 

@@ -1,5 +1,5 @@
 /**
- * 记忆服务器 API 的主进程客户端：状态探测、只读读取、三类写入与注册表镜像推送。
+ * 记忆服务器 API 的主进程客户端：状态探测、只读读取、三类写入与项目登记。
  * 与扩展侧 `remote-engine.ts` 同一信封约定（`{ok,data}` / `{ok:false,error:{code,message}}`），
  * 只在本目录内引用，内核不感知远程细节；令牌由调用方从用户配置传入，不落日志。
  */
@@ -128,8 +128,25 @@ export class MemoryRemoteApi {
     })
   }
 
-  /** 注册表镜像：逐条 upsert 显示名；服务器无删除语义，删除的项目别名残留（只影响查看器显示）。 */
-  async pushProjectAlias(connection: MemoryApiConnection, alias: { id: string; name: string }): Promise<void> {
-    await this.post(connection, '/api/projects-alias', { id: alias.id, name: alias.name })
+  /**
+   * 服务器项目注册表：已登记项目的 `id` 与按名派生的 `derivedId`。
+   *
+   * 登记端点按项目名派生 ID 且拒绝同名，因此推送前先读这一份，只登记服务器缺失的项目。
+   */
+  async registryProjects(connection: MemoryApiConnection):
+    Promise<{ readonly id: string; readonly name: string; readonly derivedId: string }[]> {
+    const data = await this.get(connection, '/api/registry')
+    const projects = Array.isArray(data.projects) ? data.projects : []
+    return projects.filter(isRecord).map(project => ({
+      id: typeof project.id === 'string' ? project.id : '',
+      name: typeof project.name === 'string' ? project.name : '',
+      derivedId: typeof project.derivedId === 'string' ? project.derivedId : ''
+    }))
+  }
+
+  /** 登记项目：服务端按项目名派生 ID（不传 id），`paths` 为各机器上的项目目录；同名已登记返回 `REGISTRY_NAME_TAKEN`。 */
+  async registerProject(connection: MemoryApiConnection,
+    project: { readonly name: string; readonly paths: readonly string[] }): Promise<void> {
+    await this.post(connection, '/api/registry-entry', { name: project.name, paths: [...project.paths] })
   }
 }

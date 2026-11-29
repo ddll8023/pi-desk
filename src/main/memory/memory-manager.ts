@@ -5,9 +5,10 @@
  * 权威库在服务器记忆 API：桌面侧所有读写都经 remote-api 调用服务器端点，写语义由服务端引擎执行，
  * 主进程不spawn 本地引擎、不读本地库文件。写入用户数据的动作只有三处：用户点击卡片保存的候选，
  * 以及用户在设置页点击保存的画像与风格（三种写入共用同一把互斥）；页面与宿主都只读这一份结果。
- * 项目注册表变更时把「项目 id → 显示名」逐条推送为服务器别名镜像，失败只留 stderr，不阻断项目操作。
+ * 项目注册表变更时把本地项目登记到服务器项目注册表（只登记服务器缺失的项目），失败只留 stderr，不阻断项目操作。
  */
 import type { DesktopConfigStore } from '../config/desktop-config-store'
+import { projectIdForName } from '../config/project-identity'
 import { isPluginDisabledAtStartup } from '../plugins/plugin-gate'
 import { getSessionRoot } from '../sessions/session-store'
 import type { MemoryHostConfiguration, MemoryConfigurationProvider } from '../../shared-process/memory-runtime'
@@ -154,17 +155,34 @@ export class MemoryManager {
     } catch { return { projects: [], unavailable: true } }
   }
 
-  /** 注册表变更后的服务器镜像推送：全量逐条 upsert 显示名，幂等；失败只留 stderr，不阻断项目操作。 */
+  /**
+   * 注册表变更后的服务器登记：只对服务器缺失的项目调用登记端点，重复执行不产生新增。
+   *
+   * 登记端点按项目名派生 ID 并拒绝同名（`REGISTRY_NAME_TAKEN`），所以先读服务器注册表，
+   * 用本地项目名的派生 ID 与服务器 `id`／`derivedId` 比对；命中即视为已登记（含并发写入触发的同名拒绝）。
+   * 失败只留 stderr，不阻断项目操作。
+   */
   async mirrorProjects(): Promise<void> {
     const registry = await this.projects()
     if (registry.unavailable) return
     const connection = await this.connection()
     if (!isConfiguredConnection(connection)) return
+    let known: Set<string>
+    try {
+      known = new Set((await this.api.registryProjects(connection)).flatMap(project => [project.id, project.derivedId]))
+    } catch (error) {
+      console.error(`[memory] 服务器项目注册表读取失败：${error instanceof Error ? error.message : String(error)}`)
+      return
+    }
     for (const project of registry.projects) {
+      if (known.has(projectIdForName(project.name))) continue
       try {
-        await this.api.pushProjectAlias(connection, { id: project.id, name: project.name })
+        await this.api.registerProject(connection, { name: project.name, paths: [project.path] })
       } catch (error) {
-        console.error(`[memory] 项目镜像推送失败（${project.id}）：${error instanceof Error ? error.message : String(error)}`)
+        const message = error instanceof Error ? error.message : String(error)
+        // 名称归一后重名（全半角、大小写差异）由服务端拒绝，等价于已登记，不再重复报告
+        if (/REGISTRY_NAME_TAKEN/.test(message)) continue
+        console.error(`[memory] 项目登记失败（${project.name}）：${message}`)
       }
     }
   }
@@ -238,7 +256,7 @@ export class MemoryManager {
     return { ok: true, data: { url: connection.url, token: MEMORY_API_SECRET_SENTINEL, configured: true } }
   }
 
-  /** 连接配置保存：哨兵表示沿用磁盘上的旧令牌；保存成功即推进版本、推送宿主，并补推项目别名镜像（先登记项目、后配置连接的场景）。 */
+  /** 连接配置保存：哨兵表示沿用磁盘上的旧令牌；保存成功即推进版本、推送宿主，并补推项目登记（先登记项目、后配置连接的场景）。 */
   async saveConnection(request: MemoryApiConnectionSaveRequest): Promise<MemoryResult> {
     let token = request.token
     if (token === MEMORY_API_SECRET_SENTINEL) {
