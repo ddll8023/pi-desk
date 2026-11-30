@@ -39,7 +39,6 @@ import { getRuntimeRoot } from './updates/pi-runtime'
 import { MemoryManager } from './memory/memory-manager'
 import { WindowState } from './window-state'
 import { LanRemoteManager } from './lan-remote/manager'
-import { BrowserSessionService } from './browser/browser-session-service'
 import {
   broadcastTerminalDaemonStatus,
   chooseDirectoryWithDialog,
@@ -67,10 +66,8 @@ export const sdkRuntime: SdkRuntimeBridge = new SdkRuntimeBridge({
   // 授权回路接主进程会话编排：宿主不能自行授权项目或任意会话路径。
   prepareHost: (host) => {
     host.setSessionAuthority((reference, ownerProjectPath, workspaceId) => sessionManager.prepareSdkTarget(reference, ownerProjectPath, workspaceId))
-    // 只读宿主建立时没有执行侧依赖：接管成运行实例后在此补齐，接管后的会话才与新建宿主行为一致。
-    host.attachBrowserService(browserSessionService)
   },
-  createHost: (runId) => new SdkHostManager({ runId, runs: sessionRuns, browserSessionService, memory: memoryManager.provider }),
+  createHost: (runId) => new SdkHostManager({ runId, runs: sessionRuns, memory: memoryManager.provider }),
   get workspaces(): WorkspaceManager { return workspaceManager }
 })
 
@@ -226,9 +223,6 @@ export const modelsConfigManager = new ModelsConfigManager()
 export const piSettingsManager = new PiSettingsManager()
 
 export const windowState = new WindowState({ store: configStore })
-
-/** 受管浏览器会话与控制权服务：管理 webview 实例登记、项目分区隔离及独占控制权。 */
-export const browserSessionService = new BrowserSessionService()
 
 /** 内置终端适配：PTY、画面与流控由独立守护进程持有，主进程只转发受限协议。 */
 export const terminals = new TerminalManager({

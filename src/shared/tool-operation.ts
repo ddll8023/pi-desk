@@ -1,7 +1,7 @@
 /** 工具操作的统一身份与分类；显式名称映射优先，未知工具不靠名称子串猜行为。 */
 export type ToolOperationKind =
   | 'code-search' | 'file-search' | 'memory-search' | 'web-search'
-  | 'read' | 'edit' | 'write' | 'terminal' | 'browser' | 'control' | 'tool'
+  | 'read' | 'edit' | 'write' | 'terminal' | 'control' | 'tool'
 export type ToolOperationTone = 'search' | 'read' | 'edit' | 'write' | 'terminal' | 'control' | 'default'
 export interface ToolOperation {
   readonly kind: ToolOperationKind
@@ -38,13 +38,6 @@ const DEFINITIONS: Readonly<Record<string, Definition>> = {
   bash: { kind: 'terminal', label: '执行命令' },
   shell: { kind: 'terminal', label: '执行命令' },
   terminal: { kind: 'terminal', label: '执行命令' },
-  browser_snapshot: { kind: 'browser', label: '读取网页结构' },
-  browser_get_content: { kind: 'browser', label: '读取网页正文' },
-  browser_navigate: { kind: 'browser', label: '打开网页' },
-  browser_click: { kind: 'browser', label: '点击网页元素' },
-  browser_fill: { kind: 'browser', label: '填写网页内容' },
-  browser_press_key: { kind: 'browser', label: '网页按键' },
-  browser_scroll: { kind: 'browser', label: '滚动网页' },
   skill_guard_select: { kind: 'control', label: '选择规范' },
   memory_status: { kind: 'control', label: '查询记忆状态' },
   memory_control: { kind: 'control', label: '控制记忆' },
@@ -66,7 +59,7 @@ export function getToolOperation(name: string): ToolOperation {
     ?? { kind: 'tool', label: '工具调用' }
   const kind = definition.kind
   const tone: ToolOperationTone = kind.endsWith('-search') ? 'search'
-    : kind === 'read' || kind === 'browser' ? 'read'
+    : kind === 'read' ? 'read'
       : kind === 'edit' || kind === 'write' || kind === 'terminal' || kind === 'control' ? kind : 'default'
   return { ...definition, tone, transport: /(^|[.])mcp[_]/i.test(name) ? 'MCP' : null }
 }
@@ -79,10 +72,10 @@ export function toolOperationGroups(names: readonly string[]): readonly { readon
     const label = kind === 'code-search' ? '代码检索' : kind === 'file-search' ? '文件查找'
       : kind === 'memory-search' ? '记忆检索' : kind === 'web-search' ? '网络检索'
         : kind === 'read' ? '读取' : kind === 'edit' || kind === 'write' ? '修改'
-          : kind === 'terminal' ? '终端' : kind === 'browser' ? '浏览器'
+          : kind === 'terminal' ? '终端'
             : kind === 'control' ? '控制' : '其他工具'
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
-  return ['代码检索', '文件查找', '记忆检索', '网络检索', '读取', '修改', '终端', '浏览器', '控制', '其他工具']
+  return ['代码检索', '文件查找', '记忆检索', '网络检索', '读取', '修改', '终端', '控制', '其他工具']
     .flatMap(label => { const count = counts.get(label); return count === undefined ? [] : [{ label, count }] })
 }

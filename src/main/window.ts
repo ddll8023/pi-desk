@@ -3,7 +3,7 @@
 import { resolve } from 'node:path'
 import { app, BrowserWindow, dialog, nativeTheme, session } from 'electron'
 import type { BrowserWindowConstructorOptions, Session } from 'electron'
-import { PROJECT_BROWSER_PARTITION_PREFIX } from '../shared/browser-session-api'
+import { PROJECT_BROWSER_PARTITION_PREFIX } from '../shared/browser-api'
 import type { UiTheme } from '../shared/preferences-api'
 import { TERMINAL_DAEMON_STATUS_EVENT } from '../shared/terminal-api'
 import { SESSION_RUNS_EVENT } from '../shared/session-run-api'

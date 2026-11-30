@@ -77,7 +77,6 @@ const SOURCE_LABEL_CHARS = 56
 /** 只有这几个内置工具携带来源参数；MCP 工具与扩展工具不参与来源聚合。 */
 const SOURCE_TOOL_KINDS: Readonly<Record<string, 'page' | 'search'>> = {
   fetch_content: 'page',
-  browser_navigate: 'page',
   web_search: 'search'
 }
 

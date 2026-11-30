@@ -1,5 +1,5 @@
 /**
- * 内置浏览器契约：标签状态、URL 规范化，以及受限截图、元素选择与取消的跨进程接口和结果校验。
+ * 内置浏览器契约：标签状态、URL 规范化、项目存储分区派生，以及受限截图、元素选择与取消的跨进程接口和结果校验。
  *
  * 浏览器标签在工作区内独立维护导航状态与标题；主窗口通过受限的 webview 承载网页渲染，
  * 状态与历史仅在页面内保存，不跨应用重启持久化。
@@ -9,6 +9,37 @@
 export const BROWSER_CAPTURE_CHANNEL = 'browser:capture'
 export const BROWSER_PICK_ELEMENT_CHANNEL = 'browser:pick-element'
 export const BROWSER_CANCEL_PICK_CHANNEL = 'browser:cancel-pick'
+
+/** 按项目隔离的内置浏览器持久分区前缀。 */
+export const PROJECT_BROWSER_PARTITION_PREFIX = 'persist:browser-project:'
+
+/** 标准化项目路径，统一斜杠并去掉末尾多余斜杠。 */
+export function normalizeProjectPathForPartition(projectPath: string): string {
+  if (!projectPath) return ''
+  return projectPath.trim().replace(/\\/g, '/').replace(/\/+$/, '')
+}
+
+/** 跨平台确定性哈希，生成无符号 14 字符 hex，不依赖 Node.js crypto 模块。 */
+export function hashProjectPath(projectPath: string): string {
+  const normalized = normalizeProjectPathForPartition(projectPath)
+  if (!normalized) return 'general'
+  let h1 = 0xdeadbeef
+  let h2 = 0x41c64e6d
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized.charCodeAt(i)
+    h1 = Math.imul(h1 ^ ch, 2654435761)
+    h2 = Math.imul(h2 ^ ch, 1597334677)
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16).padStart(14, '0')
+}
+
+/** 获取项目专属的浏览器持久分区名称。 */
+export function getProjectBrowserPartition(projectPath: string): string {
+  const hash = hashProjectPath(projectPath)
+  return `${PROJECT_BROWSER_PARTITION_PREFIX}${hash}`
+}
 
 /** 坐标相对于被捕获网页视口，结构和样式均为不可信页面提供的数据。 */
 export interface BrowserElementContext {

@@ -16,17 +16,13 @@ import {
 import type {
   SdkHostFrame, SdkHostRequest, SdkHostFailureCode, SdkHostEvent, SdkMcpCommandAction, SdkSessionStatus,
   SdkSessionReference, SdkSessionTarget, SdkSessionAction, SdkInterruptConfirmation, SdkSessionIdentity,
-  SdkLogTarget, SdkBrowserOperationResult
+  SdkLogTarget
 } from '../../sdk-host/protocol'
 import type {
   AgentCapabilities, McpStatus, MemoryInjectionSnapshot, PiResources, ProjectionBatch, ProjectionSnapshot, PromptImageInput,
   RuntimeDiagnostics, HistoryData, HistoryQuery, HostStartupStage
 } from '../../shared/runtime-api'
-import type { BrowserSessionService } from '../browser/browser-session-service'
-import { sendToRenderer } from '../window-channel'
 import { turnSnapshotService } from '../services'
-import { BROWSER_AUTO_ATTACH_EVENT } from '../../shared/browser-session-api'
-import type { BrowserAutoAttachPayload } from '../../shared/browser-session-api'
 import { ExtensionUiManager } from './extension-ui-manager'
 import type { ExtensionDialogResponseInput, ExtensionUiSnapshot } from '../../shared/extension-ui-api'
 import { getPiAgentDir, getPiProcessEnvironment, getSharedPiAgentDir } from '../shared/pi-paths'
@@ -95,8 +91,7 @@ const EXPECTED_REPLIES: Record<SdkHostRequest['type'], SdkHostFrame['type'] | nu
   'projection-ack': 'ack-result',
   'session-log': 'log-result',
   'ui-response': 'ui-result',
-  'authorization-result': null,
-  'browser-operation-result': null
+  'authorization-result': null
 }
 
 /**
@@ -273,8 +268,6 @@ export interface SdkHostManagerOptions {
   runId: number
   /** 运行实例登记与绑定代际分配；归属项目只以登记结果为准。只读宿主使用拒绝式实现。 */
   runs: SdkHostRunRegistry
-  /** 受管浏览器会话服务实例；只读宿主不传，接管成运行实例时由 `attachBrowserService` 补齐。 */
-  browserSessionService?: BrowserSessionService
   /** 记忆配置来源；缺省时退到只读兜底配置（关闭且无可用运行环境），扩展仍按受管配置处理，不自行退回 CLI 探测。 */
   memory?: MemoryConfigurationProvider
 }
@@ -300,7 +293,7 @@ const READ_ONLY_MEMORY: MemoryConfigurationProvider = {
 }
 
 /**
- * 只读宿主：用于查看会话历史，不承载会话；绑定前由执行链接管，接管后才接上授权回路与浏览器服务。
+ * 只读宿主：用于查看会话历史，不承载会话；绑定前由执行链接管，接管后才接上授权回路。
  * 记忆开关必须由调用方传入真实来源：这个宿主会在绑定时被原地接管成运行实例，
  * 若在此固定成关闭，接管后的会话会把用户的全局开关读成“用户停用”并拒绝保存。
  */
@@ -320,11 +313,6 @@ export class SdkHostManager {
   private recoveryTimer: ReturnType<typeof setTimeout> | null = null
   private readonly listeners = new Set<(status: SdkHostStatus) => void>()
   private authority: SdkSessionAuthority | null = null
-  /**
-   * 主进程浏览器服务：只读宿主建立时没有执行侧依赖，接管成运行实例后由 `attachBrowserService` 补挂。
-   * 直接读构造参数会让接管后的会话在浏览器工具上行为与新建宿主不一致。
-   */
-  private browserService: BrowserSessionService | null
   private currentTarget: SdkSessionTarget | null = null
   /** 当前会话最新用户消息 ID；用于在会话轮次收敛（busy 变为 ready）时为主隔离工作树记录快照。 */
   private lastUserMessageId: string | null = null
@@ -351,14 +339,7 @@ export class SdkHostManager {
     state: 'idle', hostId: null, sdkVersion: null, lastError: null, startupStage: null
   }
 
-  constructor(private readonly options: SdkHostManagerOptions) {
-    this.browserService = options.browserSessionService ?? null
-  }
-
-  /** 接管成运行实例时补挂执行侧依赖；新建的宿主在构造时已经拿到同一份服务。 */
-  attachBrowserService(service: BrowserSessionService): void {
-    this.browserService = service
-  }
+  constructor(private readonly options: SdkHostManagerOptions) {}
 
   /**
    * 只读宿主被接管成运行实例：换上真实运行身份与登记端口。
@@ -1084,10 +1065,6 @@ export class SdkHostManager {
       void this.authorizeTarget(record, event)
       return
     }
-    if (event.type === 'browser-operation') {
-      void this.handleBrowserOperation(record, event)
-      return
-    }
     if (event.seq <= record.eventSeq) return
     if (event.type === 'session-state') {
       this.applySessionState(record, event.status, event.seq)
@@ -1174,125 +1151,6 @@ export class SdkHostManager {
   private authorizationFailure(error: unknown): SdkHostFailureCode {
     if (typeof error === 'object' && error !== null && 'code' in error && isSdkHostFailureCode(error.code)) return error.code
     return 'AUTHORIZATION_FAILED'
-  }
-
-  /** 处理宿主反向发起的浏览器操作。 */
-  private async handleBrowserOperation(
-    record: HostRecord,
-    event: Extract<SdkHostEvent, { type: 'browser-operation' }>
-  ): Promise<void> {
-    const service = this.browserService
-    let result: SdkBrowserOperationResult
-
-    try {
-      if (record.closing || event.bindingId !== this.sessionSnapshot.bindingId) {
-        throw new Error('会话代际不匹配或宿主正在关闭。')
-      }
-      if (!service) {
-        throw new Error('主进程浏览器服务不可用。')
-      }
-
-      const sessionId = this.sessionSnapshot.sessionId
-      if (!sessionId) {
-        throw new Error('当前会话尚未建立有效标识。')
-      }
-
-      let boundInstance = service.findBoundInstanceForSession(
-        sessionId,
-        this.options.runId,
-        event.bindingId
-      )
-
-      if (!boundInstance) {
-        // 向渲染进程派发自动开辟并绑定事件
-        const projectPath = this.sessionSnapshot.projectPath ?? ''
-        sendToRenderer(BROWSER_AUTO_ATTACH_EVENT, {
-          sessionId,
-          runId: this.options.runId,
-          generation: event.bindingId,
-          projectPath
-        } satisfies BrowserAutoAttachPayload)
-
-        // 轮询等待最多 5 秒
-        const timeout = 5000
-        const start = Date.now()
-        while (!boundInstance && Date.now() - start < timeout && !record.closing) {
-          await new Promise((resolve) => setTimeout(resolve, 100))
-          boundInstance = service.findBoundInstanceForSession(
-            sessionId,
-            this.options.runId,
-            event.bindingId
-          )
-        }
-      }
-
-      if (!boundInstance) {
-        result = {
-          ok: false,
-          error: '自动拉起内置浏览器超时或未完成绑定，请在工作区确认。',
-          notBound: true
-        }
-      } else {
-        const control = service.queryControlState(boundInstance.instanceId)
-        if (control && (control.phase === 'takeover' || control.phase === 'paused')) {
-          result = {
-            ok: false,
-            error: `浏览器处于挂起状态 (${control.pausedReason ?? control.phase})，无法执行操作。`,
-            paused: true
-          }
-        } else {
-          const op = event.operation
-          if (op.kind === 'snapshot') {
-            const snap = await service.takeSnapshot(boundInstance.instanceId)
-            result = snap.ok ? { ok: true, data: snap.snapshot } : { ok: false, error: snap.error }
-          } else if (op.kind === 'get-content') {
-            const content = await service.getContent(boundInstance.instanceId)
-            result = content.ok ? { ok: true, data: content } : { ok: false, error: content.error }
-          } else if (op.kind === 'navigate') {
-            const nav = await service.navigate(boundInstance.instanceId, op.url)
-            result = nav.ok ? { ok: true, data: nav } : { ok: false, error: nav.error }
-          } else if (op.kind === 'click') {
-            const res = await service.dispatchAction({ type: 'click', instanceId: boundInstance.instanceId, refId: op.refId })
-            result = res.ok ? { ok: true, data: res } : { ok: false, error: res.error }
-          } else if (op.kind === 'fill') {
-            const res = await service.dispatchAction({ type: 'fill', instanceId: boundInstance.instanceId, refId: op.refId, text: op.text })
-            result = res.ok ? { ok: true, data: res } : { ok: false, error: res.error }
-          } else if (op.kind === 'press') {
-            const res = await service.dispatchAction({ type: 'press', instanceId: boundInstance.instanceId, key: op.key })
-            result = res.ok ? { ok: true, data: res } : { ok: false, error: res.error }
-          } else if (op.kind === 'scroll') {
-            const res = await service.dispatchAction({
-              type: 'scroll',
-              instanceId: boundInstance.instanceId,
-              ...(op.deltaX !== undefined ? { deltaX: op.deltaX } : {}),
-              ...(op.deltaY !== undefined ? { deltaY: op.deltaY } : {})
-            })
-            result = res.ok ? { ok: true, data: res } : { ok: false, error: res.error }
-          } else {
-            result = { ok: false, error: '不支持的操作类型。' }
-          }
-        }
-      }
-    } catch (failure) {
-      result = { ok: false, error: failure instanceof Error ? failure.message : String(failure) }
-    }
-
-    if (this.active !== record || record.exited || record.closing || event.bindingId !== this.sessionSnapshot.bindingId) {
-      return
-    }
-
-    try {
-      record.child.postMessage({
-        version: SDK_HOST_PROTOCOL_VERSION,
-        hostId: record.hostId,
-        requestId: event.requestId,
-        type: 'browser-operation-result',
-        bindingId: event.bindingId,
-        result
-      } satisfies SdkHostRequest)
-    } catch {
-      this.failTransport(record, '无法向宿主发送浏览器操作结果')
-    }
   }
 
   /**

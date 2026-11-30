@@ -21,15 +21,11 @@
 | `src/renderer/src/workspace/stores/session-tab-bridge.ts` | 标签读取会话状态与原标签待提交输入的只读视图及提供者注册；标签不直接 import 会话 Store |
 | `src/renderer/src/workspace/components/WorkspaceTabBar.vue` | 标签渲染、选择／关闭／重命名／排序事件与新建菜单 |
 | `src/main/browser/element-picker.ts` | 在隔离世界运行的固定元素选择脚本、悬停高亮、有限上下文采集、取消与画面变化检查 |
-| `src/main/browser/browser-session-service.ts` | 主进程浏览器会话服务，管理受管实例注册表、独占绑定租约与人工接管状态机 |
-| `src/main/browser/browser-cdp-adapter.ts` | CDP 协议适配器，负责基于 webContents.debugger 的无障碍快照、正文提取、动态盒模型定位与点击/填充/按键/滚动事件派发 |
-| `src/shared/browser-api.ts` | 浏览器标签与 URL 工具、截图／元素选择／取消契约及结果校验 |
-| `src/shared/browser-session-api.ts` | 受管浏览器实例登记、项目存储分区派生、会话独占控制权与接管状态机契约及校验 |
+| `src/shared/browser-api.ts` | 浏览器标签与 URL 工具、项目存储分区派生、截图／元素选择／取消契约及结果校验 |
 | `src/renderer/src/browser/stores/browser.ts` | 各浏览器标签的导航、地址输入与加载状态 |
 | `src/renderer/src/browser/stores/browser-annotations.ts` | 按标签保存固定截图、元素上下文、批注及交付指纹，判断未交付内容并回收状态 |
 | `src/renderer/src/browser/services/capture.ts` | 截图、元素选择与取消的受限桥接调用及异常展示 |
 | `src/renderer/src/browser/components/BrowserView.vue` | webview、截图与元素选择编排、原位批注浮层及替换确认 |
-| `src/renderer/src/browser/components/BrowserControlBanner.vue` | 浏览器控制权状态与人工接管/恢复横幅，提供一键接管、恢复及分屏展开与退出控制 |
 | `src/renderer/src/browser/components/BrowserToolbar.vue` | 导航、地址输入、标注／元素选择与取消、DevTools 及外链入口 |
 | `src/renderer/src/browser/components/BrowserAnnotationPanel.vue` | 同视口固定画面、点框编号、悬浮意见编辑与列表、键盘调整、上下文及草稿交付预览 |
 | `src/renderer/src/browser/browser-api.test.ts` | URL 规范化的测试源码 |
@@ -45,7 +41,7 @@
 - [会话](sessions-chat.md)：会话打开与列表状态、原标签的待提交输入经 `src/renderer/src/workspace/stores/session-tab-bridge.ts` 的视图读取，打开链收敛动作也由该视图转交；接口以该文件的 `SessionTabState` 为准，提供者由 `src/renderer/src/shell/use-app-startup.ts` 注册；打开请求由 `src/renderer/src/sessions/stores/session.ts` 的 `open`、`openIntent` 承接，`ChatOpenIntent` 定义于 `src/renderer/src/workspace/stores/workspace-tabs.ts`；`src/renderer/src/sessions/stores/session-runs.ts` 提供运行清单与结束动作；`src/renderer/src/sessions/stores/session-view.ts` 消费新草稿身份与绑定映射，负责输入留底及附件回收。
 - [文件](files-editor.md)：`src/renderer/src/editor/stores/project-editor.ts` 拥有编辑记录，标签只引用其 key 与脏状态。
 - [终端](terminal-commands.md)：`src/renderer/src/workspace/stores/terminal.ts` 提供真实清单、创建、关闭、命名与写入；快捷命令经 `runQuickCommand` 始终创建新终端标签再写入，不复用现有终端。
-- 浏览器主进程与桥接：`src/main/browser/ipc.ts` 的 `registerBrowserHandlers` 由 `src/main/app-lifecycle.ts` 注册；主进程 `src/main/browser/browser-session-service.ts` 维护受管 webview 实例注册表与独占会话租约，通过 `src/main/browser/browser-cdp-adapter.ts` 提供有界无障碍快照、正文提取与有限动作派发，可信主窗口只能操作自己所属的 webview；`src/main/window.ts` 动态应用按项目派生的独立持久分区并实施安全收紧。`src/preload/browser.ts` 提供截图、元素选择、实例登记、会话绑定、接管、恢复、页面快照、正文与动作派发方法，不暴露任意脚本执行；渲染端通过 `BrowserControlBanner.vue` 与 `BrowserView.vue` 呈现控制状态并响应人工接管与恢复，并在发起截图标注时主动挂起自动化操控；页面接口并入公共桥接与环境声明。
+- 浏览器主进程与桥接：`src/main/browser/ipc.ts` 的 `registerBrowserHandlers` 由 `src/main/app-lifecycle.ts` 注册；`src/main/window.ts` 动态应用按项目派生的独立持久分区并实施安全收紧。`src/preload/browser.ts` 提供截图、元素选择与取消方法，不暴露任意脚本执行；渲染端通过 `BrowserView.vue` 编排浏览与截图标注；页面接口并入公共桥接与环境声明。
 - 批注输入交接：[会话输入](sessions-chat.md)中的 `PromptComposer.vue` 通过 `mergeBrowserAnnotation` 复核输入状态、模型图片能力与附件限制，`session-view.ts` 的 `annotationTargetMatches` 只负责身份核对；工作区不直接覆盖后台草稿。
 - [F-ui](shared.md#f-ui前端共享展示共享)、[F-style](shared.md#f-style全局主题与业务样式混合)：标签菜单浮层、公共按钮与全局标签样式。
 
@@ -60,7 +56,6 @@
 5. 关闭终端标签结束该终端；关闭浏览器标签清理该标签的页面、导航与批注状态，有未交付批注时先确认丢弃；关闭文件标签清除内存编辑记录，脏文件先由弹层宿主确认，不隐式保存。
 6. `/new` 先在当前标签展示空白对话，标签位置与顺序不变；旧实例按标签单飞结束，期间可编辑草稿但禁止发送。结束成功后不补开 SDK 会话，首次发送先固定输入并立即展示本地待发送消息，再经会话打开链准备新目标；实际绑定、运行清单与前台状态确认且投影同步后，才向 SDK 提交固定快照。待发送交接、失败恢复与启动期间切走的处理见[会话状态与边界](sessions-chat.md#状态与边界)。侧栏和标签条的新建入口在当前工作区打开或聚焦空对话标签；已绑定其他工作区的标签不跨环境复用；已有待提交输入的标签不作为空白标签复用，原输入继续留在原标签，不阻止另建或聚焦其他空白对话。
 7. 终端链接唤起浏览器：终端内点击 HTTP/HTTPS 链接时，可按偏好设置或操作气泡选择在当前项目新开内置浏览器标签（调用 `openBrowserTab(initialUrl)`），自动激活新标签并加载目标地址，与从标签栏新建浏览器共用导航及生命周期。
-8. AI 自动化双屏分屏与自动绑定：当前会话发起受管浏览器操作且未绑定实例时，主进程向渲染进程广播 `browser:auto-attach` 事件，工作区 Store 自动唤起右侧分屏（`splitBrowserKey`）并开辟/吸附受管浏览器标签；浏览器常驻挂载并上报主进程后，自动完成会话 1:1 静默绑定，工作区呈现左侧会话、右侧浏览器的双栏视图，支持随时一键人工接管或退出分屏。
 
 ### 浏览器批注
 

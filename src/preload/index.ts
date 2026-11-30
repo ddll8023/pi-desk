@@ -15,7 +15,6 @@
 import { contextBridge } from 'electron'
 import type { DesktopApi } from '../shared/desktop-api'
 import type { BrowserCaptureApi } from '../shared/browser-api'
-import type { BrowserSessionApi } from '../shared/browser-session-api'
 import { browserApi } from './browser'
 import type { ProjectApi } from '../shared/project-api'
 import type { ProjectFileApi } from '../shared/project-file-api'
@@ -64,7 +63,7 @@ import { expertsApi } from './experts'
 import { teamsApi } from './teams'
 
 /** 合并后的桥接对象：各域键互不重叠，平铺后仍是页面看到的同一份 `DesktopApi` 契约。 */
-const desktop: BrowserCaptureApi & BrowserSessionApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & ExpertApi & TeamApi & TeamSessionApi = {
+const desktop: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & ExpertApi & TeamApi & TeamSessionApi = {
   ...desktopApi,
   ...browserApi,
   ...projectsApi,
