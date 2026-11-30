@@ -247,7 +247,7 @@
     cursor: pointer;
   }
 .file-editor-font-size:hover:not(:disabled) { border-color: var(--color-desk-line-strong); }
-.file-editor-font-size:disabled { opacity: 0.4; cursor: default; }
+.file-editor-font-size:disabled { opacity: 0.42; cursor: default; }
 .file-editor.is-markdown-workspace { container-type: inline-size; }
 .is-markdown-workspace .file-editor-header {
     min-height: 44px;
@@ -313,7 +313,7 @@
 .file-reader-tool svg, .file-markdown-image-viewer-header svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .file-reader-tool:hover:not(:disabled) { background: var(--color-desk-surface-subtle); color: var(--color-desk-ink); }
 .file-reader-tool.is-active { background: var(--color-desk-accent-soft); color: var(--color-desk-accent); }
-.file-reader-tool:disabled { opacity: 0.4; cursor: default; }
+.file-reader-tool:disabled { opacity: 0.42; cursor: default; }
 .file-reader-size { display: inline-flex; flex: none; align-items: center; gap: 8px; font-size: 11px; color: var(--color-desk-muted); }
 .file-reader-context { display: flex; flex: 1 1 280px; min-width: 0; align-items: center; gap: 8px; font-size: 12px; line-height: 1.5; color: var(--color-desk-muted); }
 .file-reader-context > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
@@ -804,16 +804,19 @@
     flex: none;
     align-items: center;
     justify-content: center;
-    border-radius: 4px;
+    border-radius: var(--radius-desk-sm);
     color: var(--color-desk-muted);
-    transition: background-color var(--default-transition-duration) ease, color var(--default-transition-duration) ease;
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), color 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .file-markdown-search-button:hover:not(:disabled) {
     background: var(--color-desk-surface-subtle);
     color: var(--color-desk-ink);
   }
+.file-markdown-search-button:not(:disabled):active {
+    transform: scale(0.975);
+  }
 .file-markdown-search-button:disabled {
-    opacity: 0.4;
+    opacity: 0.42;
   }
 .file-markdown-search-button[aria-pressed="true"] { color: var(--color-desk-accent); background: var(--color-desk-accent-soft); }
 .file-markdown-status, .file-markdown-notice { display: flex; flex: none; min-width: 0; align-items: center; gap: 8px; border-top: 1px solid var(--color-desk-line); background: var(--color-desk-surface-subtle); padding: 8px 16px; font-size: 12px; line-height: 1.6; color: var(--color-desk-muted); }
@@ -1426,21 +1429,24 @@ thead th.file-table-col-num {
     min-width: 24px;
     height: 24px;
     padding: 0 6px;
-    border-radius: 4px;
+    border-radius: var(--radius-desk-sm);
     border: 1px solid transparent;
     background: transparent;
     color: var(--color-desk-ink);
     font-size: 12px;
     cursor: pointer;
-    transition: all 0.15s ease;
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), border-color 140ms cubic-bezier(0.32, 0.72, 0, 1), color 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
     user-select: none;
   }
 .file-document-btn:hover:not(:disabled) {
     background: var(--color-desk-surface-subtle);
     border-color: var(--color-desk-line);
   }
+.file-document-btn:not(:disabled):active {
+    transform: scale(0.975);
+  }
 .file-document-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.42;
     cursor: not-allowed;
   }
 .file-document-btn.is-active {
@@ -1448,6 +1454,14 @@ thead th.file-table-col-num {
     border-color: var(--color-desk-line);
     color: var(--color-desk-accent);
     font-weight: 600;
+  }
+/* 文档工具条与查找条的按钮跟 ui.css 按钮族同一套降级：去掉过渡与按下缩放。 */
+@media (prefers-reduced-motion: reduce) {
+    .file-document-btn,
+    .file-markdown-search-button {
+      transition: none;
+      transform: none;
+    }
   }
 .file-document-zoom-val {
     min-width: 54px;

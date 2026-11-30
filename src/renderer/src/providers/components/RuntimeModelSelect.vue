@@ -301,10 +301,10 @@ function refreshModels(): void {
         class="runtime-model-refresh"
         :disabled="refreshDisabled"
         :aria-label="canPrepare ? '刷新模型列表' : '重试读取模型列表'"
-        :title="canPrepare ? '刷新模型列表' : '重试读取模型列表'"
         @click="refreshModels"
       >
         <span aria-hidden="true">↻</span>
+        <template #tooltip>{{ canPrepare ? '刷新模型列表' : '重试读取模型列表' }}</template>
       </AppButton>
     </div>
     <!-- 二级面板里的常驻候选：不占一次点击去展开，列表自己滚动，选完不收面板。 -->
@@ -348,10 +348,10 @@ function refreshModels(): void {
         class="runtime-model-refresh"
         :disabled="refreshDisabled"
         :aria-label="canPrepare ? '刷新模型列表' : '重试读取模型列表'"
-        :title="canPrepare ? '刷新模型列表' : '重试读取模型列表'"
         @click="refreshModels"
       >
         <span aria-hidden="true">↻</span>
+        <template #tooltip>{{ canPrepare ? '刷新模型列表' : '重试读取模型列表' }}</template>
       </AppButton>
     </div>
     <!-- 坞内胶囊把进度与错误并入触发键文案与 title，此处仅保留读屏用的隐藏区域，输入坞高度保持恒定。

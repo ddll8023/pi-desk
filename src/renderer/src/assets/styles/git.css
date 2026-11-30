@@ -268,7 +268,7 @@
     color: var(--color-desk-danger);
   }
 .git-group-action:disabled {
-    opacity: 0.4;
+    opacity: 0.42;
     cursor: default;
   }
 .git-list {
@@ -404,7 +404,7 @@
     color: var(--color-desk-danger);
   }
 .git-row-action:disabled {
-    opacity: 0.4;
+    opacity: 0.42;
     cursor: default;
   }
 @media (hover: none) {
@@ -768,7 +768,7 @@
     color: var(--color-desk-danger);
   }
 .git-diff-action-btn:disabled {
-    opacity: 0.4;
+    opacity: 0.42;
     cursor: default;
   }
 .git-diff-title {

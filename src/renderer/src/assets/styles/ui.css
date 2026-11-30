@@ -92,18 +92,6 @@
     @apply cursor-not-allowed;
     opacity: 0.42;
   }
-.icon-button {
-    @apply inline-flex h-7 items-center justify-center gap-1.5 rounded-desk-sm border border-desk-line-strong bg-desk-surface px-2.5 text-xs font-medium whitespace-nowrap text-desk-ink transition-colors;
-  }
-.icon-button:not(:disabled):hover {
-    @apply bg-desk-surface-subtle;
-  }
-.icon-button:not(:disabled):active {
-    @apply bg-desk-canvas-sunken;
-  }
-.icon-button:disabled {
-    @apply cursor-not-allowed border-desk-line bg-desk-canvas text-desk-muted;
-  }
 /* 输入坞的方形图标键：尺寸由 --button-icon-size 控制（默认 34px），只在密集工具条里按需缩小；只放图标。 */
 .icon-button-square {
     @apply inline-flex shrink-0 items-center justify-center rounded-desk-md border border-desk-line-strong bg-desk-surface text-desk-ink;
