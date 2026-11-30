@@ -114,27 +114,27 @@ async function save(): Promise<void> {
             variant="compact"
             :disabled="saving || index === 0"
             aria-label="上移"
-            title="上移"
             @click="moveMessage(index, -1)"
           >
+            <template #tooltip>上移</template>
             ↑
           </AppButton>
           <AppButton
             variant="compact"
             :disabled="saving || index === draft.length - 1"
             aria-label="下移"
-            title="下移"
             @click="moveMessage(index, 1)"
           >
+            <template #tooltip>下移</template>
             ↓
           </AppButton>
           <AppButton
             variant="quiet-danger"
             :disabled="saving"
             :aria-label="`删除第 ${index + 1} 条快捷输入`"
-            title="删除"
             @click="removeMessage(index)"
           >
+            <template #tooltip>删除</template>
             ✕
           </AppButton>
         </li>

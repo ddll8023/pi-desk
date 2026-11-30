@@ -5,6 +5,7 @@ import { NodeViewContent, NodeViewWrapper, nodeViewProps } from '@tiptap/vue-3'
 import AppSelect from '../../ui/AppSelect.vue'
 import { copyText } from '../../ui/clipboard'
 import { renderRichDiagram } from '../file-rich-markdown-diagram'
+import AppTooltip from '../../ui/AppTooltip.vue'
 const props = defineProps(nodeViewProps)
 const languageId = useId()
 const theme = window.matchMedia('(prefers-color-scheme: dark)')
@@ -49,7 +50,9 @@ onBeforeUnmount(() => { disposed = true; generation += 1; if (timer !== null) cl
 <template>
   <NodeViewWrapper class="markdown-code-block file-rich-code-block">
     <div class="file-rich-code-controls" contenteditable="false">
-      <button type="button" class="file-rich-icon" :aria-label="copyLabel" :title="copyLabel" @mousedown.prevent @click="copy">{{ copyLabel === '已复制' ? '✓' : '⧉' }}</button>
+      <AppTooltip :label="copyLabel">
+        <button type="button" class="file-rich-icon" :aria-label="copyLabel" @mousedown.prevent @click="copy">{{ copyLabel === '已复制' ? '✓' : '⧉' }}</button>
+      </AppTooltip>
       <AppSelect :id="`code-language-${languageId}`" label="代码语言" style="width:126px;min-height:24px;padding:2px 6px" :groups="groups" :model-value="language" searchable search-placeholder="搜索语言…" @update:model-value="select" />
     </div>
     <pre><NodeViewContent as="code" /></pre>

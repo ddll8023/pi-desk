@@ -96,7 +96,8 @@ onBeforeUnmount(() => {
   <div class="git-diff">
     <header class="git-diff-header">
       <div class="git-diff-nav">
-        <AppButton variant="unstyled" class="git-diff-back" aria-label="返回列表 (Esc)" title="返回列表 (Esc)" @click="emit('back')">
+        <AppButton variant="unstyled" class="git-diff-back" aria-label="返回列表 (Esc)" @click="emit('back')">
+          <template #tooltip>返回列表 (Esc)</template>
           <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
         </AppButton>
         <template v-if="props.indexLabel !== ''">
@@ -105,9 +106,9 @@ onBeforeUnmount(() => {
             class="git-diff-nav-btn"
             :disabled="!props.hasPrev"
             aria-label="上一个更改 (Alt+↑)"
-            title="上一个更改 (Alt+↑)"
             @click="emit('prev')"
           >
+            <template #tooltip>上一个更改 (Alt+↑)</template>
             <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6" /></svg>
           </AppButton>
           <AppButton
@@ -115,9 +116,9 @@ onBeforeUnmount(() => {
             class="git-diff-nav-btn"
             :disabled="!props.hasNext"
             aria-label="下一个更改 (Alt+↓)"
-            title="下一个更改 (Alt+↓)"
             @click="emit('next')"
           >
+            <template #tooltip>下一个更改 (Alt+↓)</template>
             <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </AppButton>
           <span class="git-diff-nav-count">{{ props.indexLabel }}</span>
@@ -138,9 +139,9 @@ onBeforeUnmount(() => {
           class="git-diff-action-btn"
           :disabled="props.busy"
           aria-label="暂存此更改"
-          title="暂存此更改"
           @click="emit('stage')"
         >
+          <template #tooltip>暂存此更改</template>
           <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         </AppButton>
         <AppButton
@@ -149,9 +150,9 @@ onBeforeUnmount(() => {
           class="git-diff-action-btn"
           :disabled="props.busy"
           aria-label="取消暂存"
-          title="取消暂存此更改"
           @click="emit('unstage')"
         >
+          <template #tooltip>取消暂存此更改</template>
           <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
         </AppButton>
         <AppButton
@@ -160,9 +161,9 @@ onBeforeUnmount(() => {
           class="git-diff-action-btn is-danger"
           :disabled="props.busy"
           aria-label="丢弃此更改"
-          title="丢弃此更改"
           @click="emit('discard')"
         >
+          <template #tooltip>丢弃此更改</template>
           <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /><path d="M6 7l1 13h10l1-13" /></svg>
         </AppButton>
         <AppButton
@@ -170,9 +171,9 @@ onBeforeUnmount(() => {
           variant="unstyled"
           class="git-diff-open"
           aria-label="在编辑器中打开"
-          title="在编辑器中打开"
           @click="emit('open')"
         >
+          <template #tooltip>在编辑器中打开</template>
           <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></svg>
         </AppButton>
       </div>

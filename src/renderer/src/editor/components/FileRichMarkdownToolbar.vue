@@ -3,6 +3,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { MarkdownFormatState } from '../file-markdown-view'
 import { useAnchoredPopup } from '../../ui/anchored-popup'
+import AppTooltip from '../../ui/AppTooltip.vue'
 import type { RichCommandId } from '../file-rich-markdown-commands'
 const props = defineProps<{ state: MarkdownFormatState }>()
 const emit = defineEmits<{ command: [id: RichCommandId] }>()
@@ -40,9 +41,13 @@ function keydown(event: KeyboardEvent): void {
 <template>
   <div ref="toolbar" class="file-rich-toolbar" role="toolbar" aria-label="Markdown 格式" @keydown="keydown">
     <div v-for="(group, index) in groups" :key="index" class="file-rich-toolbar-group">
-      <button v-for="item in group" :key="item.id" type="button" class="file-rich-icon" :class="[`is-${item.id}`, { 'is-active': active(item.id) }]" :aria-label="item.label" :title="item.label" :aria-pressed="active(item.id)" :disabled="!state.enabled" @mousedown.prevent @click="emit('command', item.id)">{{ item.icon }}</button>
+      <AppTooltip v-for="item in group" :key="item.id" :label="item.label">
+        <button type="button" class="file-rich-icon" :class="[`is-${item.id}`, { 'is-active': active(item.id) }]" :aria-label="item.label" :aria-pressed="active(item.id)" :disabled="!state.enabled" @mousedown.prevent @click="emit('command', item.id)">{{ item.icon }}</button>
+      </AppTooltip>
     </div>
-    <button ref="trigger" type="button" class="file-rich-icon" aria-label="更多块" title="更多块" :aria-expanded="isOpen" :disabled="!state.enabled" @mousedown.prevent @click="openMore">⋯</button>
+    <AppTooltip label="更多块">
+      <button ref="trigger" type="button" class="file-rich-icon" aria-label="更多块" :aria-expanded="isOpen" :disabled="!state.enabled" @mousedown.prevent @click="openMore">⋯</button>
+    </AppTooltip>
     <Teleport to="body"><div v-if="isOpen" ref="popup" class="file-rich-action-menu" :style="popupStyle" role="menu" aria-label="更多块" @keydown="menuKey">
       <p class="file-rich-menu-group">标题</p>
       <button type="button" role="menuitem" @mousedown.prevent @click="more('h4')">H4　标题 4</button>

@@ -15,56 +15,82 @@
 .text-control::placeholder {
     color: var(--color-desk-muted);
   }
-/* 通用按钮样式：次要、主操作、危险、紧凑、轻量与低强调危险；悬停只提升底色，强调色留给主按钮。 */
+/* 通用按钮样式：次要、主操作、危险、紧凑、轻量与低强调危险；悬停只提升底色，强调色留给主按钮。
+   几何与状态按 frontend-design 按钮契约：md 档 34px / 圆角 8px / 水平内边距 15px，按压 0.975 缩放，焦点环外扩 2px，禁用统一 0.42 透明度。 */
 .control-button {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-desk-sm border border-desk-line-strong bg-desk-surface px-3 py-2 text-sm font-medium whitespace-nowrap text-desk-ink transition-colors;
+    @apply inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-desk-md border border-desk-line-strong bg-desk-surface px-[15px] text-[13.5px] font-medium whitespace-nowrap text-desk-ink;
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), border-color 140ms cubic-bezier(0.32, 0.72, 0, 1), color 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .control-button:not(:disabled):hover {
     @apply bg-desk-surface-subtle;
   }
 .control-button:not(:disabled):active {
     @apply bg-desk-canvas-sunken;
+    transform: scale(0.975);
+  }
+.control-button:focus-visible {
+    outline-offset: 2px;
   }
 .control-button:disabled {
-    @apply cursor-not-allowed border-desk-line bg-desk-canvas text-desk-muted;
+    @apply cursor-not-allowed;
+    opacity: 0.42;
   }
 /* 主按钮：一个界面只用一次，用于发送、确定、信任并加载这类主操作。 */
 .control-button-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-desk-sm border border-transparent bg-desk-accent px-3 py-2 text-sm font-medium whitespace-nowrap text-desk-on-accent transition-colors;
+    @apply inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-desk-md border border-transparent bg-desk-accent px-[15px] text-[13.5px] font-medium whitespace-nowrap text-desk-on-accent;
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .control-button-primary:not(:disabled):hover {
     @apply bg-desk-accent-hover;
   }
 .control-button-primary:not(:disabled):active {
-    @apply bg-desk-accent-hover opacity-90;
+    @apply bg-desk-accent-hover;
+    transform: scale(0.975);
+  }
+.control-button-primary:focus-visible {
+    outline-offset: 2px;
   }
 .control-button-primary:disabled {
-    @apply cursor-not-allowed border-desk-line bg-desk-canvas text-desk-muted;
+    @apply cursor-not-allowed;
+    opacity: 0.42;
   }
+/* 危险按钮：实心危险色承载不可逆操作，文字色随主题取 on-danger。 */
 .control-button-danger {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-desk-sm border border-desk-danger bg-desk-surface px-3 py-2 text-sm font-medium whitespace-nowrap text-desk-danger transition-colors;
+    @apply inline-flex h-[34px] shrink-0 items-center justify-center gap-1.5 rounded-desk-md border border-transparent bg-desk-danger px-[15px] text-[13.5px] font-medium whitespace-nowrap text-desk-on-danger;
+    transition: filter 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .control-button-danger:not(:disabled):hover {
-    @apply bg-desk-danger-soft;
+    filter: brightness(1.08);
   }
 .control-button-danger:not(:disabled):active {
-    @apply bg-desk-danger-soft opacity-80;
+    filter: brightness(0.94);
+    transform: scale(0.975);
+  }
+.control-button-danger:focus-visible {
+    outline-offset: 2px;
   }
 .control-button-danger:disabled {
-    @apply cursor-not-allowed border-desk-line bg-desk-canvas text-desk-muted;
+    @apply cursor-not-allowed;
+    opacity: 0.42;
   }
-/* 设置页与工具条的紧凑按钮。 */
+/* 设置页与工具条的紧凑按钮：sm 档 28px / 圆角 6px / 水平内边距 11px。 */
 .control-button-sm {
-    @apply inline-flex h-8 items-center justify-center gap-1.5 rounded-desk-sm border border-desk-line-strong bg-desk-surface px-2.5 text-xs font-medium whitespace-nowrap text-desk-ink transition-colors;
+    @apply inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-desk-sm border border-desk-line-strong bg-desk-surface px-[11px] text-xs font-medium whitespace-nowrap text-desk-ink;
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), border-color 140ms cubic-bezier(0.32, 0.72, 0, 1), color 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .control-button-sm:not(:disabled):hover {
     @apply bg-desk-surface-subtle;
   }
 .control-button-sm:not(:disabled):active {
     @apply bg-desk-canvas-sunken;
+    transform: scale(0.975);
+  }
+.control-button-sm:focus-visible {
+    outline-offset: 2px;
   }
 .control-button-sm:disabled {
-    @apply cursor-not-allowed border-desk-line bg-desk-canvas text-desk-muted;
+    @apply cursor-not-allowed;
+    opacity: 0.42;
   }
 .icon-button {
     @apply inline-flex h-7 items-center justify-center gap-1.5 rounded-desk-sm border border-desk-line-strong bg-desk-surface px-2.5 text-xs font-medium whitespace-nowrap text-desk-ink transition-colors;
@@ -78,41 +104,110 @@
 .icon-button:disabled {
     @apply cursor-not-allowed border-desk-line bg-desk-canvas text-desk-muted;
   }
-/* 输入坞的方形图标键：固定 34px 尺寸与圆角独立于文字按钮；只放图标，带短语的用法由调用方覆盖宽度与内边距。 */
+/* 输入坞的方形图标键：尺寸由 --button-icon-size 控制（默认 34px），只在密集工具条里按需缩小；只放图标。 */
 .icon-button-square {
-    @apply inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-desk-md border border-desk-line-strong bg-desk-surface text-desk-ink transition-colors;
+    @apply inline-flex shrink-0 items-center justify-center rounded-desk-md border border-desk-line-strong bg-desk-surface text-desk-ink;
+    width: var(--button-icon-size, 34px);
+    height: var(--button-icon-size, 34px);
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), border-color 140ms cubic-bezier(0.32, 0.72, 0, 1), color 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .icon-button-square:not(:disabled):hover {
     @apply bg-desk-surface-subtle;
   }
 .icon-button-square:not(:disabled):active {
     @apply bg-desk-canvas-sunken;
+    transform: scale(0.975);
+  }
+.icon-button-square:focus-visible {
+    outline-offset: 2px;
   }
 .icon-button-square:disabled {
-    @apply cursor-not-allowed border-desk-line bg-desk-canvas text-desk-muted;
+    @apply cursor-not-allowed;
+    opacity: 0.42;
   }
 /* 主操作图标键：界面里唯一的实心强调控件，发送与停止原位共用这一档。 */
 .icon-button-square-primary {
-    @apply inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-desk-md border border-transparent bg-desk-accent text-desk-on-accent transition-colors;
+    @apply inline-flex shrink-0 items-center justify-center rounded-desk-md border border-transparent bg-desk-accent text-desk-on-accent;
+    width: var(--button-icon-size, 34px);
+    height: var(--button-icon-size, 34px);
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .icon-button-square-primary:not(:disabled):hover {
     @apply bg-desk-accent-hover;
   }
 .icon-button-square-primary:not(:disabled):active {
-    @apply bg-desk-accent-hover opacity-90;
+    @apply bg-desk-accent-hover;
+    transform: scale(0.975);
+  }
+.icon-button-square-primary:focus-visible {
+    outline-offset: 2px;
   }
 .icon-button-square-primary:disabled {
-    @apply cursor-not-allowed border-desk-line bg-desk-canvas text-desk-muted;
+    @apply cursor-not-allowed;
+    opacity: 0.42;
   }
 /* 无边框的轻量按钮：通知关闭与内联动作。 */
 .control-button-ghost {
-    @apply inline-flex items-center justify-center gap-1 rounded-desk-sm px-1.5 py-0.5 text-xs font-medium text-desk-muted transition-colors;
+    @apply inline-flex items-center justify-center gap-1 rounded-desk-sm px-[11px] py-1 text-xs font-medium text-desk-muted;
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), color 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .control-button-ghost:not(:disabled):hover {
     @apply bg-desk-surface-subtle text-desk-ink;
   }
+.control-button-ghost:not(:disabled):active {
+    transform: scale(0.975);
+  }
+.control-button-ghost:focus-visible {
+    outline-offset: 2px;
+  }
 .control-button-ghost:disabled {
-    @apply cursor-not-allowed opacity-60;
+    @apply cursor-not-allowed;
+    opacity: 0.42;
+  }
+/* 按钮加载态：保留原内容占位以锁定宽度，用伪元素覆盖一枚旋转指示器；文字与图标靠 color 透明隐藏。 */
+.button-loading {
+    position: relative;
+    color: transparent;
+  }
+.button-loading::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 14px;
+    height: 14px;
+    border-radius: 999px;
+    border: 1.5px solid color-mix(in srgb, var(--color-desk-ink) 35%, transparent);
+    border-top-color: var(--color-desk-ink);
+    animation: button-loading-spin 800ms linear infinite;
+  }
+.control-button-primary.button-loading::after,
+  .icon-button-square-primary.button-loading::after {
+    border-color: color-mix(in srgb, var(--color-desk-on-accent) 35%, transparent);
+    border-top-color: var(--color-desk-on-accent);
+  }
+.control-button-danger.button-loading::after {
+    border-color: color-mix(in srgb, var(--color-desk-on-danger) 35%, transparent);
+    border-top-color: var(--color-desk-on-danger);
+  }
+@keyframes button-loading-spin {
+    to { transform: rotate(360deg); }
+  }
+@media (prefers-reduced-motion: reduce) {
+    .control-button,
+    .control-button-primary,
+    .control-button-danger,
+    .control-button-sm,
+    .control-button-ghost,
+    .control-button-quiet-danger,
+    .icon-button-square,
+    .icon-button-square-primary {
+      transition: none;
+      transform: none;
+    }
+    .button-loading::after {
+      animation: none;
+    }
   }
 /* 输入坞弹层里的列表行：命令与文件补全共用；对话框与页面内的清单行改用 list-card，Extension 对话的选项行与参考行另用 dialog-option-row 与 dialog-reference-row。选中态由 list-item-active 叠加左侧色条。 */
 .list-item {
@@ -346,17 +441,23 @@
   }
 /* 危险操作默认中性，悬停或聚焦才显红；用于列表行内的删除类动作。 */
 .control-button-quiet-danger {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-desk-sm border border-transparent px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-desk-muted transition-colors;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-desk-sm border border-transparent px-[11px] py-1 text-xs font-medium whitespace-nowrap text-desk-muted;
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), color 140ms cubic-bezier(0.32, 0.72, 0, 1), transform 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
 .control-button-quiet-danger:not(:disabled):hover,
   .control-button-quiet-danger:not(:disabled):focus-visible {
     @apply bg-desk-danger-soft text-desk-danger;
   }
+.control-button-quiet-danger:not(:disabled):active {
+    transform: scale(0.975);
+  }
 .control-button-quiet-danger:focus-visible {
     outline-color: var(--color-desk-danger);
+    outline-offset: 2px;
   }
 .control-button-quiet-danger:disabled {
-    @apply cursor-not-allowed opacity-60;
+    @apply cursor-not-allowed;
+    opacity: 0.42;
   }
 /* 遮罩：纯透明度交叉淡入，无位移，用基准时长。 */
 .dialog-fade-enter-active {
@@ -630,8 +731,7 @@
       transition: none;
     }
 
-    .panel-icon.is-spinning,
-    .git-split-spinner {
+    .panel-icon.is-spinning {
       animation: none;
     }
   }

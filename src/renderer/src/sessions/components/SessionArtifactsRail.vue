@@ -21,6 +21,7 @@ import { useSessionViewStore } from '../stores/session-view'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 import { createChatViewCache, type ChatTurnView } from '../chat-view'
 import { sessionArtifactsOf } from '../session-artifacts'
+import AppTooltip from '../../ui/AppTooltip.vue'
 
 const props = defineProps<{
   /** 面板是否展开；收起后只剩一条竖向入口。 */
@@ -124,11 +125,13 @@ function groupCount(key: GroupKey): number {
         </span>
         <span class="sa-state-text">{{ view.status.label }}</span>
         <span v-if="updatedLabel !== null" class="sa-time">{{ updatedLabel }}</span>
-        <button type="button" class="sa-toggle" title="收起会话快照" aria-label="收起会话快照" @click="emit('toggle')">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m14 6-6 6 6 6" />
-          </svg>
-        </button>
+        <AppTooltip label="收起会话快照">
+          <button type="button" class="sa-toggle" aria-label="收起会话快照" @click="emit('toggle')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m14 6-6 6 6 6" />
+            </svg>
+          </button>
+        </AppTooltip>
       </header>
 
       <!-- 面板高度锁在视口内：头部固定，摘要与各分组在 sa-body 里纵向滚动。 -->

@@ -2108,9 +2108,9 @@ onMounted(() => {
             class="prompt-composer-send"
             :disabled="abortView.phase === 'requesting'"
             aria-label="停止当前操作"
-            title="停止当前操作"
             @click="stop"
           >
+            <template #tooltip>停止当前操作</template>
             ■
           </AppButton>
           <AppButton
@@ -2119,9 +2119,9 @@ onMounted(() => {
             class="prompt-composer-send"
             :disabled="!canSend"
             aria-label="发送"
-            title="发送（Enter 发送，Shift+Enter 换行）"
             @click="submit"
           >
+            <template #tooltip>发送（Enter 发送，Shift+Enter 换行）</template>
             ↑
           </AppButton>
         </div>

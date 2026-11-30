@@ -34,6 +34,8 @@
   /* 错误、失败与中止提示；只用于语义提示，不做强调色。 */
   --color-desk-danger: #a4373a;
   --color-desk-danger-soft: #f8eaea;
+  /* 实心危险按钮上的文字色；暗色下 danger 提亮为浅红，文字改深色保证对比。 */
+  --color-desk-on-danger: #ffffff;
   /* Extension 警告通知的语义色。 */
   --color-desk-warning: #8a6116;
   --color-desk-warning-soft: #f8f0dd;
@@ -125,6 +127,7 @@
     --color-desk-usage-4: #345b74;
     --color-desk-danger: #d47c7f;
     --color-desk-danger-soft: #372225;
+    --color-desk-on-danger: #1a0b0c;
     --color-desk-warning: #d3b06e;
     --color-desk-warning-soft: #33291a;
     --color-desk-success: #7cb98a;

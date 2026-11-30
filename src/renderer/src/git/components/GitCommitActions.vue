@@ -189,10 +189,10 @@ function onMenuKeydown(event: KeyboardEvent): void {
         variant="unstyled"
         class="git-split-primary"
         :disabled="commitDisabled"
+        :loading="busy"
         :title="commitTitle"
         @click="runPrimary"
       >
-        <svg v-if="busy" class="git-split-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9" /></svg>
         <span aria-live="polite">{{ primaryLabel }}</span>
       </AppButton>
       <AppButton
@@ -202,9 +202,9 @@ function onMenuKeydown(event: KeyboardEvent): void {
         aria-haspopup="menu"
         :aria-expanded="menuOpen"
         aria-label="更多提交与远端操作"
-        title="更多提交与远端操作"
         @click="openMenu"
       >
+        <template #tooltip>更多提交与远端操作</template>
         <svg class="git-split-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
       </AppButton>
     </div>

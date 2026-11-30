@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { MarkdownSearchQuery, MarkdownSearchStatus } from '../file-markdown-view'
+import AppTooltip from '../../ui/AppTooltip.vue'
 
 const props = defineProps<{
   readonly query: MarkdownSearchQuery
@@ -38,16 +39,28 @@ defineExpose({ focus })
 <template>
   <div class="file-markdown-search" role="search" aria-label="在文档中查找" @keydown="keydown">
     <div class="file-markdown-search-row">
-      <button v-if="canReplace" type="button" class="file-markdown-search-button" :aria-expanded="expanded" aria-label="展开或收起替换" @click="expanded = !expanded">{{ expanded ? '⌄' : '›' }}</button>
+      <AppTooltip v-if="canReplace" label="展开或收起替换">
+        <button type="button" class="file-markdown-search-button" :aria-expanded="expanded" aria-label="展开或收起替换" @click="expanded = !expanded">{{ expanded ? '⌄' : '›' }}</button>
+      </AppTooltip>
       <input ref="input" :value="query.query" class="file-markdown-search-input" aria-label="查找内容" placeholder="查找" autocomplete="off" spellcheck="false" @input="changeQuery">
       <template v-if="canReplace">
-        <button type="button" class="file-markdown-search-button" :aria-pressed="query.caseSensitive" aria-label="区分大小写" title="区分大小写" @click="toggleOption('caseSensitive')">Aa</button>
-        <button type="button" class="file-markdown-search-button" :aria-pressed="query.wholeWord" aria-label="全词匹配" title="全词匹配" @click="toggleOption('wholeWord')">ab</button>
+        <AppTooltip label="区分大小写">
+          <button type="button" class="file-markdown-search-button" :aria-pressed="query.caseSensitive" aria-label="区分大小写" @click="toggleOption('caseSensitive')">Aa</button>
+        </AppTooltip>
+        <AppTooltip label="全词匹配">
+          <button type="button" class="file-markdown-search-button" :aria-pressed="query.wholeWord" aria-label="全词匹配" @click="toggleOption('wholeWord')">ab</button>
+        </AppTooltip>
       </template>
       <span class="file-markdown-search-status" role="status">{{ statusText }}</span>
-      <button type="button" class="file-markdown-search-button" :disabled="!status.total" aria-label="上一个匹配" @click="emit('move', -1)">↑</button>
-      <button type="button" class="file-markdown-search-button" :disabled="!status.total" aria-label="下一个匹配" @click="emit('move', 1)">↓</button>
-      <button type="button" class="file-markdown-search-button" aria-label="关闭查找" @click="emit('close')">×</button>
+      <AppTooltip label="上一个匹配">
+        <button type="button" class="file-markdown-search-button" :disabled="!status.total" aria-label="上一个匹配" @click="emit('move', -1)">↑</button>
+      </AppTooltip>
+      <AppTooltip label="下一个匹配">
+        <button type="button" class="file-markdown-search-button" :disabled="!status.total" aria-label="下一个匹配" @click="emit('move', 1)">↓</button>
+      </AppTooltip>
+      <AppTooltip label="关闭查找">
+        <button type="button" class="file-markdown-search-button" aria-label="关闭查找" @click="emit('close')">×</button>
+      </AppTooltip>
     </div>
     <div v-if="canReplace && expanded" class="file-markdown-search-row">
       <input v-model="replacement" class="file-markdown-search-input" aria-label="替换内容" placeholder="替换" autocomplete="off" spellcheck="false">

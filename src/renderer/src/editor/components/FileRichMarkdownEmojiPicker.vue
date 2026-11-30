@@ -69,7 +69,7 @@ onBeforeUnmount(() => { disposed = true; target.release() })
       <p v-if="error" role="alert">{{ error }}<button type="button" @click="error = ''; loading = true; load()">重试</button></p>
       <p v-else-if="loading" role="status">正在加载表情…</p>
       <p v-else-if="!filtered.length" role="status">没有匹配的表情。</p>
-      <div class="file-rich-emoji-grid scroll-area"><button v-for="(item,index) in filtered" :key="item.unicode" type="button" :tabindex="index === activeEmoji ? 0 : -1" :aria-label="item.label" :title="item.label" @mousedown.prevent @click="choose(item)">{{ item.unicode }}</button></div>
+      <div class="file-rich-emoji-grid scroll-area"><button v-for="(item,index) in filtered" :key="item.unicode" type="button" :tabindex="index === activeEmoji ? 0 : -1" :aria-label="item.label" @mousedown.prevent @click="choose(item)">{{ item.unicode }}</button></div>
     </div>
   </Teleport>
 </template>

@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Editor } from '@tiptap/core'
 import type { Transaction } from '@tiptap/pm/state'
 import { useAnchoredPopup } from '../../ui/anchored-popup'
+import AppTooltip from '../../ui/AppTooltip.vue'
 import { canRunTableAction, richTableActions, runTableAction, tableCellPosition } from '../file-rich-markdown-table'
 import type { RichTableAction } from '../file-rich-markdown-table'
 const props = defineProps<{ editor: Editor; active: boolean }>()
@@ -66,8 +67,12 @@ onBeforeUnmount(() => { if (!props.editor.isDestroyed) { props.editor.view.dom.r
 <template>
   <Teleport to="body">
     <template v-if="active && hovered">
-      <button type="button" class="file-rich-table-handle" :style="{ left: `${geometry.left}px`, top: `${geometry.row}px` }" aria-label="行操作" title="行操作" @mousedown.prevent @click="openFromButton">⋮</button>
-      <button type="button" class="file-rich-table-handle" :style="{ left: `${geometry.column}px`, top: `${geometry.top}px` }" aria-label="列操作" title="列操作" @mousedown.prevent @click="openFromButton">⋯</button>
+      <AppTooltip label="行操作" mode="floating">
+      <button type="button" class="file-rich-table-handle" :style="{ left: `${geometry.left}px`, top: `${geometry.row}px` }" aria-label="行操作" @mousedown.prevent @click="openFromButton">⋮</button>
+      </AppTooltip>
+      <AppTooltip label="列操作" mode="floating">
+      <button type="button" class="file-rich-table-handle" :style="{ left: `${geometry.column}px`, top: `${geometry.top}px` }" aria-label="列操作" @mousedown.prevent @click="openFromButton">⋯</button>
+      </AppTooltip>
     </template>
     <span ref="trigger" class="file-rich-caret-anchor" :style="{ left: `${anchor.left}px`, top: `${anchor.top}px` }"></span>
     <div v-if="isOpen" ref="popup" class="file-rich-action-menu" :style="style" role="menu" aria-label="表格操作" @keydown="keydown">

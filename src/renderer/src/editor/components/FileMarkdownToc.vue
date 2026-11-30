@@ -134,9 +134,9 @@ function toggleCollapse(id: string): void {
         variant="unstyled"
         class="file-markdown-toc-close"
         aria-label="关闭目录"
-        title="关闭目录"
         @click="emit('close')"
       >
+        <template #tooltip>关闭目录</template>
         <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
           <path d="M4 4l8 8M12 4l-8 8" />
         </svg>

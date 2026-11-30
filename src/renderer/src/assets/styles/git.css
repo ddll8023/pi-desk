@@ -111,14 +111,6 @@
     outline: 2px solid var(--color-desk-accent);
     outline-offset: 1px;
   }
-/* 进行中的小转圈：与面板其它 spinner 同一尺寸与节奏。 */
-.git-split-spinner {
-    display: block;
-    width: 12px;
-    height: 12px;
-    flex: none;
-    animation: panel-icon-spin 900ms linear infinite;
-  }
 .git-split-chevron {
     display: block;
     width: 12px;

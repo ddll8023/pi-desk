@@ -1,6 +1,7 @@
 <!-- 文件阅读的大图查看器：原生模态对话框负责背景隔离与焦点边界，只展示正文已加载的项目内图片。 -->
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import AppTooltip from '../../ui/AppTooltip.vue'
 
 const props = defineProps<{
   readonly image: { readonly src: string; readonly alt: string } | null
@@ -56,9 +57,11 @@ onBeforeUnmount(() => {
     >
       <header class="file-markdown-image-viewer-header">
         <span>{{ image?.alt || '图片' }}</span>
-        <button type="button" aria-label="关闭图片" title="关闭（Esc）" @click="emit('close')">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
-        </button>
+        <AppTooltip label="关闭（Esc）">
+          <button type="button" aria-label="关闭图片" @click="emit('close')">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
+          </button>
+        </AppTooltip>
       </header>
       <div class="file-markdown-image-viewer-body">
         <img v-if="image !== null" :src="image.src" :alt="image.alt">

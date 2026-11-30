@@ -202,9 +202,9 @@ function onKeydown(event: KeyboardEvent): void {
               variant="unstyled"
               class="text-desk-muted hover:text-desk-danger p-1"
               aria-label="删除此规则"
-              title="删除此规则"
               @click="removePattern(pattern)"
             >
+              <template #tooltip>删除此规则</template>
               <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
             </AppButton>
           </li>

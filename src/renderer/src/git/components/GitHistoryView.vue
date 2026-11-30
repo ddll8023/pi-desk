@@ -118,7 +118,8 @@ function openFile(file: GitCommitFile): void {
   <!-- 第二层：提交详情（元信息 + 改动文件）。 -->
   <div v-else-if="detail !== null || detailPhase === 'loading' || detailPhase === 'error'" class="git-history-detail">
     <header class="git-diff-header">
-      <AppButton variant="unstyled" class="git-diff-back" aria-label="返回提交列表" title="返回提交列表" @click="historyStore.backToList()">
+      <AppButton variant="unstyled" class="git-diff-back" aria-label="返回提交列表" @click="historyStore.backToList()">
+        <template #tooltip>返回提交列表</template>
         <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
       </AppButton>
       <span class="git-history-subject" :title="detail?.subject ?? ''">{{ detail?.subject ?? '提交详情' }}</span>
@@ -181,7 +182,8 @@ function openFile(file: GitCommitFile): void {
     <div class="git-history-head">
       <span v-if="filterPath !== null" class="git-history-filter" :title="filterPath">
         <span class="git-history-filter-label">只看 {{ filterPath }}</span>
-        <AppButton variant="unstyled" class="file-tree-clear" aria-label="查看全部历史" title="查看全部历史" @click="historyStore.open(null)">
+        <AppButton variant="unstyled" class="file-tree-clear" aria-label="查看全部历史" @click="historyStore.open(null)">
+          <template #tooltip>查看全部历史</template>
           <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </AppButton>
       </span>

@@ -455,7 +455,7 @@ onUnmounted(() => {
         </svg>
         <span class="truncate">{{ tabState.error }}</span>
       </div>
-      <AppButton variant="default" class="text-xs shrink-0 ml-3 py-0.5 px-2" @click="onReload">
+      <AppButton variant="compact" class="shrink-0 ml-3" @click="onReload">
         重试
       </AppButton>
     </div>
@@ -496,8 +496,7 @@ onUnmounted(() => {
           <AppButton
             v-for="item in quickDevUrls"
             :key="item.url"
-            variant="default"
-            class="text-xs px-3 py-1.5"
+            variant="compact"
             @click="onNavigate(item.url)"
           >
             {{ item.label }}

@@ -151,9 +151,9 @@ watch(selected, image => {
         class="shrink-0 text-desk-muted hover:text-desk-ink"
         :disabled="disabled"
         :aria-label="`移除图片 ${image.file.name}`"
-        :title="`移除图片 ${image.file.name}`"
         @click="emit('remove', image.objectUrl)"
       >
+        <template #tooltip>移除图片</template>
         <svg viewBox="0 0 16 16" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
           <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
         </svg>

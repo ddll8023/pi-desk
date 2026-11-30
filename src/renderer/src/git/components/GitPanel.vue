@@ -457,10 +457,10 @@ async function refreshHistory(): Promise<void> {
                 variant="unstyled"
                 class="git-group-action"
                 :disabled="busyPath !== null"
-                title="取消暂存所有更改"
                 aria-label="取消暂存所有更改"
                 @click.stop="unstageGroup(group)"
               >
+                <template #tooltip>取消暂存所有更改</template>
                 <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
               </AppButton>
 
@@ -470,20 +470,20 @@ async function refreshHistory(): Promise<void> {
                   variant="unstyled"
                   class="git-group-action"
                   :disabled="busyPath !== null"
-                  title="暂存所有更改"
                   aria-label="暂存所有更改"
                   @click.stop="stageGroup(group)"
                 >
+                  <template #tooltip>暂存所有更改</template>
                   <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                 </AppButton>
                 <AppButton
                   variant="unstyled"
                   class="git-group-action is-danger"
                   :disabled="busyPath !== null"
-                  title="丢弃所有更改"
                   aria-label="丢弃所有更改"
                   @click.stop="requestDiscardGroup(group)"
                 >
+                  <template #tooltip>丢弃所有更改</template>
                   <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /><path d="M6 7l1 13h10l1-13" /></svg>
                 </AppButton>
               </template>
@@ -494,20 +494,20 @@ async function refreshHistory(): Promise<void> {
                   variant="unstyled"
                   class="git-group-action"
                   :disabled="busyPath !== null"
-                  title="暂存所有未跟踪文件"
                   aria-label="暂存所有未跟踪文件"
                   @click.stop="stageGroup(group)"
                 >
+                  <template #tooltip>暂存所有未跟踪文件</template>
                   <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                 </AppButton>
                 <AppButton
                   variant="unstyled"
                   class="git-group-action is-danger"
                   :disabled="busyPath !== null"
-                  title="删除所有未跟踪文件"
                   aria-label="删除所有未跟踪文件"
                   @click.stop="requestDiscardGroup(group)"
                 >
+                  <template #tooltip>删除所有未跟踪文件</template>
                   <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /><path d="M6 7l1 13h10l1-13" /></svg>
                 </AppButton>
               </template>
@@ -518,10 +518,10 @@ async function refreshHistory(): Promise<void> {
                   variant="unstyled"
                   class="git-group-action"
                   :disabled="busyPath !== null"
-                  title="全部标记为已解决（暂存）"
                   aria-label="全部标记为已解决"
                   @click.stop="stageGroup(group)"
                 >
+                  <template #tooltip>全部标记为已解决（暂存）</template>
                   <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                 </AppButton>
               </template>
@@ -552,10 +552,10 @@ async function refreshHistory(): Promise<void> {
                     variant="unstyled"
                     class="git-row-action"
                     :disabled="isBusy(entry)"
-                    :title="entry.conflictKind === undefined ? '暂存' : '标记为已解决（暂存）'"
                     :aria-label="entry.conflictKind === undefined ? '暂存' : '标记为已解决'"
                     @click="gitStore.stage(entry)"
                   >
+                    <template #tooltip>{{ entry.conflictKind === undefined ? '暂存' : '标记为已解决（暂存）' }}</template>
                     <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
                   </AppButton>
                   <AppButton
@@ -563,10 +563,10 @@ async function refreshHistory(): Promise<void> {
                     variant="unstyled"
                     class="git-row-action"
                     :disabled="isBusy(entry)"
-                    title="取消暂存"
                     aria-label="取消暂存"
                     @click="gitStore.unstage(entry)"
                   >
+                    <template #tooltip>取消暂存</template>
                     <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14" /></svg>
                   </AppButton>
                   <AppButton
@@ -574,29 +574,29 @@ async function refreshHistory(): Promise<void> {
                     variant="unstyled"
                     class="git-row-action is-danger"
                     :disabled="isBusy(entry)"
-                    :title="entry.area === 'untracked' ? '删除未跟踪的文件' : '丢弃改动'"
                     :aria-label="entry.area === 'untracked' ? '删除未跟踪的文件' : '丢弃改动'"
                     @click="requestDiscard(entry)"
                   >
+                    <template #tooltip>{{ entry.area === 'untracked' ? '删除未跟踪的文件' : '丢弃改动' }}</template>
                     <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" /><path d="M6 7l1 13h10l1-13" /></svg>
                   </AppButton>
                   <AppButton
                     variant="unstyled"
                     class="git-row-action"
                     :disabled="isBusy(entry)"
-                    title="查看此文件的历史"
                     aria-label="查看此文件的历史"
                     @click="openFileHistory(entry)"
                   >
+                    <template #tooltip>查看此文件的历史</template>
                     <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1" /><path d="M3 4v5h5" /><path d="M12 8v4.5l3 1.8" /></svg>
                   </AppButton>
                   <AppButton
                     variant="unstyled"
                     class="git-row-action"
-                    title="在编辑器中打开"
                     aria-label="在编辑器中打开"
                     @click="openFile(entry)"
                   >
+                    <template #tooltip>在编辑器中打开</template>
                     <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" /></svg>
                   </AppButton>
                 </div>

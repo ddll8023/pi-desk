@@ -50,33 +50,25 @@ const currentTargetTitle = computed(() => {
       </div>
       <div class="flex items-center gap-1.5 shrink-0 ml-2">
         <AppButton
-          variant="default"
-          class="text-xs py-0.5 px-2.5 bg-red-500/20 text-red-600 hover:bg-red-500/30 border-red-500/30"
+          variant="compact"
+          class="bg-red-500/20 text-red-600 hover:bg-red-500/30 border-red-500/30"
           @click="emit('takeover')"
         >
           人工接管
         </AppButton>
         <template v-if="isSplit">
-          <button
-            type="button"
-            class="text-[var(--color-desk-ink-muted)] hover:text-[var(--color-desk-ink)] p-0.5 rounded"
-            title="全屏显示"
-            @click="workspaceTabsStore.expandSplitToFull()"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <AppButton variant="icon" style="--button-icon-size: 24px" aria-label="全屏显示" @click="workspaceTabsStore.expandSplitToFull()">
+            <template #tooltip>全屏显示</template>
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
             </svg>
-          </button>
-          <button
-            type="button"
-            class="text-[var(--color-desk-ink-muted)] hover:text-[var(--color-desk-ink)] p-0.5 rounded"
-            title="退出分屏"
-            @click="workspaceTabsStore.closeSplitBrowser()"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          </AppButton>
+          <AppButton variant="icon" style="--button-icon-size: 24px" aria-label="退出分屏" @click="workspaceTabsStore.closeSplitBrowser()">
+            <template #tooltip>退出分屏</template>
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
-          </button>
+          </AppButton>
         </template>
       </div>
     </div>
@@ -96,33 +88,25 @@ const currentTargetTitle = computed(() => {
         <span class="truncate">已由人工接管控制，AI 自动化已暂停。</span>
       </div>
       <div class="flex items-center gap-1.5 shrink-0 ml-2">
-        <AppButton variant="default" class="text-xs py-0.5 px-2" @click="emit('resume')">
+        <AppButton variant="compact" @click="emit('resume')">
           恢复 AI 控制
         </AppButton>
-        <AppButton variant="ghost" class="text-xs py-0.5 px-1.5 text-[var(--color-desk-ink-muted)]" @click="emit('release')">
+        <AppButton variant="ghost" @click="emit('release')">
           解绑
         </AppButton>
         <template v-if="isSplit">
-          <button
-            type="button"
-            class="text-[var(--color-desk-ink-muted)] hover:text-[var(--color-desk-ink)] p-0.5 rounded"
-            title="全屏显示"
-            @click="workspaceTabsStore.expandSplitToFull()"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <AppButton variant="icon" style="--button-icon-size: 24px" aria-label="全屏显示" @click="workspaceTabsStore.expandSplitToFull()">
+            <template #tooltip>全屏显示</template>
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
             </svg>
-          </button>
-          <button
-            type="button"
-            class="text-[var(--color-desk-ink-muted)] hover:text-[var(--color-desk-ink)] p-0.5 rounded"
-            title="退出分屏"
-            @click="workspaceTabsStore.closeSplitBrowser()"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          </AppButton>
+          <AppButton variant="icon" style="--button-icon-size: 24px" aria-label="退出分屏" @click="workspaceTabsStore.closeSplitBrowser()">
+            <template #tooltip>退出分屏</template>
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
-          </button>
+          </AppButton>
         </template>
       </div>
     </div>
@@ -142,10 +126,10 @@ const currentTargetTitle = computed(() => {
         <span class="truncate">AI 控制已挂起：{{ props.controlState?.pausedReason ?? '状态异常' }}</span>
       </div>
       <div class="flex items-center gap-1.5 shrink-0 ml-2">
-        <AppButton variant="default" class="text-xs py-0.5 px-2" @click="emit('resume')">
+        <AppButton variant="compact" @click="emit('resume')">
           恢复控制
         </AppButton>
-        <AppButton variant="ghost" class="text-xs py-0.5 px-1.5 text-[var(--color-desk-ink-muted)]" @click="emit('release')">
+        <AppButton variant="ghost" @click="emit('release')">
           解绑
         </AppButton>
       </div>
@@ -161,33 +145,25 @@ const currentTargetTitle = computed(() => {
         <span class="truncate text-xs">已连接对话：<strong class="text-[var(--color-desk-ink)] font-normal">{{ currentTargetTitle }}</strong> (待命中)</span>
       </div>
       <div class="flex items-center gap-1.5 shrink-0 ml-2">
-        <AppButton variant="ghost" class="text-xs py-0.5 px-2 hover:text-[var(--color-desk-ink)]" @click="emit('takeover')">
+        <AppButton variant="ghost" @click="emit('takeover')">
           接管
         </AppButton>
-        <AppButton variant="ghost" class="text-xs py-0.5 px-1.5 text-[var(--color-desk-ink-muted)]" @click="emit('release')">
+        <AppButton variant="ghost" @click="emit('release')">
           解绑
         </AppButton>
         <template v-if="isSplit">
-          <button
-            type="button"
-            class="text-[var(--color-desk-ink-muted)] hover:text-[var(--color-desk-ink)] p-0.5 rounded"
-            title="全屏显示"
-            @click="workspaceTabsStore.expandSplitToFull()"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <AppButton variant="icon" style="--button-icon-size: 24px" aria-label="全屏显示" @click="workspaceTabsStore.expandSplitToFull()">
+            <template #tooltip>全屏显示</template>
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
             </svg>
-          </button>
-          <button
-            type="button"
-            class="text-[var(--color-desk-ink-muted)] hover:text-[var(--color-desk-ink)] p-0.5 rounded"
-            title="退出分屏"
-            @click="workspaceTabsStore.closeSplitBrowser()"
-          >
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          </AppButton>
+          <AppButton variant="icon" style="--button-icon-size: 24px" aria-label="退出分屏" @click="workspaceTabsStore.closeSplitBrowser()">
+            <template #tooltip>退出分屏</template>
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M18 6 6 18M6 6l12 12" />
             </svg>
-          </button>
+          </AppButton>
         </template>
       </div>
     </div>
@@ -199,26 +175,18 @@ const currentTargetTitle = computed(() => {
     >
       <span class="truncate text-xs">AI 自动操控待命（在对话中指示 AI 即可自动联动操控）</span>
       <div v-if="isSplit" class="flex items-center gap-1 shrink-0 ml-2">
-        <button
-          type="button"
-          class="text-[var(--color-desk-ink-muted)] hover:text-[var(--color-desk-ink)] p-0.5 rounded"
-          title="全屏显示"
-          @click="workspaceTabsStore.expandSplitToFull()"
-        >
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <AppButton variant="icon" style="--button-icon-size: 24px" aria-label="全屏显示" @click="workspaceTabsStore.expandSplitToFull()">
+          <template #tooltip>全屏显示</template>
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" />
           </svg>
-        </button>
-        <button
-          type="button"
-          class="text-[var(--color-desk-ink-muted)] hover:text-[var(--color-desk-ink)] p-0.5 rounded"
-          title="退出分屏"
-          @click="workspaceTabsStore.closeSplitBrowser()"
-        >
-          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        </AppButton>
+        <AppButton variant="icon" style="--button-icon-size: 24px" aria-label="退出分屏" @click="workspaceTabsStore.closeSplitBrowser()">
+          <template #tooltip>退出分屏</template>
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 6 6 18M6 6l12 12" />
           </svg>
-        </button>
+        </AppButton>
       </div>
     </div>
   </div>
