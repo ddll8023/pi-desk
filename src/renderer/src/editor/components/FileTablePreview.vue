@@ -267,7 +267,7 @@ function toggleSort(colIndex: number): void {
         <input
           v-model="keyword"
           type="search"
-          class="file-table-search-input"
+          class="text-control-inline file-table-search-input"
           placeholder="筛选表格内容…"
           aria-label="筛选表格内容"
         />

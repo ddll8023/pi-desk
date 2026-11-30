@@ -42,7 +42,7 @@ defineExpose({ focus })
       <AppTooltip v-if="canReplace" label="展开或收起替换">
         <button type="button" class="file-markdown-search-button" :aria-expanded="expanded" aria-label="展开或收起替换" @click="expanded = !expanded">{{ expanded ? '⌄' : '›' }}</button>
       </AppTooltip>
-      <input ref="input" :value="query.query" class="file-markdown-search-input" aria-label="查找内容" placeholder="查找" autocomplete="off" spellcheck="false" @input="changeQuery">
+      <input ref="input" :value="query.query" class="text-control-inline file-markdown-search-input" aria-label="查找内容" placeholder="查找" autocomplete="off" spellcheck="false" @input="changeQuery">
       <template v-if="canReplace">
         <AppTooltip label="区分大小写">
           <button type="button" class="file-markdown-search-button" :aria-pressed="query.caseSensitive" aria-label="区分大小写" @click="toggleOption('caseSensitive')">Aa</button>
@@ -63,7 +63,7 @@ defineExpose({ focus })
       </AppTooltip>
     </div>
     <div v-if="canReplace && expanded" class="file-markdown-search-row">
-      <input v-model="replacement" class="file-markdown-search-input" aria-label="替换内容" placeholder="替换" autocomplete="off" spellcheck="false">
+      <input v-model="replacement" class="text-control-inline file-markdown-search-input" aria-label="替换内容" placeholder="替换" autocomplete="off" spellcheck="false">
       <button type="button" class="file-reader-tool" :disabled="!status.total" @click="emit('replace', replacement, false)">替换</button>
       <button type="button" class="file-reader-tool" :disabled="!status.total || status.truncated" @click="emit('replace', replacement, true)">全部替换</button>
     </div>

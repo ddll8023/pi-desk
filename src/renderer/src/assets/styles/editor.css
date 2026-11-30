@@ -380,7 +380,8 @@
 .file-rich-table-handle:hover { background: var(--color-desk-accent-soft); color: var(--color-desk-ink); }
 .file-rich-link-popover { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
 .file-rich-link-popover label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--color-desk-muted); }
-.file-rich-link-popover input, .file-rich-emoji-picker > input { min-width: 0; width: 100%; padding: 5px 7px; border: 1px solid var(--color-desk-line-strong); border-radius: 3px; background: var(--color-desk-surface); color: var(--color-desk-ink); outline-color: var(--color-desk-accent); font: 13px var(--font-sans); }
+/* 弹层内输入：内边距与字号保留在此，边框与表面由 .text-control-inline 统一。 */
+.file-rich-link-popover input, .file-rich-emoji-picker > input { min-width: 0; width: 100%; padding: 5px 7px; font: 13px var(--font-sans); }
 .file-rich-link-popover p { color: var(--color-desk-danger); font-size: 12px; }
 .file-rich-popover-actions { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 .file-rich-popover-actions > span { flex: 1; }
@@ -772,20 +773,14 @@
 .file-markdown-search { display: flex; flex: none; min-width: 0; flex-direction: column; gap: 4px; border-bottom: 1px solid var(--color-desk-line); background: var(--color-desk-surface-subtle); padding: 8px 16px; }
 .file-markdown-search-row { display: flex; min-width: 0; align-items: center; gap: 4px; }
 .file-markdown-search-note { font-size: 12px; color: var(--color-desk-muted); }
+/* 紧凑查找框：尺寸保留在此，边框与表面由 .text-control-inline 统一。 */
 .file-markdown-search-input {
     min-width: 80px;
     width: 0;
     flex: 1;
     height: 32px;
-    border: 1px solid var(--color-desk-line-strong);
-    border-radius: 4px;
-    background: var(--color-desk-surface);
     padding: 0 8px;
     font-size: 12px;
-    color: var(--color-desk-ink);
-  }
-.file-markdown-search-input::placeholder {
-    color: var(--color-desk-muted);
   }
 .file-markdown-search-input:focus { outline: 2px solid var(--color-desk-accent); outline-offset: -1px; }
 .file-markdown-search-status {
@@ -1199,14 +1194,11 @@
     align-items: center;
     width: 200px;
   }
+/* 表格过滤框：尺寸保留在此，边框与表面由 .text-control-inline 统一。 */
 .file-table-search-input {
     width: 100%;
     height: 26px;
     padding: 0 24px 0 8px;
-    border-radius: 4px;
-    border: 1px solid var(--color-desk-line);
-    background: var(--color-desk-surface);
-    color: var(--color-desk-ink);
     font-size: 12px;
   }
 .file-table-search-input:focus {
@@ -1475,14 +1467,11 @@ thead th.file-table-col-num {
     font-size: 12px;
     color: var(--color-desk-muted);
   }
+/* 页码框：尺寸保留在此，边框与表面由 .text-control-inline 统一。 */
 .file-document-page-input {
     width: 38px;
     height: 22px;
     padding: 0 4px;
-    border: 1px solid var(--color-desk-line);
-    border-radius: 3px;
-    background: var(--color-desk-surface);
-    color: var(--color-desk-ink);
     text-align: center;
     font-size: 12px;
     font-family: var(--font-mono);

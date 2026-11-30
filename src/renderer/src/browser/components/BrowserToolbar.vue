@@ -107,7 +107,7 @@ defineExpose({
     </AppButton>
 
     <!-- 地址栏输入框 -->
-    <div class="flex-1 flex items-center min-w-0 bg-[var(--color-desk-panel)] border border-[var(--color-desk-border)] rounded-md px-2.5 py-1 focus-within:border-[var(--color-desk-accent)] transition-colors">
+    <div class="flex-1 flex items-center min-w-0 bg-desk-surface border border-desk-line-strong rounded-desk-sm px-2.5 py-1 focus-within:border-desk-accent transition-colors">
       <svg class="w-3.5 h-3.5 text-[var(--color-desk-ink-muted)] mr-1.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="10" />
         <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
@@ -118,6 +118,7 @@ defineExpose({
         type="text"
         class="flex-1 min-w-0 bg-transparent text-xs text-[var(--color-desk-ink)] placeholder-[var(--color-desk-ink-muted)] outline-none"
         placeholder="输入网址（如 localhost:5173）并按回车访问…"
+        aria-label="网址"
         :value="props.inputUrl"
         @input="onInput"
         @keydown.enter.prevent="onSubmit"

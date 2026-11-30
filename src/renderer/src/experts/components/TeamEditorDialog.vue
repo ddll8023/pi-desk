@@ -287,6 +287,7 @@ function onKeydown(event: KeyboardEvent): void {
                     class="text-control"
                     type="search"
                     placeholder="按名称或标识筛选专家"
+                    aria-label="筛选专家"
                     :disabled="saving || loading"
                   >
                   <p class="text-2xs text-desk-muted">已选 {{ memberExpertIds.length }} 名</p>

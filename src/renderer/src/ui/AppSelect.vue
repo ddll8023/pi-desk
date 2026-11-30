@@ -187,6 +187,8 @@ function onTriggerKeydown(event: KeyboardEvent): void {
 <style scoped>
 .app-select-trigger {
   display: flex;
+  min-height: 36px;
+  padding-block: 0;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;

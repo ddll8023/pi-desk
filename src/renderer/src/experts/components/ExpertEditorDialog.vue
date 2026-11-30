@@ -615,12 +615,17 @@ function onKeydown(event: KeyboardEvent): void {
                     <input
                       v-model="writeScopePaths"
                       class="text-control font-mono"
+                      :class="{ 'is-invalid': parsedWriteScope.invalid.length > 0 }"
                       type="text"
                       placeholder="docs/、README.md"
                       :disabled="saving || loading"
+                      :aria-invalid="parsedWriteScope.invalid.length > 0 ? 'true' : undefined"
+                      :aria-describedby="parsedWriteScope.invalid.length > 0
+                        ? 'expert-write-scope-hint expert-write-scope-error'
+                        : 'expert-write-scope-hint'"
                     >
-                    <span class="hint-text">相对项目根；目录以 / 结尾，多个用逗号分隔，最多 {{ MAX_EXPERT_WRITE_SCOPE_ITEMS }} 项。</span>
-                    <span v-if="parsedWriteScope.invalid.length > 0" role="alert" class="text-xs text-desk-danger">
+                    <span id="expert-write-scope-hint" class="hint-text">相对项目根；目录以 / 结尾，多个用逗号分隔，最多 {{ MAX_EXPERT_WRITE_SCOPE_ITEMS }} 项。</span>
+                    <span v-if="parsedWriteScope.invalid.length > 0" id="expert-write-scope-error" role="alert" class="text-xs text-desk-danger">
                       这些路径写法不合法：{{ parsedWriteScope.invalid.join('、') }}
                     </span>
                     <span v-if="parsedWriteScope.overflow.length > 0" role="alert" class="text-xs text-desk-danger">

@@ -398,6 +398,14 @@ const saveBlockReason = computed<string | null>(() => {
 
 const canSave = computed(() => saveBlockReason.value === null && !busy.value)
 
+/** 供应商 ID 的字段级错误：只取保存原因中归属该字段的两条，其余原因仍由弹窗汇总展示。 */
+const idInvalidReason = computed<string | null>(() => {
+  const reason = saveBlockReason.value
+  if (reason === null) return null
+  return reason.startsWith('供应商 ID') || reason.includes('已存在') ? reason : null
+})
+const idInvalid = computed(() => idInvalidReason.value !== null)
+
 /** 是否与传入的初始内容不同；弹窗在关闭前用它决定要不要先确认。 */
 const dirty = computed(() => providerId.value !== props.providerId || rawText.value !== props.initialRawText)
 
@@ -421,10 +429,14 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
         <input
           v-model="providerId"
           class="text-control font-mono"
+          :class="{ 'is-invalid': idInvalid }"
           placeholder="例如 my-endpoint"
           :readonly="mode === 'edit'"
           :disabled="mode === 'edit'"
+          :aria-invalid="idInvalid ? 'true' : undefined"
+          :aria-describedby="idInvalid ? 'custom-provider-id-error' : undefined"
         >
+        <span v-if="idInvalid" id="custom-provider-id-error" class="text-2xs text-desk-danger">{{ idInvalidReason }}</span>
       </label>
       <label class="space-y-1">
         <span class="field-label">显示名（可选）</span>
@@ -485,6 +497,7 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
       >
         <input
           class="text-control font-mono"
+          :aria-label="`请求头 ${index + 1} 名称`"
           placeholder="名称"
           :value="row.name"
           :disabled="!formReady"
@@ -492,6 +505,7 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
         >
         <input
           class="text-control font-mono"
+          :aria-label="`请求头 ${index + 1} 值`"
           placeholder="值"
           :value="row.value"
           :disabled="!formReady"
@@ -533,6 +547,7 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
         <div class="flex items-start gap-2">
           <input
             class="text-control font-mono"
+            :aria-label="`模型 ${index + 1} ID`"
             placeholder="模型 ID，例如 deepseek-chat"
             :value="modelField(index, 'id')"
             :disabled="!formReady"
@@ -545,6 +560,7 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
         <div class="grid gap-2 sm:grid-cols-2">
           <input
             class="text-control"
+            :aria-label="`模型 ${index + 1} 显示名`"
             placeholder="显示名（可选）"
             :value="modelField(index, 'name')"
             :disabled="!formReady"
@@ -573,7 +589,8 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           <label class="space-y-1">
             <span class="field-label">上下文窗口（token）</span>
             <input
-              type="number"
+              type="text"
+              inputmode="numeric"
               min="1"
               class="text-control"
               :value="modelNumberField(index, 'contextWindow')"
@@ -584,7 +601,8 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           <label class="space-y-1">
             <span class="field-label">最大输出（token）</span>
             <input
-              type="number"
+              type="text"
+              inputmode="numeric"
               min="1"
               class="text-control"
               :value="modelNumberField(index, 'maxTokens')"

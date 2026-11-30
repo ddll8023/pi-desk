@@ -64,7 +64,7 @@ onBeforeUnmount(() => { disposed = true; target.release() })
 <template>
   <Teleport to="body"><span ref="trigger" class="file-rich-caret-anchor" :style="{ left: `${left}px`, top: `${top}px` }"></span>
     <div ref="popup" class="file-rich-emoji-picker" :style="style" role="dialog" aria-label="插入表情" @keydown.esc.prevent.stop="emit('close')" @keydown="gridKey">
-      <input ref="input" v-model="query" aria-label="搜索表情" placeholder="搜索表情…" autocomplete="off">
+      <input ref="input" v-model="query" class="text-control-inline" aria-label="搜索表情" placeholder="搜索表情…" autocomplete="off">
       <nav aria-label="表情分类"><button v-for="group in groups" :key="group.id" type="button" :aria-pressed="category === group.id" @click="category = group.id">{{ group.label }}</button></nav>
       <p v-if="error" role="alert">{{ error }}<button type="button" @click="error = ''; loading = true; load()">重试</button></p>
       <p v-else-if="loading" role="status">正在加载表情…</p>

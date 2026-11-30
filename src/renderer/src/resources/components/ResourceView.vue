@@ -415,6 +415,7 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
           v-model="filter"
           type="search"
           placeholder="过滤名称或描述"
+          aria-label="过滤资源"
           autocomplete="off"
           spellcheck="false"
           class="text-control max-w-72"

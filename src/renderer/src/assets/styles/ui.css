@@ -9,11 +9,54 @@
 .field-label {
     @apply block text-xs font-medium text-desk-muted;
   }
+/* 表单文本控件：input、原生 select 与选择器触发键共用表面、圆角与状态；多行 textarea 只共用颜色与状态，
+   高度靠内边距撑开。单行取输入框契约——高 36px、圆角 8px、水平内边距 11px；悬停提升底色、聚焦描边、
+   错误态换 danger 边框、禁用降饱和并锁 0.65 透明度。 */
 .text-control {
-    @apply block w-full rounded-desk-sm border border-desk-line-strong bg-desk-surface px-3 py-2 text-sm text-desk-ink transition-colors;
+    @apply block w-full rounded-desk-md border border-desk-line-strong bg-desk-surface px-[11px] py-2 text-sm text-desk-ink;
+    transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), border-color 140ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 140ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+/* 单行输入与原生 select 固定 36px，垂直留白交给高度；textarea 靠内边距自行撑高。 */
+input.text-control,
+  select.text-control {
+    height: 36px;
+    padding-block: 0;
+  }
+.text-control:not(:disabled):hover {
+    @apply bg-desk-surface-subtle;
+  }
+.text-control:focus-visible {
+    border-color: var(--color-desk-accent);
+  }
+.text-control.is-invalid {
+    border-color: var(--color-desk-danger);
+  }
+.text-control.is-invalid:focus-visible {
+    outline-color: var(--color-desk-danger);
+  }
+.text-control:disabled {
+    @apply cursor-not-allowed bg-desk-canvas-sunken;
+    opacity: 0.65;
   }
 .text-control::placeholder {
     color: var(--color-desk-muted);
+  }
+/* 紧凑内联输入：工具条、弹层与卡片内联编辑共用；只统一边框档、圆角、表面与文字色，高度与内边距由各场景决定。 */
+.text-control-inline {
+    @apply border border-desk-line-strong bg-desk-surface text-desk-ink;
+    border-radius: var(--radius-desk-sm);
+  }
+.text-control-inline::placeholder {
+    color: var(--color-desk-muted);
+  }
+.text-control-inline.is-invalid {
+    border-color: var(--color-desk-danger);
+  }
+.text-control-inline:focus-visible {
+    outline-color: var(--color-desk-accent);
+  }
+.text-control-inline.is-invalid:focus-visible {
+    outline-color: var(--color-desk-danger);
   }
 /* 通用按钮样式：次要、主操作、危险、紧凑、轻量与低强调危险；悬停只提升底色，强调色留给主按钮。
    几何与状态按 frontend-design 按钮契约：md 档 34px / 圆角 8px / 水平内边距 15px，按压 0.975 缩放，焦点环外扩 2px，禁用统一 0.42 透明度。 */
@@ -189,7 +232,9 @@
     .control-button-ghost,
     .control-button-quiet-danger,
     .icon-button-square,
-    .icon-button-square-primary {
+    .icon-button-square-primary,
+    .text-control,
+    .text-control-inline {
       transition: none;
       transform: none;
     }

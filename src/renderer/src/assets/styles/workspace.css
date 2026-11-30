@@ -111,7 +111,6 @@
     padding: 0.25rem 0.5rem;
     color: var(--color-desk-ink);
     font: inherit;
-    outline: none;
   }
 /* 关闭按钮只在悬停或活动标签上出现，标签条本身保持安静。 */
 .workspace-tab-close {

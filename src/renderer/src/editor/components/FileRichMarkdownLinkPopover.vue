@@ -37,9 +37,9 @@ onBeforeUnmount(target.release)
   <Teleport to="body">
     <span ref="trigger" class="file-rich-caret-anchor" :style="{ left: `${left}px`, top: `${top}px` }"></span>
     <form ref="popup" class="file-rich-link-popover" :style="style" role="dialog" aria-label="编辑链接" @submit.prevent="apply" @keydown.esc.prevent.stop="emit('close', true)">
-      <label>链接地址<input ref="input" v-model="address" placeholder="https:// 或文档路径" autocomplete="off" spellcheck="false"></label>
-      <label>显示文字<input v-model="label" placeholder="链接文字" autocomplete="off"></label>
-      <p v-if="error" role="alert">{{ error }}</p>
+      <label>链接地址<input ref="input" v-model="address" class="text-control-inline" :class="{ 'is-invalid': error !== '' }" :aria-invalid="error !== '' ? 'true' : undefined" :aria-describedby="error !== '' ? 'file-rich-link-error' : undefined" placeholder="https:// 或文档路径" autocomplete="off" spellcheck="false"></label>
+      <label>显示文字<input v-model="label" class="text-control-inline" placeholder="链接文字" autocomplete="off"></label>
+      <p v-if="error" id="file-rich-link-error" role="alert">{{ error }}</p>
       <div class="file-rich-popover-actions"><button v-if="existing" type="button" @click="remove">移除链接</button><button type="button" :disabled="!address" @click="copy">复制地址</button><span></span><button type="button" @click="emit('close', true)">取消</button><button type="submit">应用</button></div>
     </form>
   </Teleport>

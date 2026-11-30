@@ -322,6 +322,7 @@ onUnmounted(() => {
           type="text"
           class="text-control"
           :placeholder="dialog.placeholder ?? ''"
+          :aria-label="dialog.placeholder || '输入内容'"
           autocomplete="off"
           spellcheck="false"
           :disabled="busy"

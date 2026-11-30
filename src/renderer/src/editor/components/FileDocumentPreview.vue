@@ -603,8 +603,9 @@ onBeforeUnmount(() => {
         <span class="file-document-page-indicator">
           第
           <input
-            type="number"
-            class="file-document-page-input"
+            type="text"
+            inputmode="numeric"
+            class="text-control-inline file-document-page-input"
             :value="pdfCurrentPage"
             min="1"
             :max="pdfTotalPages"

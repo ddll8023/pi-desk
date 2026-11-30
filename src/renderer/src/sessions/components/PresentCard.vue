@@ -803,7 +803,7 @@ async function saveTeamDefinition(): Promise<void> {
             id="present-card-edit-title"
             v-model="titleInput"
             type="text"
-            class="present-card-edit-input"
+            class="text-control-inline present-card-edit-input"
             :maxlength="titleMaxLength"
             :disabled="busy || savedExpertId !== null || savedTeamId !== null"
             :aria-label="card.cardType === 'team.draft' ? '团队显示名称' : '专家显示名称'"
@@ -815,7 +815,7 @@ async function saveTeamDefinition(): Promise<void> {
             id="present-card-edit-summary"
             v-model="subtitleInput"
             type="text"
-            class="present-card-edit-input"
+            class="text-control-inline present-card-edit-input"
             :maxlength="summaryMaxLength"
             :disabled="busy || savedExpertId !== null || savedTeamId !== null"
             :aria-label="card.cardType === 'team.draft' ? '团队简介' : '专家简介'"
@@ -1043,7 +1043,7 @@ async function saveTeamDefinition(): Promise<void> {
               v-if="isRuleType(edit.type)"
               v-model="edit.ruleKey"
               type="text"
-              class="present-card-candidate-rulekey"
+              class="text-control-inline present-card-candidate-rulekey"
               placeholder="规则键（如 chat.present-card-mechanism）"
               :maxlength="MEMORY_RULE_KEY_MAX"
               :disabled="busy || savedMemoryCount !== null"
@@ -1053,14 +1053,14 @@ async function saveTeamDefinition(): Promise<void> {
           <input
             v-model="edit.topic"
             type="text"
-            class="present-card-candidate-topic"
+            class="text-control-inline present-card-candidate-topic"
             :maxlength="MEMORY_TOPIC_MAX"
             :disabled="busy || savedMemoryCount !== null"
             :aria-label="`候选 ${edit.index + 1} 的标题`"
           />
           <textarea
             v-model="edit.content"
-            class="present-card-candidate-content"
+            class="text-control-inline present-card-candidate-content"
             :maxlength="MEMORY_CONTENT_MAX"
             rows="3"
             :disabled="busy || savedMemoryCount !== null"
@@ -1243,14 +1243,11 @@ async function saveTeamDefinition(): Promise<void> {
   gap: 0.5rem;
   margin: 0;
 }
+/* 卡片内联编辑框：尺寸保留在此，边框与表面由 .text-control-inline 统一。 */
 .present-card-edit-input {
   min-width: 0;
   flex: 1 1 auto;
   padding: 0.25rem 0.375rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
   font: inherit;
   font-size: 0.75rem;
   line-height: 1.5;
@@ -1487,10 +1484,6 @@ async function saveTeamDefinition(): Promise<void> {
   min-width: 0;
   min-height: 1.5rem;
   padding: 0.125rem 0.375rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
   font-family: var(--font-mono);
   font-size: 0.6875rem;
   line-height: 1.4;
@@ -1500,10 +1493,6 @@ async function saveTeamDefinition(): Promise<void> {
   box-sizing: border-box;
   min-height: 1.5rem;
   padding: 0.125rem 0.375rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
   font: inherit;
   font-size: 0.75rem;
   line-height: 1.5;
@@ -1512,10 +1501,6 @@ async function saveTeamDefinition(): Promise<void> {
   width: 100%;
   box-sizing: border-box;
   padding: 0.25rem 0.375rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
   font: inherit;
   font-size: 0.75rem;
   line-height: 1.6;
