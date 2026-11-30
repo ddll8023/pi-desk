@@ -18,7 +18,7 @@ import { copyText } from '../../ui/clipboard'
 import { providerStatusLabel } from '../provider-status'
 import AppButton from '../../ui/AppButton.vue'
 import AuthFlowDialog from './AuthFlowDialog.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import ProviderEditorDialog from './ProviderEditorDialog.vue'
 import ProviderListItem, { type ProviderRow } from './ProviderListItem.vue'
 
@@ -587,7 +587,7 @@ onUnmounted(() => {
     </details>
 
     <Teleport to="body">
-      <ConfirmDialog
+      <AlertDialog
         :open="pendingCredentialRemoval !== null"
         title="删除已保存的凭据？"
         description="只删除 Pi 为这个 Provider 保存在 auth.json 里的凭据，不影响环境变量与 models.json 里配置的凭据或密钥命令，也不会在 Provider 侧撤销该凭据。"
@@ -598,7 +598,7 @@ onUnmounted(() => {
       />
     </Teleport>
 
-    <ConfirmDialog
+    <AlertDialog
       :open="pendingDelete !== null"
       title="删除自定义供应商"
       :description="`将从 models.json 中移除供应商 ${pendingDelete ?? ''} 的条目。`"

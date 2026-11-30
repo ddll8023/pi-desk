@@ -11,6 +11,7 @@ import { readMemoryInjection } from '../services/runtime'
 import { MEMORY_DOMAIN_LABELS } from '../../memory/labels'
 import { readMemoryProfiles, readMemoryRecords, readMemoryStyles } from '../../memory/services/memory'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
   /** 常驻挂载，`open` 控制读取、焦点与 Escape 生命周期。 */
@@ -297,14 +298,16 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') emit('close')
 }
 
-// 打开时聚焦面板并接管 Escape；关闭时立即移除，避免与其他弹层重复响应同一个按键。
+// 只读弹窗的初始落点是面板本身：Tab 循环、背景隔离与关闭后的焦点归还由底座统一处理。
+useDialogFocus(() => props.open, panel, () => panel.value)
+
+// 打开时读取注入快照并接管 Escape；关闭时立即移除，避免与其他弹层重复响应同一个按键。
 watch(
   () => props.open,
   (open) => {
     if (open) {
       void load()
       window.addEventListener('keydown', onKeydown)
-      void nextTick(() => panel.value?.focus())
     } else {
       loadSequence += 1
       bodySequence += 1
@@ -324,6 +327,8 @@ onUnmounted(() => {
 </script>
 
 <template>
+  <!-- 弹层经 Teleport 渲染到 body：输入坞的层叠上下文与 contain 不再约束遮罩和面板。 -->
+  <Teleport to="body">
   <Transition name="dialog-fade">
     <div
       v-if="props.open"
@@ -430,6 +435,7 @@ onUnmounted(() => {
       </Transition>
     </div>
   </Transition>
+  </Teleport>
 </template>
 
 <style scoped>

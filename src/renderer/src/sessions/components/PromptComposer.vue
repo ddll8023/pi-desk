@@ -29,7 +29,7 @@ import { cacheHitRate, formatTokens } from '../usage-format'
 import AppButton from '../../ui/AppButton.vue'
 import AppSelect from '../../ui/AppSelect.vue'
 import type { SelectGroup, SelectOption } from '../../ui/AppSelectList.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import RuntimeModelSelect from '../../providers/components/RuntimeModelSelect.vue'
 import UsageDetailDialog from './UsageDetailDialog.vue'
 import MemoryInjectionDialog from './MemoryInjectionDialog.vue'
@@ -2178,7 +2178,7 @@ onMounted(() => {
 
     <!-- 用量明细与其它弹层一致：Teleport 到 body，不受输入坞的层叠上下文限制。 -->
     <Teleport to="body">
-      <ConfirmDialog
+      <AlertDialog
         :open="props.active && pendingRecoveryId !== null"
         title="结束原运行并恢复输入？"
         description="只结束这条消息所属的运行，保留会话历史；结束成功后恢复文字和附件，并保留后续草稿。"

@@ -33,7 +33,7 @@ import { useGitStatusStore, type GitGroup } from '../stores/git-status'
 import { useProjectStore } from '../../projects/stores/project'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 import AppButton from '../../ui/AppButton.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import GitCommitActions from './GitCommitActions.vue'
 import GitDiffView from './GitDiffView.vue'
 import GitHistoryView from './GitHistoryView.vue'
@@ -609,13 +609,12 @@ async function refreshHistory(): Promise<void> {
 
     <!-- 确认框挂到 body：面板自身是 overflow 容器，留在面板里会被裁切或压在面板层级之下。 -->
     <Teleport to="body">
-      <ConfirmDialog
+      <AlertDialog
         :open="pendingDiscard !== null"
         :title="discardTitle"
         :description="discardDescription"
         :detail="discardDetail"
         confirm-label="确认丢弃"
-        confirm-variant="danger"
         @confirm="confirmDiscard"
         @cancel="pendingDiscard = null"
       />

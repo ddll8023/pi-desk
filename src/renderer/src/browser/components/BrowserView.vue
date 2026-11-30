@@ -26,7 +26,7 @@ import {
 import type { BrowserAnnotationDocument } from '../stores/browser-annotations'
 import BrowserAnnotationPanel from './BrowserAnnotationPanel.vue'
 import BrowserControlBanner from './BrowserControlBanner.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import { openExternalUrl } from '../../editor/services/external-url'
 import BrowserToolbar from './BrowserToolbar.vue'
 import AppButton from '../../ui/AppButton.vue'
@@ -44,7 +44,6 @@ const annotationDocument = computed(() => annotations.documents[props.tabKey])
 const capturing = ref(false)
 const captureError = ref<string | null>(null)
 const confirmCapture = ref(false)
-const confirmElementPick = ref(false)
 const pickingElement = ref(false)
 let pickSequence = 0
 let pickingWebContentsId: number | null = null
@@ -202,10 +201,10 @@ async function startElementPick(): Promise<void> {
   }
 }
 
+// 元素选取失败或取消都会保留现有批注，不构成不可逆操作，不再二次确认。
 function onPickElement(): void {
   if (pickingElement.value) { cancelElementPick(); return }
-  if (annotations.hasUnsubmitted(props.tabKey)) confirmElementPick.value = true
-  else void startElementPick()
+  void startElementPick()
 }
 
 watch(() => props.active, active => { if (!active && pickingElement.value) cancelElementPick() })
@@ -506,7 +505,6 @@ onUnmounted(() => {
 
       <BrowserAnnotationPanel v-if="annotationDocument?.visible" :document="annotationDocument" :targets="props.targets" :error="props.deliveryError" @close="annotationDocument.visible = false" @recapture="onRecapture" @deliver="(target, text, file) => emit('deliver', props.tabKey, target, text, file)" />
     </div>
-    <ConfirmDialog :open="confirmCapture" title="重新截图会丢弃现有批注" description="当前截图的批注尚未交付，重新截图后不可恢复。" detail="" confirm-label="丢弃并截图" @cancel="confirmCapture = false" @confirm="confirmCapture = false; takeScreenshot()" />
-    <ConfirmDialog :open="confirmElementPick" title="选择元素会替换现有批注" description="只有成功选取并截图后才替换；取消或失败会保留现有批注。" detail="" confirm-label="继续选择" @cancel="confirmElementPick = false" @confirm="confirmElementPick = false; startElementPick()" />
+    <AlertDialog :open="confirmCapture" title="重新截图会丢弃现有批注" description="当前截图的批注尚未交付，重新截图后不可恢复。" detail="" confirm-label="丢弃并截图" @cancel="confirmCapture = false" @confirm="confirmCapture = false; takeScreenshot()" />
   </div>
 </template>

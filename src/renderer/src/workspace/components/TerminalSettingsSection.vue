@@ -13,7 +13,7 @@ import type { TerminalLinkOpenMode } from '../../../../shared/preferences-api'
 import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { useTerminalStore } from '../stores/terminal'
 import AppButton from '../../ui/AppButton.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 
 const terminalStore = useTerminalStore()
 const preferencesStore = usePreferencesStore()
@@ -225,7 +225,7 @@ async function stopDaemon(): Promise<void> {
       </div>
     </section>
 
-    <ConfirmDialog
+    <AlertDialog
       :open="confirmOpen"
       title="关闭全部终端"
       description="将结束全部终端及其中的进程与构建任务，并丢弃它们的历史。"
@@ -235,7 +235,7 @@ async function stopDaemon(): Promise<void> {
       @cancel="confirmOpen = false"
     />
 
-    <ConfirmDialog
+    <AlertDialog
       :open="stopStale"
       title="结束旧版本守护进程"
       description="旧版本守护进程持有的终端无法被当前版本接回，结束它会终止其中仍在运行的命令。"
@@ -245,7 +245,7 @@ async function stopDaemon(): Promise<void> {
       @cancel="stopStale = false"
     />
 
-    <ConfirmDialog
+    <AlertDialog
       :open="stopOpen"
       title="停止守护进程"
       description="将结束全部终端及其中的进程与构建任务，保留历史并退出守护进程。"

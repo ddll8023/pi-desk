@@ -1,12 +1,13 @@
 <!-- Extension dialog 模态对话框：按 method 呈现 select / confirm / input / editor 四种形态，一次只展示队首请求；打开时接管焦点、关闭或收起后归还，select 支持数字键与方向键选择、多选 input 的编号参考行可点击切换，取消发送 cancelled 响应，收起只隐藏弹窗、请求仍等回应。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import type { ExtensionDialogRequest, ExtensionDialogResponseInput } from '../../../../shared/extension-ui-api'
 import { parseDialogTitle, parseOptionRows, parseSelectionTokens, toggleSelection } from '../extension-dialog-presentation'
 import type { DialogOption } from '../extension-dialog-presentation'
 import { useExtensionUiStore } from '../stores/extension-ui'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const extensionStore = useExtensionUiStore()
 const { respondState } = storeToRefs(extensionStore)
@@ -26,8 +27,6 @@ const highlighted = ref(-1)
 const optionList = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const inputControl = ref<HTMLInputElement | null>(null)
-/** 打开弹窗前持有焦点的元素；关闭或收起后把焦点还回去，避免键盘用户停在文档开头。 */
-let restoreFocus: HTMLElement | null = null
 
 /** 当前队首请求；没有请求或已收起时不渲染弹窗。 */
 const dialog = computed<ExtensionDialogRequest | null>(() => extensionStore.dialogs[0] ?? null)
@@ -97,23 +96,9 @@ watch(highlighted, (position) => {
 })
 
 // 弹窗声明了 aria-modal，焦点就不能留在背后的输入区：打开时移进面板，关闭或收起后还给原元素。
-// 队列推进到下一条对话时面板不重建，保留打开时记录的还原目标。
-watch(
-  [dialog, minimized],
-  ([current, isMinimized]) => {
-    if (current !== null && !isMinimized) {
-      if (restoreFocus === null) {
-        restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-      }
-      void nextTick(() => panel.value?.focus())
-      return
-    }
-    const target = restoreFocus
-    restoreFocus = null
-    if (target !== null && target.isConnected) target.focus()
-  },
-  { immediate: true }
-)
+// 队列推进到下一条对话时面板不重建，初始落点与还原目标由焦点底座自己保留。
+// 收起（minimized）算未展开：面板不在眼前时不能让 Tab 被困在一个不可见的容器里。
+useDialogFocus(() => dialog.value !== null && !minimized.value, panel, () => panel.value)
 
 const busy = computed(() => respondState.value.phase === 'sending')
 

@@ -22,7 +22,7 @@ import type { TeamIssueView, TeamView } from '../../../../shared/teams-api'
 import { useExpertStore } from '../stores/expert'
 import { useTeamStore } from '../stores/team'
 import AppButton from '../../ui/AppButton.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import ExpertCapabilityDefaultsCard from './ExpertCapabilityDefaultsCard.vue'
 import ExpertEditorDialog from './ExpertEditorDialog.vue'
 import TeamEditorDialog from './TeamEditorDialog.vue'
@@ -669,7 +669,7 @@ onMounted(() => {
       @cancel="teamStore.closeEditor()"
     />
 
-    <ConfirmDialog
+    <AlertDialog
       :open="deleteOpen"
       :title="deleteConfirm.title"
       :description="deleteConfirm.description"
@@ -680,7 +680,7 @@ onMounted(() => {
       @cancel="pendingDelete = null"
     />
 
-    <ConfirmDialog
+    <AlertDialog
       :open="deleteTeamOpen"
       title="删除自定义专家团"
       :description="`将删除 ${pendingDeleteTeam?.displayName ?? ''} 的定义文件，已开团的会话保持原样，新建会话里不再能选它。`"

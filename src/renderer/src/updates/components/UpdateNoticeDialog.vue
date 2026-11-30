@@ -1,11 +1,12 @@
 <!-- 启动时发现可更新的只读提示：列出有更新的扩展，可以跳到设置页看详情或直接关闭。
      只报告版本差异，不在这里执行安装或更新；Pi agent 随应用发布更新，不作为用户待办，因此不在这里提示。 -->
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { onUnmounted, ref, useId, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { ExtensionUpdateInfo } from '../../../../shared/updates-api'
 import { useUpdatesStore } from '../stores/updates'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
   /** 弹层由父级常驻挂载，`open` 控制进入/退出与焦点、快捷键生命周期。 */
@@ -35,19 +36,16 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') emit('dismiss')
 }
 
-// 打开时聚焦对话框并接管 Escape；关闭时立即移除，避免同一页面多个实例重复响应。
+// 只读提示的焦点落回对话框本身：键盘用户按 Tab 先到次要按钮，不用 Enter 直接跳到设置页。
+// Tab 循环、背景隔离与关闭后的焦点归还在底座里。
+useDialogFocus(() => props.open, panel, () => panel.value)
+
+// 打开时接管 Escape；关闭时立即移除，避免同一页面多个实例重复响应。
 watch(
   () => props.open,
   (open) => {
-    if (open) {
-      window.addEventListener('keydown', onKeydown)
-      void nextTick(() => {
-        // 焦点落在对话框本身，键盘用户按 Tab 先到次要按钮，不用 Enter 直接跳到设置页。
-        panel.value?.focus()
-      })
-    } else {
-      window.removeEventListener('keydown', onKeydown)
-    }
+    if (open) window.addEventListener('keydown', onKeydown)
+    else window.removeEventListener('keydown', onKeydown)
   },
   { immediate: true }
 )

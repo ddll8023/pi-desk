@@ -21,7 +21,7 @@ import type { SessionReading } from '../stores/session-view'
 import ChatTurnItem from './ChatTurnItem.vue'
 import HistoryLoadSentinel from './HistoryLoadSentinel.vue'
 import AppButton from '../../ui/AppButton.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import ImageAnnotationCanvas from './ImageAnnotationCanvas.vue'
 import WorktreeTaskBanner from './WorktreeTaskBanner.vue'
 import { useSessionBranchStore } from '../stores/session-branch'
@@ -933,7 +933,7 @@ onBeforeUnmount(() => {
 
     <WorktreeTaskBanner />
 
-    <ConfirmDialog
+    <AlertDialog
       :open="!props.hidden && pendingRewind !== null"
       title="回退到这条消息之前？"
       description="当前对话将回到这条用户消息发送之前；该消息及后续内容不再显示在新分支中。"

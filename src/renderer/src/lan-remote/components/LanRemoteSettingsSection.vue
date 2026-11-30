@@ -6,7 +6,7 @@ import type { LanControlData, LanControlRequest, LanDevice, LanRemoteState } fro
 import { copyText } from '../../ui/clipboard'
 import AppButton from '../../ui/AppButton.vue'
 import AppSelect from '../../ui/AppSelect.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import { controlLanRemote, subscribeLanRemote } from '../services/lan-remote'
 
 const state = shallowRef<LanRemoteState | null>(null)
@@ -232,7 +232,7 @@ onBeforeUnmount(() => {
       </div>
     </details>
 
-    <ConfirmDialog :open="revokeDevice !== null" title="撤销设备连接" description="该设备会立即断开，重新扫码即可再次连接。" detail="电脑上的会话与正在执行的任务不会被删除或停止。" confirm-label="撤销连接" @confirm="revoke" @cancel="revokeDevice = null" />
+    <AlertDialog :open="revokeDevice !== null" title="撤销设备连接" description="该设备会立即断开，重新扫码即可再次连接。" detail="电脑上的会话与正在执行的任务不会被删除或停止。" confirm-label="撤销连接" @confirm="revoke" @cancel="revokeDevice = null" />
   </div>
 </template>
 

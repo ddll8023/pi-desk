@@ -1,10 +1,11 @@
 <!-- Project Trust 对话框：展示受保护资源；添加项目模式先暂存选择，取消不保存信任或项目状态。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, onMounted, onUnmounted, useId } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
 import { useTrustStore } from '../stores/trust'
 import type { TrustDecision, TrustResourceKind, TrustStatus } from '../../../../shared/trust-api'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
   /** 非空表示添加项目流程：决定仅返回给添加动作，成功切换时才持久化。 */
@@ -28,6 +29,10 @@ const emit = defineEmits<{
 }>()
 
 const titleId = useId()
+const panel = ref<HTMLElement | null>(null)
+
+// Tab 循环、初始聚焦与背景隔离由弹窗焦点底座统一处理；Esc 仍由本组件的取消语义接管。
+useDialogFocus(() => promptOpen.value, panel)
 
 /** 资源类型的界面标签；与官方受保护资源清单一一对应。 */
 const KIND_LABELS: Readonly<Record<TrustResourceKind, string>> = {
@@ -91,9 +96,11 @@ onUnmounted(() => {
     >
       <Transition name="dialog-panel-motion" appear>
         <div
+          ref="panel"
           role="dialog"
           aria-modal="true"
           :aria-labelledby="titleId"
+          tabindex="-1"
           class="dialog-panel max-w-lg"
         >
       <div class="dialog-header">

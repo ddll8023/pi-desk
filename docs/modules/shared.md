@@ -106,11 +106,12 @@
 | 文件 | 职责与已知使用者 |
 | --- | --- |
 | `src/renderer/src/ui/AppButton.vue` | 原生按钮及统一视觉变体（含加载态、`icon` 与 `tooltip` 插槽；带展开态的按钮可用 `tooltipHidden` 抑制气泡）；业务组件共用 |
-| `src/renderer/src/ui/AppTooltip.vue` | 轻提示气泡（inline 与 floating 两种定位）；图标按钮的提示插槽、顶栏面板开关与编辑器工具条消费 |
+| `src/renderer/src/ui/AppTooltip.vue` | 轻提示气泡（inline 与 floating 两种定位）：悬停 400ms 后显示、隐藏即时，键盘聚焦不等延迟，向触发元素注入 `aria-describedby`，`Esc` 关闭，无 hover 设备不渲染；图标按钮的提示插槽、顶栏面板开关与编辑器工具条消费 |
 | `src/renderer/src/ui/AppSelect.vue` | 自定义选择器入口与候选浮层（`inline` 时只渲染列表、不渲染触发键）；业务表单、设置页、编辑器与聊天卡片共用 |
 | `src/renderer/src/ui/AppSelectList.vue` | 候选列表本体：搜索行、分组选项、选中高亮、逐项禁用与键盘移动；选择器浮层与输入坞二级面板共用 |
 | `src/renderer/src/ui/AppSegmented.vue` | ≤4 项短标签的分段单选（单选组键位、roving tabindex）；阅读字号与记忆候选状态共用 |
-| `src/renderer/src/ui/ConfirmDialog.vue` | 通用确认弹层（支持 body 扩展插槽与确认禁用控制）；应用外壳、任务工作区横幅、聊天列表、聊天输入坞、文件编辑、Git、供应商、资源、终端设置与快捷命令消费 |
+| `src/renderer/src/ui/AlertDialog.vue` | 不可逆操作前的二次确认：`role="alertdialog"`、默认焦点在取消侧、遮罩点击拦截并给抖动反馈、说明与详情经 `aria-describedby` 关联；应用外壳、任务工作区横幅、聊天列表、聊天输入坞、文件编辑、文件树、Git、供应商、资源、终端设置、局域网与快捷命令消费 |
+| `src/renderer/src/ui/use-dialog-focus.ts` | 弹窗焦点底座：`Tab` 在弹层内循环、初始聚焦、关闭归还触发元素与背景 `inert`；信任、更新提示、用量、扩展对话、记忆注入、成员与子代理弹窗消费 |
 | `src/renderer/src/ui/anchored-popup.ts` | 浮层定位与生命周期；标签、菜单、文件编辑、Git、侧栏与基础选择器消费 |
 | `src/renderer/src/ui/clipboard.ts` | 复制文本与错误结果；聊天、文件、供应商、资源、终端与更新消费 |
 | `src/renderer/src/ui/MarkdownContent.vue` | 安全 Markdown 展示、数学与代码／表格交互；聊天正文的 Thinking、回答与技能正文以及手机网页消息消费 |

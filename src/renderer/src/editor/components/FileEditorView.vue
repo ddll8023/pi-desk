@@ -18,7 +18,7 @@ import { useProjectEditorStore } from '../stores/project-editor'
 import { useTaskWorkspacesStore } from '../../workspace/stores/task-workspaces'
 import AppButton from '../../ui/AppButton.vue'
 import CodeMirrorEditor from './CodeMirrorEditor.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import FileMarkdownView from './FileMarkdownView.vue'
 import FileHtmlPreview from './FileHtmlPreview.vue'
 import FileTablePreview from './FileTablePreview.vue'
@@ -38,7 +38,6 @@ const assetOwnerKey = props.tabKey
 const previewVisited = ref(false)
 const navigationNotice = ref('')
 const conflictDialog = ref(false)
-const saveErrorDialog = ref(false)
 const pathNotice = ref('')
 let pathNoticeTimer: number | null = null
 let disposed = false
@@ -125,8 +124,8 @@ function reportAssetNotice(message: string): void { editorStore.setAssetNotice(a
 function reportSaveFailure(): void {
   const latest = editorStore.recordOf(props.tabKey)
   if (!latest) return
-  if (latest.conflict) { saveErrorDialog.value = false; conflictDialog.value = true }
-  else { conflictDialog.value = false; saveErrorDialog.value = true }
+  // 冲突要用户决定覆盖还是取消，走确认弹窗；其余保存失败只是回执，落在编辑器内的错误条上。
+  conflictDialog.value = latest.conflict
 }
 async function save(): Promise<void> { if (await session.save() === false) reportSaveFailure() }
 async function forceSave(): Promise<void> {
@@ -155,11 +154,11 @@ async function copyPath(): Promise<void> {
 }
 function checkExternal(): void { if (props.active) void editorStore.checkExternal(props.tabKey) }
 function onSaveShortcut(event: KeyboardEvent): void {
-  if (!props.active || !editable.value || event.defaultPrevented || event.isComposing || event.key.toLowerCase() !== 's' || event.altKey || event.shiftKey || (!event.metaKey && !event.ctrlKey) || conflictDialog.value || saveErrorDialog.value) return
+  if (!props.active || !editable.value || event.defaultPrevented || event.isComposing || event.key.toLowerCase() !== 's' || event.altKey || event.shiftKey || (!event.metaKey && !event.ctrlKey) || conflictDialog.value) return
   event.preventDefault(); void save()
 }
 watch(() => props.active, active => { if (active) checkExternal(); else session.flushPreview() })
-watch(conflict, value => { if (value) { saveErrorDialog.value = false; conflictDialog.value = true } })
+watch(conflict, value => { if (value) conflictDialog.value = true })
 watch(requestedMode, session.onModeRequested, { flush: 'sync' })
 watch([() => props.active, mode, previewAllowed], () => {
   if (props.active && mode.value === 'preview' && previewAllowed.value) previewVisited.value = true
@@ -228,6 +227,8 @@ onBeforeUnmount(() => {
     <p v-if="navigationNotice" class="file-reader-limit" role="status">{{ navigationNotice }}</p>
     <div v-if="record?.assetNotice" class="file-editor-notice" role="status"><span>{{ record.assetNotice }}</span><button type="button" aria-label="关闭图片导入提示" @click="editorStore.setAssetNotice(tabKey, null)">×</button></div>
     <div class="file-editor-body">
+      <!-- 保存失败是回执不是决策：留在编辑器里，不用弹窗打断，保存成功后自动消失。 -->
+      <p v-if="saveError" class="file-editor-notice is-error" role="alert">保存失败：{{ saveError }}</p>
       <p v-if="loading" class="file-editor-notice">正在读取…</p>
       <div v-else-if="loadError" class="file-editor-notice is-error" role="alert"><span class="min-w-0 flex-1">{{ loadError }}</span><AppButton variant="compact" @click="retryLoad">重试</AppButton></div>
       <p v-else-if="unsupportedReason" class="file-editor-notice">{{ unsupportedReason }}</p>
@@ -308,8 +309,7 @@ onBeforeUnmount(() => {
       <div v-else-if="imageSource" class="file-editor-image"><img :src="imageSource" :alt="record?.name ?? '图片预览'" /></div>
     </div>
     <Teleport to="body">
-      <ConfirmDialog :open="conflictDialog" title="文件已在磁盘上被修改" description="保存前检测到磁盘内容与打开时不同。覆盖保存会丢弃磁盘上的外部修改；取消则保留当前编辑，下次保存会再次提示。" :detail="record?.path ?? ''" confirm-label="覆盖保存" @confirm="forceSave" @cancel="conflictDialog = false" />
-      <ConfirmDialog :open="saveErrorDialog" title="保存失败" :description="saveError ?? '未知原因，文件未写入。'" :detail="record?.path ?? ''" confirm-label="知道了" confirm-variant="default" @confirm="saveErrorDialog = false" @cancel="saveErrorDialog = false" />
+      <AlertDialog :open="conflictDialog" title="文件已在磁盘上被修改" description="保存前检测到磁盘内容与打开时不同。覆盖保存会丢弃磁盘上的外部修改；取消则保留当前编辑，下次保存会再次提示。" :detail="record?.path ?? ''" confirm-label="覆盖保存" @confirm="forceSave" @cancel="conflictDialog = false" />
     </Teleport>
   </div>
 </template>

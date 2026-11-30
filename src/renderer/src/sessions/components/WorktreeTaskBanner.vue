@@ -9,7 +9,7 @@ import { useProjectEditorStore } from '../../editor/stores/project-editor'
 import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { useSessionStore } from '../stores/session'
 import AppButton from '../../ui/AppButton.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 
 const tabs = useWorkspaceTabsStore(), workspaces = useTaskWorkspacesStore(), terminals = useTerminalStore(), editors = useProjectEditorStore()
 const preferences = usePreferencesStore()
@@ -119,7 +119,7 @@ async function handleConfirmDiscard(): Promise<void> {
       <AppButton v-if="activeWorktree.phase === 'ready' || activeWorktree.phase === 'merged'" variant="ghost" class="text-rose-400 hover:text-rose-300" :disabled="busy" @click="requestDiscard">{{ activeWorktree.phase === 'merged' ? '重试清理' : '放弃' }}</AppButton>
     </div>
   </div>
-  <ConfirmDialog
+  <AlertDialog
     :open="mergeDialogOpen" title="将任务改动合入原工作区？"
     :description="`目标任务分支：${mergeTarget?.branch ?? ''}。合入目标固定为创建任务时的项目分支，不随当前标签变化。`"
     :detail="mergeTarget?.rootPath ?? ''"
@@ -136,12 +136,12 @@ async function handleConfirmDiscard(): Promise<void> {
         <p v-if="mergeError" class="text-rose-400" role="alert">{{ mergeError }}</p>
       </div>
     </template>
-  </ConfirmDialog>
-  <ConfirmDialog
+  </AlertDialog>
+  <AlertDialog
     :open="discardDialogOpen" :title="discardTarget?.phase === 'merged' ? '清理已合入任务？' : '放弃任务工作区？'"
     :description="discardTarget?.phase === 'merged' ? '仅清理发起操作时固定的工作区；若出现新的未提交修改则拒绝删除。' : '确认后删除此任务工作树及临时分支，未合入改动将丢弃；对话历史仍保留。'"
     :detail="discardTarget?.rootPath ?? ''"
-    :confirm-label="busy ? '正在清理…' : '确认清理'" confirm-variant="danger"
+    :confirm-label="busy ? '正在清理…' : '确认清理'"
     :confirm-disabled="busy || worktreeStatus === null || ((worktreeStatus?.runningTerminals ?? 0) > 0 && !closeDiscardTerminals)"
     @confirm="handleConfirmDiscard" @cancel="discardDialogOpen = false"
   >
@@ -149,5 +149,5 @@ async function handleConfirmDiscard(): Promise<void> {
       <label class="flex items-center gap-2 text-xs"><input v-model="closeDiscardTerminals" type="checkbox" :disabled="busy"><span>允许关闭本任务的运行终端（当前 {{ worktreeStatus?.runningTerminals ?? 0 }} 个）</span></label>
       <p v-if="discardError" class="text-rose-400" role="alert">{{ discardError }}</p>
     </template>
-  </ConfirmDialog>
+  </AlertDialog>
 </template>

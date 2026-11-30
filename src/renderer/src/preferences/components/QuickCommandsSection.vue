@@ -15,7 +15,7 @@ import type { QuickCommand, QuickCommandScope } from '../../../../shared/quick-c
 import { useProjectStore } from '../../projects/stores/project'
 import { useQuickCommandsStore } from '../stores/quick-commands'
 import AppButton from '../../ui/AppButton.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import QuickCommandDialog from './QuickCommandDialog.vue'
 
 /** 展示用的一组命令：组头表达作用域，组内不再逐行重复范围。 */
@@ -281,7 +281,7 @@ async function confirmRemoval(): Promise<void> {
       @cancel="closeEditor"
     />
 
-    <ConfirmDialog
+    <AlertDialog
       :open="pendingRemoval !== null"
       :title="`删除快捷命令「${pendingRemoval?.label ?? ''}」？`"
       description="该快捷命令会从保存的清单里移除，菜单与终端右键里不再出现。"

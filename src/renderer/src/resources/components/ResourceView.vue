@@ -14,7 +14,7 @@ import { useResourceStore } from '../stores/resource'
 import { useSessionStore } from '../../sessions/stores/session'
 import { copyText } from '../../ui/clipboard'
 import AppButton from '../../ui/AppButton.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import AgentHomeSection from './AgentHomeSection.vue'
 
 const resourceStore = useResourceStore()
@@ -820,7 +820,7 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
     <AgentHomeSection />
 
     <Teleport to="body">
-      <ConfirmDialog
+      <AlertDialog
         :open="pendingCredentialRemoval !== null"
         title="删除已保存的凭据？"
         description="只删除 Pi 为这个 MCP 服务器保存的 OAuth 凭据，不改动 mcp.json、环境变量或其他服务器的凭据。删除后需要重新登录才能使用该服务器。"

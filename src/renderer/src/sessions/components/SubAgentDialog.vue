@@ -4,7 +4,7 @@
      视觉上头部只承载身份与状态（标题、状态药丸、耗时、用量），任务目标单独作引言块，
      时间线用一条竖轨串起节点与叙述；运行中复用主对话同一枚光点边框，进场只做一次轻编排。 -->
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import type {
   SubAgentActivity,
   SubAgentPhase,
@@ -14,6 +14,7 @@ import { formatDuration } from '../clock'
 import { formatTokens } from '../usage-format'
 import { useRuntimeStore } from '../stores/runtime'
 import TaskRunningBorder from './TaskRunningBorder.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
   readonly open: boolean
@@ -60,11 +61,12 @@ const ACTIVITY_MARKS: Readonly<Record<SubAgentActivity['phase'], string>> = {
 
 const titleId = useId()
 const runtime = useRuntimeStore()
+/** 打开前的焦点位置、Tab 循环与背景隔离统一由弹窗焦点底座维护。 */
 const panel = ref<HTMLElement | null>(null)
 const activeTaskId = ref<string | null>(null)
 const stoppingTask = ref<string | null>(null)
-/** 打开前的焦点位置：关闭时还原，避免键盘用户丢失落点。 */
-let restoreFocus: HTMLElement | null = null
+
+useDialogFocus(() => props.open, panel)
 
 const activeView = computed<SubAgentView | null>(() => {
   const id = activeTaskId.value
@@ -123,8 +125,6 @@ function tabLabel(view: SubAgentView): string {
 
 function detach(): void {
   window.removeEventListener('keydown', onKeydown)
-  restoreFocus?.focus()
-  restoreFocus = null
 }
 
 watch(() => props.open, open => {
@@ -133,9 +133,7 @@ watch(() => props.open, open => {
     return
   }
   activeTaskId.value = props.initialTaskId ?? props.views[0]?.taskId ?? null
-  restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
   window.addEventListener('keydown', onKeydown)
-  void nextTick(() => panel.value?.focus())
 })
 
 // 批次内任务被整体替换（新一次委派复用同一弹窗）时，回到第一项可看的内容。

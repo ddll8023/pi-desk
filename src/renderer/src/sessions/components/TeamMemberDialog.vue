@@ -2,8 +2,9 @@
      成员会话对用户只读是团队设计的一部分：用户不成为第三个驱动方，拍板仍经团长。
      数据来自成员会话只读通道与宿主记录的成员轮次；Esc、遮罩与关闭按钮都能关闭，关闭后焦点回到触发元素。 -->
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 import { useTeamPanelStore } from '../stores/team-panel'
 import { TEAM_MEMBER_RUN_STATUS_LABELS } from '../../../../shared/team-run-api'
 import type { TeamMemberRun } from '../../../../shared/team-run-api'
@@ -19,7 +20,6 @@ const emit = defineEmits<{ close: []; retry: [] }>()
 
 const store = useTeamPanelStore()
 const panel = ref<HTMLElement | null>(null)
-let restoreFocus: HTMLElement | null = null
 
 const titleId = 'team-member-dialog-title'
 
@@ -40,20 +40,16 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') emit('close')
 }
 
+// Tab 循环、初始聚焦、背景隔离与关闭后的焦点归还统一交给弹窗焦点底座。
+useDialogFocus(() => props.open, panel)
+
 function detach(): void {
   window.removeEventListener('keydown', onKeydown)
-  restoreFocus?.focus()
-  restoreFocus = null
 }
 
 watch(() => props.open, open => {
-  if (!open) {
-    detach()
-    return
-  }
-  restoreFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-  window.addEventListener('keydown', onKeydown)
-  void nextTick(() => panel.value?.focus())
+  if (open) window.addEventListener('keydown', onKeydown)
+  else detach()
 })
 
 onBeforeUnmount(detach)

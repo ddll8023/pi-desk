@@ -28,7 +28,7 @@ import { useTaskWorkspacesStore } from '../../workspace/stores/task-workspaces'
 import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { isFileExcluded } from '../file-exclude'
 import AppButton from '../../ui/AppButton.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 import FileTreeMenu from './FileTreeMenu.vue'
 import type { FileTreeMenuTarget } from './FileTreeMenu.vue'
 import { deleteProjectEntry } from '../services/project-file'
@@ -480,13 +480,12 @@ onBeforeUnmount(() => {
     <FileTreeMenu ref="menu" @notice="showNotice" @request-delete="requestDeleteEntry" />
 
     <!-- 移至废纸篓二次确认弹窗 -->
-    <ConfirmDialog
+    <AlertDialog
       :open="pendingDelete !== null"
       :title="deleteDialogTitle"
       :description="deleteDialogDescription"
       detail="可以随时在操作系统的废纸篓/回收站中恢复。"
       confirm-label="移至废纸篓"
-      confirm-variant="danger"
       @confirm="confirmDelete"
       @cancel="cancelDelete"
     />

@@ -12,7 +12,7 @@ import { useProjectStore } from '../../projects/stores/project'
 import { usePreferencesStore } from '../../preferences/stores/preferences'
 import AppButton from '../../ui/AppButton.vue'
 import AppSelect from '../../ui/AppSelect.vue'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 
 const projectStore = useProjectStore()
 const preferencesStore = usePreferencesStore()
@@ -582,13 +582,12 @@ onMounted(() => {
     <p v-else-if="actionNotice !== ''" class="text-xs text-desk-muted" role="status">{{ actionNotice }}</p>
     <p v-if="inFlight" class="text-2xs text-desk-muted" role="status">{{ busyLabel }}…</p>
 
-    <ConfirmDialog
+    <AlertDialog
       :open="forceTargets !== null"
       title="这些工作树还有未提交的改动"
       description="清理会连同未提交的改动一起丢弃，无法从工作树恢复。确认只保留已提交的内容。"
       :detail="forceTargets === null ? '' : forceTargets.map((item) => item.path).join('\n')"
       confirm-label="仍然清理"
-      confirm-variant="danger"
       :confirm-disabled="inFlight"
       @confirm="confirmForceRemove"
       @cancel="forceTargets = null"

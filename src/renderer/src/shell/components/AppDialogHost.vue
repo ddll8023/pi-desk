@@ -22,7 +22,7 @@ import { useSessionStore } from '../../sessions/stores/session'
 import { useSettingsStore } from '../stores/settings'
 import { useUpdatesStore } from '../../updates/stores/updates'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
-import ConfirmDialog from '../../ui/ConfirmDialog.vue'
+import AlertDialog from '../../ui/AlertDialog.vue'
 
 const gitStore = useGitStatusStore()
 const projectStore = useProjectStore()
@@ -128,7 +128,7 @@ function onUpdateDetails(): void {
 
 <template>
   <Teleport to="body">
-    <ConfirmDialog
+    <AlertDialog
       :open="awaitingInterrupt"
       :title="sessionConfirmTitle"
       :description="sessionConfirmDescription"
@@ -144,7 +144,7 @@ function onUpdateDetails(): void {
       @cancelled="onTrustCancelled"
     />
 
-    <ConfirmDialog
+    <AlertDialog
       :open="projectStore.pendingRemoval !== null"
       title="从项目列表移除？"
       description="只移除 Pi Desktop 中的项目记录，不删除项目目录、代码或会话文件；该项目的信任决定也会清除。若它是当前项目，确认后会关闭对应 Runtime。"
@@ -155,7 +155,7 @@ function onUpdateDetails(): void {
     />
 
     <!-- 会话删除是破坏性操作：确认后中断该会话的在途操作、释放运行实例并删除会话文件，不可恢复。 -->
-    <ConfirmDialog
+    <AlertDialog
       :open="sessionStore.pendingRemoval !== null"
       :title="`删除会话「${sessionToRemoveTitle}」？`"
       description="将永久删除该会话的历史记录文件，不可恢复。若该会话正在运行，确认后会先停止它的操作；若删除的是当前会话，聊天区会回到未发送消息的状态。"
@@ -166,7 +166,7 @@ function onUpdateDetails(): void {
     />
 
     <!-- 文件或浏览器关闭前确认：丢弃未保存修改或未交付批注后关闭，不可恢复。 -->
-    <ConfirmDialog
+    <AlertDialog
       :open="workspaceTabsStore.pendingCloseKey !== null"
       :title="pendingCloseCopy.title"
       :description="pendingCloseCopy.description"
@@ -187,7 +187,7 @@ function onUpdateDetails(): void {
     />
 
     <!-- 快捷命令删除是破坏性操作：确认后从清单里移除，不可恢复。 -->
-    <ConfirmDialog
+    <AlertDialog
       :open="quickCommandsStore.pendingRemoval !== null"
       :title="`删除快捷命令「${quickCommandsStore.pendingRemoval?.label ?? ''}」？`"
       description="该快捷命令会从保存的清单里移除，菜单与终端右键里不再出现。"
