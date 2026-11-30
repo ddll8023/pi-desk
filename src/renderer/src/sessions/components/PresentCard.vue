@@ -35,6 +35,8 @@ import { baseIds, restoreSelection, selectionState, toSelectionFields } from '..
 import type { CapabilitySelectionMode } from '../../experts/capability-selection'
 import { skillSourceLabel } from '../../experts/skill-source-label'
 import ExpertCapabilityPicker from '../../experts/components/ExpertCapabilityPicker.vue'
+import AppSelect from '../../ui/AppSelect.vue'
+import AppSegmented from '../../ui/AppSegmented.vue'
 import { saveMemoryCandidates } from '../../memory/services/memory'
 import { useProjectStore } from '../../projects/stores/project'
 import { useSessionStore } from '../stores/session'
@@ -143,6 +145,18 @@ interface CandidateEdit {
   ruleKey: string
   status: 'active' | 'resolved' | 'archived'
 }
+
+type MemoryCandidateStatus = CandidateEdit['status']
+
+/** 记忆类型六档：候选浮层里按标识列出，标识本身就是确认面要看的文字。 */
+const MEMORY_TYPE_GROUPS = [{ options: MEMORY_RECORD_TYPES.map(type => ({ value: type, label: type })) }]
+
+/** 状态三档短标签：平铺成分段控制器，不再多一次展开点击。 */
+const MEMORY_STATUS_OPTIONS = [
+  { value: 'active', label: 'active' },
+  { value: 'resolved', label: 'resolved' },
+  { value: 'archived', label: 'archived' }
+] as const
 
 const candidateEdits = ref<readonly CandidateEdit[]>(
   (props.card.candidates ?? []).map((candidate, index) => toCandidateEdit(candidate, index))
@@ -338,6 +352,20 @@ const teamSaveDisabled = computed(() => busy.value || savedTeamId.value !== null
   || titleInput.value.trim() === '' || subtitleInput.value.trim() === ''
   || leadExpertId.value === '' || leadUnavailable.value
   || memberIds.value.length === 0 || unavailableMembers.value.length > 0)
+
+/** 团长候选：空值表示未选；不可用的专家仍列出并禁用，原因写在描述行。 */
+const leadGroups = computed(() => [{
+  options: [
+    { value: '', label: '未选择' },
+    ...expertRows.value.map(row => ({
+      value: row.id,
+      label: row.label,
+      tag: row.tag === '' ? undefined : row.tag,
+      description: row.unavailable ? '当前不可用' : undefined,
+      disabled: row.unavailable
+    }))
+  ]
+}])
 
 const { view: runtimeView } = storeToRefs(runtimeStore)
 
@@ -728,8 +756,8 @@ async function backfillTeamDefinition(): Promise<void> {
 }
 
 /** 团长选择后把同名标识移出成员：团长进成员名单会让派活绕过「团长不生产」。 */
-function onLeadChange(event: Event): void {
-  leadExpertId.value = event.target instanceof HTMLSelectElement ? event.target.value : ''
+function onLeadChange(value: string): void {
+  leadExpertId.value = value
   memberIds.value = memberIds.value.filter(id => id !== leadExpertId.value)
 }
 
@@ -841,18 +869,15 @@ async function saveTeamDefinition(): Promise<void> {
         <p class="present-card-team-hint">团长与成员从当前专家清单里选；团长不生产，开团后只验收与派活，不能同时当成员。</p>
         <p class="present-card-team-lead">
           <label class="present-card-scope-label" for="present-card-team-lead">团长</label>
-          <select
+          <AppSelect
             id="present-card-team-lead"
             class="present-card-team-select"
-            :value="leadExpertId"
+            label="团长"
+            :groups="leadGroups"
+            :model-value="leadExpertId"
             :disabled="busy || savedTeamId !== null"
-            @change="onLeadChange"
-          >
-            <option value="">未选择</option>
-            <option v-for="row in expertRows" :key="row.id" :value="row.id" :disabled="row.unavailable">
-              {{ row.label }}{{ row.tag === '' ? '' : `（${row.tag}）` }}{{ row.unavailable ? '——当前不可用' : '' }}
-            </option>
-          </select>
+            @update:model-value="onLeadChange"
+          />
         </p>
         <div class="present-card-team-members">
           <span class="present-card-scope-label">成员</span>
@@ -1031,14 +1056,15 @@ async function saveTeamDefinition(): Promise<void> {
               :disabled="busy || savedMemoryCount !== null"
               :aria-label="`更新候选 ${edit.index + 1}`"
             />
-            <select
-              v-model="edit.type"
+            <AppSelect
+              :id="`present-card-candidate-type-${edit.index}`"
               class="present-card-candidate-type"
+              :label="`候选 ${edit.index + 1} 的记忆类型`"
+              :groups="MEMORY_TYPE_GROUPS"
+              :model-value="edit.type"
               :disabled="busy || savedMemoryCount !== null"
-              :aria-label="`候选 ${edit.index + 1} 的记忆类型`"
-            >
-              <option v-for="type in MEMORY_RECORD_TYPES" :key="type" :value="type">{{ type }}</option>
-            </select>
+              @update:model-value="edit.type = $event as MemoryRecordType"
+            />
             <input
               v-if="isRuleType(edit.type)"
               v-model="edit.ruleKey"
@@ -1067,19 +1093,16 @@ async function saveTeamDefinition(): Promise<void> {
             :aria-label="`候选 ${edit.index + 1} 的正文`"
           ></textarea>
           <div v-if="!isRuleType(edit.type)" class="present-card-candidate-status">
-            <label class="present-card-candidate-status-label">
-              状态
-              <select
-                v-model="edit.status"
-                class="present-card-candidate-status-select"
-                :disabled="busy || savedMemoryCount !== null"
-                :aria-label="`候选 ${edit.index + 1} 的状态`"
-              >
-                <option value="active">active（生效中／未决）</option>
-                <option value="resolved">resolved（已解决）</option>
-                <option value="archived">archived（已归档）</option>
-              </select>
-            </label>
+            <span class="present-card-candidate-status-label">状态</span>
+            <AppSegmented
+              :id="`present-card-candidate-status-${edit.index}`"
+              class="present-card-candidate-status-select"
+              :label="`候选 ${edit.index + 1} 的状态`"
+              :options="MEMORY_STATUS_OPTIONS"
+              :model-value="edit.status"
+              :disabled="busy || savedMemoryCount !== null"
+              @update:model-value="edit.status = $event as MemoryCandidateStatus"
+            />
             <span v-if="edit.type === 'progress' && edit.status === 'active'" class="present-card-candidate-hint">
               active 的 progress 不能含提交号或改动行数，否则保存会被拒绝。
             </span>
@@ -1298,17 +1321,15 @@ async function saveTeamDefinition(): Promise<void> {
   gap: 0.5rem;
   margin: 0;
 }
+/* 团长选择器占满一行；表面与状态由 .text-control 与组件自身提供，场景类只给尺寸与字号。
+   尺寸拐到子组件内部类，用 :deep 表达，不依赖子组件根节点是否继承父级 scope 标记。 */
 .present-card-team-select {
   min-width: 0;
   flex: 1 1 auto;
+}
+.present-card-team-lead :deep(.app-select-trigger) {
   min-height: 1.75rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
-  font: inherit;
   font-size: 0.75rem;
-  line-height: 1.4;
 }
 .present-card-team-members {
   display: flex;
@@ -1467,17 +1488,19 @@ async function saveTeamDefinition(): Promise<void> {
   margin: 0;
   accent-color: var(--color-desk-accent);
 }
-.present-card-candidate-type,
+.present-card-candidate-type {
+  flex: none;
+  width: 8.5rem;
+}
+/* 卡片内联区是紧凑表单：选择器触发键跟着卡片字段收窄到 24px 高，表面与状态仍由 .text-control 提供。 */
+.present-card-candidate-head :deep(.app-select-trigger) {
+  min-height: 1.5rem;
+  padding-inline: 0.375rem;
+  font-size: 0.6875rem;
+}
+/* 状态是三档短标签，平铺后跟卡片字段同一行。 */
 .present-card-candidate-status-select {
   flex: none;
-  min-height: 1.5rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
-  font: inherit;
-  font-size: 0.6875rem;
-  line-height: 1.4;
 }
 .present-card-candidate-rulekey {
   flex: 1;
@@ -1510,8 +1533,6 @@ async function saveTeamDefinition(): Promise<void> {
 .present-card-candidate-topic:focus-visible,
 .present-card-candidate-content:focus-visible,
 .present-card-candidate-rulekey:focus-visible,
-.present-card-candidate-type:focus-visible,
-.present-card-candidate-status-select:focus-visible,
 .present-card-candidate-check:focus-visible {
   outline: 2px solid var(--color-desk-accent);
   outline-offset: 1px;
@@ -1519,8 +1540,6 @@ async function saveTeamDefinition(): Promise<void> {
 .present-card-candidate-topic:disabled,
 .present-card-candidate-content:disabled,
 .present-card-candidate-rulekey:disabled,
-.present-card-candidate-type:disabled,
-.present-card-candidate-status-select:disabled,
 .present-card-candidate-check:disabled {
   opacity: 0.55;
   cursor: not-allowed;
@@ -1534,9 +1553,8 @@ async function saveTeamDefinition(): Promise<void> {
   color: var(--color-desk-muted);
 }
 .present-card-candidate-status-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
+  flex: none;
+  color: var(--color-desk-muted);
 }
 .present-card-candidate-hint {
   font-size: 0.6875rem;

@@ -9,16 +9,15 @@
 .field-label {
     @apply block text-xs font-medium text-desk-muted;
   }
-/* 表单文本控件：input、原生 select 与选择器触发键共用表面、圆角与状态；多行 textarea 只共用颜色与状态，
+/* 表单文本控件：input 与选择器触发键共用表面、圆角与状态；多行 textarea 只共用颜色与状态，
    高度靠内边距撑开。单行取输入框契约——高 36px、圆角 8px、水平内边距 11px；悬停提升底色、聚焦描边、
    错误态换 danger 边框、禁用降饱和并锁 0.65 透明度。 */
 .text-control {
     @apply block w-full rounded-desk-md border border-desk-line-strong bg-desk-surface px-[11px] py-2 text-sm text-desk-ink;
     transition: background-color 140ms cubic-bezier(0.32, 0.72, 0, 1), border-color 140ms cubic-bezier(0.32, 0.72, 0, 1), box-shadow 140ms cubic-bezier(0.32, 0.72, 0, 1);
   }
-/* 单行输入与原生 select 固定 36px，垂直留白交给高度；textarea 靠内边距自行撑高。 */
-input.text-control,
-  select.text-control {
+/* 单行输入固定 36px，垂直留白交给高度；textarea 靠内边距自行撑高。 */
+input.text-control {
     height: 36px;
     padding-block: 0;
   }
@@ -643,8 +642,6 @@ input.text-control,
   }
 .file-editor-icon-button:focus-visible,
   .file-editor-mode-item:focus-visible,
-  .file-editor-font-size:focus-visible,
-  .file-markdown-toc-level-select:focus-visible,
   .file-markdown-toc-close:focus-visible,
   .file-markdown-toc-link:focus-visible,
   .file-markdown-toc-disclosure:focus-visible,

@@ -5,6 +5,7 @@ import qrcode from 'qrcode-generator'
 import type { LanControlData, LanControlRequest, LanDevice, LanRemoteState } from '../../../../shared/lan-remote-api'
 import { copyText } from '../../ui/clipboard'
 import AppButton from '../../ui/AppButton.vue'
+import AppSelect from '../../ui/AppSelect.vue'
 import ConfirmDialog from '../../ui/ConfirmDialog.vue'
 import { controlLanRemote, subscribeLanRemote } from '../services/lan-remote'
 
@@ -18,6 +19,10 @@ const pairError = ref('')
 const pairBusy = ref(false)
 const now = ref(Date.now())
 const selectedOrigin = ref('')
+/** 候选连接地址：数量随网卡与监听端口变化，地址文本本身很长，用统一选择器承载而不是平铺。 */
+const originGroups = computed(() => [{
+  options: (state.value?.origins ?? []).map(origin => ({ value: origin, label: origin }))
+}])
 const pairing = shallowRef<Extract<LanControlData, { kind: 'pairing' }> | null>(null)
 const revokeDevice = shallowRef<LanDevice | null>(null)
 let alive = true
@@ -196,9 +201,14 @@ onBeforeUnmount(() => {
           <details v-if="state && state.origins.length > 1" class="lan-network">
             <summary>其他网络地址</summary>
             <label for="lan-network-origin" class="field-label mt-3 block">连接地址</label>
-            <select id="lan-network-origin" v-model="selectedOrigin" class="text-control mt-2">
-              <option v-for="origin in state.origins" :key="origin" :value="origin">{{ origin }}</option>
-            </select>
+            <AppSelect
+              id="lan-network-origin"
+              class="mt-2"
+              label="连接地址"
+              :groups="originGroups"
+              :model-value="selectedOrigin"
+              @update:model-value="selectedOrigin = $event"
+            />
           </details>
         </div>
       </div>

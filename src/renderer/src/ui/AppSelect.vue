@@ -43,8 +43,9 @@ const emit = defineEmits<{
 const instanceId = useId()
 const popupId = `app-select-list-${instanceId}`
 // 展开状态与浮层几何由 composable 持有；内嵌模式不会打开浮层，这里的几何只在浮层模式使用。
-// 浮层最小宽度 320px：模型名较长时选项不换行截断，仍受视窗约束。
-const anchoredPopup = useAnchoredPopup({ minWidth: 320 })
+// 浮层最小宽度 320px：模型名较长时选项不换行截断，仍受视窗约束；
+// 间距 6px 与高度上限 232px 跟 select 契约（同心几何与候选菜单的滚动阈值）。
+const anchoredPopup = useAnchoredPopup({ minWidth: 320, gap: 6, maxHeightCap: 232 })
 const { trigger, popup, isOpen: expanded, position: popupPosition } = anchoredPopup
 const list = ref<InstanceType<typeof AppSelectList> | null>(null)
 
@@ -60,19 +61,23 @@ const popupStyle = computed(() => ({
 }))
 /** 浮层打开后的落点：可搜索时进搜索框，否则落到选中项，保持既有键盘习惯。 */
 const listAutofocus = computed(() => (props.searchable ? 'search' as const : 'option' as const))
+/** 本次展开由方向键带来时的落点：↑ 打开定位末项，其余保持默认。 */
+const openEdge = ref<'last' | undefined>(undefined)
 
 watch(() => props.disabled, (disabled) => {
   if (disabled) closePopup()
 })
 
-function openPopup(): void {
+function openPopup(edge?: 'last'): void {
   if (props.disabled || expanded.value) return
+  openEdge.value = edge
   anchoredPopup.open()
 }
 
 /** 收起浮层；需要时把焦点还给触发键。几何与监听都由 composable 负责。 */
 function closePopup(restoreFocus = false): void {
   const wasOpen = anchoredPopup.close()
+  openEdge.value = undefined
   if (restoreFocus && wasOpen) trigger.value?.focus()
 }
 
@@ -84,9 +89,11 @@ function togglePopup(): void {
 function onTriggerKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
-    if (!expanded.value) openPopup()
+    // ↓ 展开定位首项或当前选中项，↑ 展开定位末项（WAI-ARIA 对列表展开的固定语义）。
+    const edge = event.key === 'ArrowUp' ? 'last' as const : undefined
+    if (!expanded.value) openPopup(edge)
     // 已展开时焦点本应在列表里；若被点回触发键，这里把焦点送回列表。
-    else list.value?.focusInitial()
+    else list.value?.focusInitial(edge)
     return
   }
   if ((event.key === 'Enter' || event.key === ' ') && expanded.value) {
@@ -157,6 +164,7 @@ function onTriggerKeydown(event: KeyboardEvent): void {
         :search-placeholder="props.searchPlaceholder"
         :empty-results-label="props.emptyResultsLabel"
         :autofocus="listAutofocus"
+        :autofocus-edge="openEdge"
         @update:model-value="emit('update:modelValue', $event)"
         @option-action="emit('option-action', $event)"
         @dismiss="closePopup"
@@ -198,6 +206,12 @@ function onTriggerKeydown(event: KeyboardEvent): void {
 
 .app-select-trigger:disabled {
   cursor: not-allowed;
+}
+
+/* 展开态：焦点虽已移入浮层，触发键仍用强调色描边与同心投影声明归属。 */
+.app-select-trigger[aria-expanded="true"] {
+  border-color: var(--color-desk-accent);
+  box-shadow: 0 0 0 3px var(--color-desk-accent-soft);
 }
 
 .app-select-value {
@@ -257,7 +271,7 @@ function onTriggerKeydown(event: KeyboardEvent): void {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--color-desk-line-strong);
-  border-radius: var(--radius-desk-md);
+  border-radius: var(--radius-desk-lg);
   background: var(--color-desk-surface);
   box-shadow: var(--shadow-desk-pop);
   color: var(--color-desk-ink);

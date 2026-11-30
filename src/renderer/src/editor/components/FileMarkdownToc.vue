@@ -12,6 +12,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import type { FileMarkdownTocEntry } from '../file-markdown-dom'
 import AppButton from '../../ui/AppButton.vue'
+import AppSelect from '../../ui/AppSelect.vue'
 
 const props = defineProps<{
   /** 文档标题清单，顺序与正文一致。 */
@@ -27,6 +28,11 @@ const emit = defineEmits<{
 
 /** 全部标题层级可达，默认展示完整文档结构。 */
 const LEVELS = [1, 2, 3, 4, 5, 6] as const
+
+/** 层级过滤器的候选：6 档超出平铺阀值，仍用统一选择器承载。 */
+const LEVEL_GROUPS = [{
+  options: LEVELS.map(level => ({ value: String(level), label: level === 6 ? '全部层级' : `至 H${level}` }))
+}]
 
 /** 目录节点：只保留展示需要的字段，子节点顺序与正文一致。 */
 interface TocNode {
@@ -105,7 +111,9 @@ watch(() => props.activeId, async (id) => {
   row.scrollIntoView({ block: 'nearest' })
 })
 
-function setMaxLevel(level: number): void {
+function setMaxLevel(value: string): void {
+  const level = Number(value)
+  if (!LEVELS.some(item => item === level)) return
   maxLevel.value = level
 }
 
@@ -122,14 +130,14 @@ function toggleCollapse(id: string): void {
   <nav class="file-markdown-toc" aria-label="文档目录" @keydown.esc.stop="emit('close')">
     <header class="file-markdown-toc-header">
       <p class="file-markdown-toc-title">目录</p>
-      <select
-        class="file-markdown-toc-level-select"
-        aria-label="目录显示层级"
-        :value="maxLevel"
-        @change="setMaxLevel(Number(($event.target as HTMLSelectElement).value))"
-      >
-        <option v-for="level in LEVELS" :key="level" :value="level">{{ level === 6 ? '全部层级' : `至 H${level}` }}</option>
-      </select>
+      <AppSelect
+        id="file-markdown-toc-level"
+        class="file-markdown-toc-level"
+        label="目录显示层级"
+        :groups="LEVEL_GROUPS"
+        :model-value="String(maxLevel)"
+        @update:model-value="setMaxLevel"
+      />
       <AppButton
         variant="unstyled"
         class="file-markdown-toc-close"

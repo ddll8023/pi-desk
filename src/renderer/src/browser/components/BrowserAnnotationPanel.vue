@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useId, watch } from 'vue'
 import AppButton from '../../ui/AppButton.vue'
+import AppSelect from '../../ui/AppSelect.vue'
 import type { BrowserAnnotationDocument } from '../stores/browser-annotations'
 
 const props = defineProps<{
@@ -16,6 +17,10 @@ const emit = defineEmits<{
 }>()
 const mode = ref<'point' | 'rect'>('point')
 const target = ref('')
+/** 目标对话候选：已打开的对话数量不定且标题多为长文本，用统一选择器承载。 */
+const targetGroups = computed(() => [{
+  options: props.targets.map(item => ({ value: item.id, label: item.title }))
+}])
 const preview = ref(false)
 const includeUrl = ref(false)
 const includeElement = ref(false)
@@ -311,9 +316,15 @@ watch(() => props.document, doc => {
       <p class="text-xs text-[var(--color-desk-ink-muted)]">将附带当前固定画面和以下意见，不会自动发送。</p>
       <ol class="text-xs flex flex-col gap-2"><li v-for="item in document.annotations" :key="item.id" class="whitespace-pre-wrap break-words">{{ item.id }} · {{ item.text }}</li></ol>
       <label class="text-xs" :for="`${controlId}-target`">目标对话</label>
-      <select :id="`${controlId}-target`" v-model="target" :disabled="busy" class="w-full rounded border border-[var(--color-desk-border)] bg-[var(--color-desk-panel)] p-2 text-xs">
-        <option value="">选择已打开的对话</option><option v-for="item in targets" :key="item.id" :value="item.id">{{ item.title }}</option>
-      </select>
+      <AppSelect
+        :id="`${controlId}-target`"
+        label="目标对话"
+        empty-label="选择已打开的对话"
+        :groups="targetGroups"
+        :model-value="target"
+        :disabled="busy"
+        @update:model-value="target = $event"
+      />
       <p v-if="targets.length === 0" class="text-xs">请先打开或新建同项目对话。</p>
       <label v-if="elementAvailable" class="flex items-center gap-2 text-xs"><input v-model="includeElement" type="checkbox" :disabled="busy" />附带元素结构与样式</label>
       <details v-if="includeElement && elementAvailable && document.element" class="text-xs">

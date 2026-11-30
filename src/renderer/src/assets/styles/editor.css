@@ -234,20 +234,6 @@
     font-size: 10px;
     color: var(--color-desk-accent);
   }
-.file-editor-font-size {
-    min-width: 72px;
-    height: 28px;
-    border: 1px solid var(--color-desk-line);
-    border-radius: 4px;
-    background: var(--color-desk-surface);
-    padding: 0 8px;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-    color: var(--color-desk-ink);
-    cursor: pointer;
-  }
-.file-editor-font-size:hover:not(:disabled) { border-color: var(--color-desk-line-strong); }
-.file-editor-font-size:disabled { opacity: 0.42; cursor: default; }
 .file-editor.is-markdown-workspace { container-type: inline-size; }
 .is-markdown-workspace .file-editor-header {
     min-height: 44px;
@@ -319,7 +305,7 @@
 .file-reader-context > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .file-reader-context.is-readonly { color: var(--color-desk-warning); }
 .file-reader-source { flex: none; color: var(--color-desk-ink); border-color: var(--color-desk-line); }
-.file-reader-tool:focus-visible, .file-editor-font-size:focus-visible, .file-markdown-toc-level-select:focus-visible { outline: 2px solid var(--color-desk-accent); outline-offset: 2px; }
+.file-reader-tool:focus-visible { outline: 2px solid var(--color-desk-accent); outline-offset: 2px; }
 .file-reader-limit { border-bottom: 1px solid var(--color-desk-line); background: var(--color-desk-surface-subtle); padding: 8px 24px; font-size: 12px; line-height: 1.6; color: var(--color-desk-muted); }
 /* 目录是阅读辅助栏，正文独立滚动；窄容器由组件切换为按需抽屉。 */
 .file-markdown {
@@ -662,8 +648,8 @@
     letter-spacing: 0.04em;
     color: var(--color-desk-muted);
   }
-.file-markdown-toc-level-select { margin-left: auto; max-width: 96px; border: 0; border-radius: 4px; background: transparent; padding: 4px; font-size: 11px; color: var(--color-desk-muted); }
-.file-markdown-toc-level-select option { background: var(--color-desk-surface); color: var(--color-desk-ink); }
+/* 层级过滤器是紧凑工具条里的一枚选择器：宽度固定，其余表面与状态走 .text-control。 */
+.file-markdown-toc-level { margin-left: auto; flex: none; width: 96px; }
 .file-markdown-toc-close {
     display: inline-flex;
     width: 24px;

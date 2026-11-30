@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, nextTick, watch } from 'vue'
 import { useAnchoredPopup } from '../../ui/anchored-popup'
+import AppSegmented from '../../ui/AppSegmented.vue'
 import { PREVIEW_FONT_SIZES } from '../stores/project-editor'
 import type { MarkdownSurfaceState } from '../file-markdown-view'
 
@@ -27,11 +28,12 @@ const contextText = computed(() => {
 })
 const { trigger, popup, isOpen, position, toggle, close } = useAnchoredPopup({ width: 208, align: 'end' })
 const popupStyle = computed(() => ({ left: `${position.value.left}px`, top: `${position.value.top}px`, width: `${position.value.width}px`, maxHeight: `${position.value.maxHeight}px` }))
+/** 阅读字号是 4 档短标签，平铺成分段控制器，不进下拉。 */
+const fontSizeOptions = PREVIEW_FONT_SIZES.map(size => ({ value: String(size), label: `${size} px` }))
 watch(() => props.active, active => { if (!active) close() })
-function changeSize(event: Event): void {
-  if (!(event.target instanceof HTMLSelectElement)) return
-  const size = Number(event.target.value)
-  if (PREVIEW_FONT_SIZES.some(value => value === size)) emit('fontSize', size)
+function changeSize(value: string): void {
+  const size = Number(value)
+  if (PREVIEW_FONT_SIZES.some(option => option === size)) emit('fontSize', size)
 }
 function closeAndFocus(): void { close(); trigger.value?.focus() }
 function openOptions(): void {
@@ -61,12 +63,17 @@ function toggleFrontmatter(): void { emit('frontmatter', !props.showFrontmatter)
       >源码编辑</button>
     </div>
     <div class="file-reader-toolbar-group file-reader-options">
-      <label class="file-reader-size">
+      <div class="file-reader-size">
         <span>字号</span>
-        <select class="file-editor-font-size" :value="fontSize" :disabled="!active" aria-label="阅读字号" @change="changeSize">
-          <option v-for="size in PREVIEW_FONT_SIZES" :key="size" :value="size">{{ size }} px</option>
-        </select>
-      </label>
+        <AppSegmented
+          id="file-reader-font-size"
+          label="阅读字号"
+          :options="fontSizeOptions"
+          :model-value="String(fontSize)"
+          :disabled="!active"
+          @update:model-value="changeSize"
+        />
+      </div>
       <button
         ref="trigger" type="button" class="file-reader-tool"
         aria-haspopup="dialog" :aria-expanded="isOpen" aria-label="阅读选项" title="阅读选项"
