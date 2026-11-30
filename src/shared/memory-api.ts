@@ -64,6 +64,22 @@ export interface MemoryStyleReadRecord {
 export type MemoryStyleReadResult =
   | { readonly ok: true; readonly data: { readonly styles: readonly MemoryStyleReadRecord[] } }
   | { readonly ok: false; readonly error: { readonly code: MemoryErrorCode; readonly message: string } }
+/** 服务端库体检项：桌面只展示，不靠它做写入判定。 */
+export interface MemoryStoreCheck {
+  readonly id: string
+  readonly label: string
+  readonly ok: boolean
+  readonly count: number
+  readonly detail: string
+  readonly level: 'ok' | 'warn' | 'error'
+}
+/** 记录归属在服务端项目注册表里解析不到的项目：只给可读名与条数，不回传正文。 */
+export interface MemoryUnregisteredProject {
+  readonly id: string
+  readonly name: string
+  readonly records: number
+  readonly dismissed: boolean
+}
 export interface MemorySnapshot {
   readonly enabled: boolean
   readonly activation: 'applied' | 'unconfirmed'
@@ -80,6 +96,10 @@ export interface MemorySnapshot {
     readonly path: string
     readonly timezone: string | null
     readonly message: string | null
+    /** 服务端库体检项；缺失按无体检信息处理（旧主进程或旧服务器）。 */
+    readonly checks?: readonly MemoryStoreCheck[]
+    /** 在服务端注册表里解析不到的归属；缺失按空处理。 */
+    readonly unregisteredProjects?: readonly MemoryUnregisteredProject[]
   }
 }
 export type MemoryErrorCode = 'FORBIDDEN' | 'INVALID_REQUEST' | 'INTERNAL_ERROR' | 'CANCELLED'
@@ -118,6 +138,21 @@ export function isMemorySnapshot(value: unknown): value is MemorySnapshot {
     && nullableText(runtime.pythonVersion) && nullableText(runtime.timezoneVersion) && nullableText(runtime.message)
     && ['ready', 'unavailable'].includes(String(library.state))
     && typeof library.path === 'string' && nullableText(library.timezone) && nullableText(library.message)
+    && (library.checks === undefined || Array.isArray(library.checks) && library.checks.every(isStoreCheck))
+    && (library.unregisteredProjects === undefined
+      || Array.isArray(library.unregisteredProjects) && library.unregisteredProjects.every(isUnregisteredProject))
+}
+function isStoreCheck(value: unknown): value is MemoryStoreCheck {
+  if (!record(value)) return false
+  return typeof value.id === 'string' && typeof value.label === 'string' && typeof value.ok === 'boolean'
+    && typeof value.count === 'number' && Number.isSafeInteger(value.count)
+    && typeof value.detail === 'string' && ['ok', 'warn', 'error'].includes(String(value.level))
+}
+function isUnregisteredProject(value: unknown): value is MemoryUnregisteredProject {
+  if (!record(value)) return false
+  return typeof value.id === 'string' && typeof value.name === 'string'
+    && typeof value.records === 'number' && Number.isSafeInteger(value.records)
+    && typeof value.dismissed === 'boolean'
 }
 export function isMemoryResult(value: unknown): value is MemoryResult {
   if (!record(value)) return false

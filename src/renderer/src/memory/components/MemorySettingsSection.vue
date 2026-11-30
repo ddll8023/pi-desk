@@ -1,6 +1,6 @@
 <!-- 用户级全局记忆设置页：概览带（开关与读数）、服务器连接、记忆资产（画像与风格两个列表块）、运行与存储折叠块。
      资产读取、失败原因与刷新序列统一由 use-memory-assets 提供：页面只有一个刷新出口、一处错误条与一行操作反馈；
-     权威库在服务器记忆 API——连接配置只写地址与令牌（令牌以哨兵回传、留空即不改动），建库不再是桌面能力。 -->
+     权威库在服务器记忆 API——连接配置只写地址，令牌存用户级文件（以哨兵回传、留空即不改动），建库不再是桌面能力。 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import AppButton from '../../ui/AppButton.vue'
@@ -48,6 +48,23 @@ const runtimeSummary = computed(() => {
   if (value.library.timezone !== null) parts.push(value.library.timezone)
   return parts.join(' · ')
 })
+
+/** 体检项只展示非通过项：全部通过时给一行结论，不把十行 ok 铺在设置页。 */
+const storeChecks = computed(() => (snapshot.value?.library.checks ?? []).filter(check => !check.ok))
+/** 已被用户忽略的归属不再提示：忽略动作在服务端查看器完成，桌面只读结果。 */
+const unregisteredProjects = computed(() =>
+  (snapshot.value?.library.unregisteredProjects ?? []).filter(project => !project.dismissed))
+const unregisteredRecords = computed(() =>
+  unregisteredProjects.value.reduce((sum, project) => sum + project.records, 0))
+const unregisteredNames = computed(() => {
+  const names = unregisteredProjects.value.slice(0, 3).map(project => project.name).join('、')
+  return unregisteredProjects.value.length > 3 ? `${names} 等` : names
+})
+/** 服务端是否返回过体检字段：缺失与「全通过」不是同一件事，不能都渲染成通过。 */
+const storeHealthKnown = computed(() => snapshot.value?.library.checks !== undefined
+  || snapshot.value?.library.unregisteredProjects !== undefined)
+const storeHealthy = computed(() => storeHealthKnown.value
+  && storeChecks.value.length === 0 && unregisteredProjects.value.length === 0)
 
 /** 资产只对可用库有意义：连接保存之后都按同一个条件决定是否触发读取。 */
 async function loadAssets(): Promise<void> {
@@ -323,6 +340,18 @@ onMounted(() => {
           <p v-if="snapshot.library.message !== null" role="status" class="status-notice status-notice-warn">
             {{ snapshot.library.message }}
           </p>
+          <!-- 体检与归属解析都来自服务端健康端点：只展示非通过项，通过时只留一行结论。 -->
+          <template v-if="libraryReady">
+            <p v-if="storeHealthy" role="status" class="text-2xs text-desk-muted">库体检通过</p>
+            <p v-else-if="!storeHealthKnown" role="status" class="text-2xs text-desk-muted">服务器未返回体检信息</p>
+            <p v-for="check in storeChecks" :key="check.id" role="status" class="status-notice"
+               :class="check.level === 'error' ? 'status-notice-error' : 'status-notice-warn'">
+              {{ check.label }} · {{ check.detail }}
+            </p>
+            <p v-if="unregisteredProjects.length > 0" role="status" class="status-notice status-notice-warn">
+              未登记归属：{{ unregisteredNames }}，共 {{ unregisteredRecords }} 条记录
+            </p>
+          </template>
         </div>
       </details>
     </template>

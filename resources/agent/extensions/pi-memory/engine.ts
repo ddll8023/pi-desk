@@ -238,6 +238,8 @@ export interface MemoryEngineLike {
   saveViaApi?(input: JsonObject, signal?: AbortSignal): Promise<JsonObject>
   styleSaveViaApi?(input: JsonObject, signal?: AbortSignal): Promise<JsonObject>
   profileSaveViaApi?(input: JsonObject, signal?: AbortSignal): Promise<JsonObject>
+  /** 仅远程引擎：删除指定记录（服务端执行 plan→commit）；本地引擎没有该命令，独立 CLI 直接用 python CLI 的 `plan delete`（TS 侧 plan 类型不含 delete）。 */
+  deleteViaApi?(ids: string[], signal?: AbortSignal): Promise<JsonObject>
 }
 
 export class MemoryEngine implements MemoryEngineLike {

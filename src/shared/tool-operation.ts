@@ -34,6 +34,7 @@ const DEFINITIONS: Readonly<Record<string, Definition>> = {
   write: { kind: 'write', label: '写入文件' },
   memory_save: { kind: 'write', label: '保存日记' },
   memory_profile_save: { kind: 'write', label: '保存偏好' },
+  memory_delete: { kind: 'write', label: '删除记忆' },
   bash: { kind: 'terminal', label: '执行命令' },
   shell: { kind: 'terminal', label: '执行命令' },
   terminal: { kind: 'terminal', label: '执行命令' },

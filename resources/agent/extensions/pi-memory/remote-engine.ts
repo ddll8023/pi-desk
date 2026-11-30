@@ -19,6 +19,40 @@ export function errorSummary(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** 体检项字段白名单：服务端新增字段不需要桌面跟着改，缺字段的项直接丢弃而不是默认通过。 */
+function storeChecks(value: unknown): JsonObject[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+    const row = item as JsonObject
+    return typeof row.id === 'string' && typeof row.label === 'string' && typeof row.ok === 'boolean'
+      && typeof row.detail === 'string' && ['ok', 'warn', 'error'].includes(String(row.level))
+  }).map(item => {
+    const row = item as JsonObject
+    // 条数与共享契约同口径：非安全非负整数按缺失处理，不让两份校验对同一响应给出不同结论。
+    return { id: row.id, label: row.label, ok: row.ok, count: safeCount(row.count),
+      detail: row.detail, level: row.level }
+  })
+}
+
+/** 未登记归属的条数同口径处理；非法值归零而不是整条丢弃，名字仍可展示。 */
+function safeCount(value: unknown): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
+/** 归属 ID 在服务端注册表解析不到的项目：只保留可读字段，不回传记录原文。 */
+function unregisteredProjects(value: unknown): JsonObject[] {
+  if (!Array.isArray(value)) return []
+  return value.filter(item => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return false
+    const row = item as JsonObject
+    return typeof row.id === 'string' && typeof row.name === 'string'
+  }).map(item => {
+    const row = item as JsonObject
+    return { id: row.id, name: row.name, records: safeCount(row.records), dismissed: row.dismissed === true }
+  })
+}
+
 export class RemoteMemoryEngine implements MemoryEngineLike {
   readonly store: string
   private readonly config: MemoryConfig
@@ -88,13 +122,15 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
       body: JSON.stringify(body) }, timeoutMs)
   }
 
-  /** 服务器健康与库元数据：memory_status 的 `store` 字段与主进程状态探测共用。 */
+  /** 服务器健康与库元数据：memory_status 的 `store` 字段与主进程状态探测共用；
+ * `checks` 与 `unregistered_projects` 是服务端唯一的库体检出口，字段非法就丢弃，不把缺口当成通过。 */
   async status(_signal?: AbortSignal): Promise<JsonObject> {
     const data = await this.get('/api/health')
     const storeInfo = object(data.store ?? {}, '远程库信息')
     return { remote: true, url: this.api.url, change_seq: storeInfo.change_seq ?? null,
       schema_version: storeInfo.schema_version ?? null, timezone: storeInfo.timezone ?? null,
-      pending_plans: data.pending_plans ?? null, read_only: data.read_only === true }
+      pending_plans: data.pending_plans ?? null, read_only: data.read_only === true,
+      checks: storeChecks(data.checks), unregistered_projects: unregisteredProjects(data.unregistered_projects) }
   }
 
   async profiles(selected: Domain, signal?: AbortSignal): Promise<JsonObject> {
@@ -226,6 +262,14 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
     if (input.source_record_ids !== undefined) profile.source_record_ids = input.source_record_ids
     if (input.replace_profile_ids !== undefined) profile.replace_profile_ids = input.replace_profile_ids
     return this.post('/api/memory/profile-save', { profile })
+  }
+
+  /** 删除指定记录：服务器内部执行 plan→commit，客户端只转发真实 ID；受影响关联与月摘要撤回按回执报告。 */
+  async deleteViaApi(ids: string[], _signal?: AbortSignal): Promise<JsonObject> {
+    const unique = [...new Set(ids)]
+    if (!unique.length || unique.length > 50 || unique.some(id => !RECORD_ID.test(id)))
+      throw new Error('删除必须指定 1..50 个真实日记 ID')
+    return this.post('/api/memory/delete', { ids: unique })
   }
 
   /** 远程模式没有本地计划协议：plan→commit 在服务器内部完成，客户端只持响应。 */

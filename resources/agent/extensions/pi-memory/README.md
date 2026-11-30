@@ -10,7 +10,7 @@ pi-memory 为 Pi CLI 与 pi-desk 提供请求级记忆背景、按需检索、�
 
 ## 产品资源与装配
 
-唯一维护源位于 `resources/agent/extensions/pi-memory/`，配套规范和引擎位于 `resources/agent/skills/memory/`。构建将资源原样生成到 `out/sdk-host/agent-resources/` 并附内容指纹，桌面宿主显式装配，不依赖业务项目安装。
+唯一维护源位于 `resources/agent/extensions/pi-memory/`，配套规范和引擎位于 `resources/agent/skills/memory/`。构建将资源原样生成到 `out/sdk-host/agent-resources/` 并附内容指纹，桌面宿主显式装配，不依赖业务项目安装。改动 `resources/agent/**` 后必须重新暂存（`scripts/stage-agent-resources.mjs`）才会进入桌面运行的副本，否则宿主以资源与清单不一致拒绝装配。
 
 宿主只在入口和组成文件均匹配时，在扩展执行前排除同源副本；带本地配置的副本不自动排除，未知同名内容明确报告冲突，不删除用户全局文件或静默覆盖。独立 CLI 的成套部署与桌面装配分开，不维护第二套核心逻辑。
 
@@ -65,6 +65,7 @@ pi-memory 为 Pi CLI 与 pi-desk 提供请求级记忆背景、按需检索、�
 | memory_reinforce | 模型判定记忆实际影响任务时标注记录，提升检索排名 |
 | memory_save | 具体全局日记候选与状态更新的保存（生成计划后直接提交） |
 | memory_profile_save | 用户明确要求的画像维护（生成计划后直接提交） |
+| memory_delete | 用户明确要求的删除：先取原文并弹宿主确认，确认后才经服务器写端点提交；独立 CLI 改用 `plan delete` |
 | style_sample | 只读本产品会话中用户本人发言的样本，带硬过滤与过滤计数（会话根不存在时给 sessions_root_missing 与路径） |
 | style_list | 列出风格资产（名称、场景、要点与原句样本） |
 | style_read | 按 1..10 个真实风格 ID 读取完整条目 |

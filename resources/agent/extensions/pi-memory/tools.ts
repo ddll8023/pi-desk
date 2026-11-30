@@ -1,4 +1,4 @@
-/** 按需检索与受控保存工具；Memory Skill 决定何时用记忆，有用性标注由模型在记忆实际影响任务时显式发起，权威内容保存经写入闸门后直接提交。 */
+/** 按需检索、受控保存与删除工具；Memory Skill 决定何时用记忆，有用性标注由模型在记忆实际影响任务时显式发起；保存经写入闸门后直接提交，删除在闸门之后还要经过宿主确认。 */
 import { createHash } from 'node:crypto'
 import { Type } from '@earendil-works/pi-ai'
 import type { JsonValue } from '@earendil-works/pi-ai'
@@ -107,6 +107,23 @@ function receipt(operation: 'save' | 'profile' | 'style', preview: JsonObject): 
       const row = object(value)
       return { type: row.type ?? null, topic: row.topic ?? null, rule_key: row.rule_key ?? null }
     }) }
+}
+
+/**
+ * 删除确认框摘要：只列用户能核对的字段，正文压成一行并整体截断，不把整篇塞进弹窗。
+ * 受影响关联不在摘要里：服务器删除端点没有 dry-run，只能按删除后的回执核对。
+ */
+function deleteSummary(rows: readonly JsonObject[]): string {
+  const lines = rows.slice(0, 20).map(row => {
+    const type = typeof row.type === 'string' ? row.type : '记录'
+    const date = typeof row.date === 'string' ? row.date : ''
+    const topic = typeof row.topic === 'string' ? row.topic : ''
+    const content = typeof row.content === 'string' ? row.content.replace(/\s+/g, ' ').slice(0, 60) : ''
+    return `· ${type} ${date} ${topic}：${content}`
+  })
+  if (rows.length > lines.length) lines.push(`· 另有 ${rows.length - lines.length} 条未展开`)
+  const message = `将删除 ${rows.length} 条记录（无法撤销）：\n${lines.join('\n')}`
+  return message.length > 1_200 ? `${message.slice(0, 1_200)}…` : message
 }
 
 /**
@@ -524,6 +541,43 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
         return { agent: ctx.mode === 'tui' ? 'pi' : 'pi-desk',
           session_id: diarySessionId(ctx.sessionManager.getSessionId()), styles }
       })
+    }
+  })
+
+  // ---- 删除：只由用户明确要求触发；宿主确认是唯一放行条件，模型不能自带批准标志 ----
+  pi.registerTool({
+    name: 'memory_delete', label: '删除记忆记录', exposure: 'model-only', executionMode: 'sequential',
+    description: '仅在用户明确要求忘记、删除或纠正某条记忆时使用，并先按真实 ID 读回原文核对。工具会取原文并弹出宿主确认框（条数、类型、日期、主题与正文摘要），用户确认后才经服务器删除；取消或拒绝不删除，确认后提交的删除不可撤销。服务器删除端点没有 dry-run，受影响的替代链、画像来源、标注事件与月摘要撤回只在回执里可见。独立 CLI 不支持该工具，删除仍用引擎 plan delete。',
+    parameters: Type.Object({ ids: Ids }, { additionalProperties: false }),
+    outputSchema: Output, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      assertWritableHost(ctx)
+      const ids = [...new Set(params.ids)]
+      if (!ids.length) throw new Error('删除必须指定 1..50 个真实日记 ID')
+      const write = runtime.engine.deleteViaApi
+      if (write === undefined) throw new Error('当前引擎没有删除端点；独立 CLI 请用引擎 plan delete 删除')
+      const lease = runtime.lease(ctx, signal)
+      // 确认要等用户操作，写入互斥只覆盖提交阶段，避开这段时间拦住其他保存。
+      const data = await runtime.engine.read(ids, lease.signal)
+      lease.assert()
+      const rows = array(data.records).map(value => object(value))
+      if (rows.length !== ids.length) throw new Error('读回的记录数量与请求不一致，未删除')
+      // 摘要按读回顺序生成，身份也必须对齐，否则用户核对的正文与实际删除的 ID 不是同一条。
+      if (rows.some((row, index) => row.id !== ids[index])) throw new Error('读回的记录身份与请求不一致，未删除')
+      const leaf = ctx.sessionManager.getLeafId()
+      const confirmed = await ctx.ui.confirm('删除记忆？', deleteSummary(rows))
+      if (!confirmed) return result({ deleted: false, ids, note: '用户取消，未删除任何记录' })
+      lease.assert()
+      if (ctx.sessionManager.getLeafId() !== leaf) throw new Error('确认期间当前分支已改变，未删除')
+      assertWritableHost(ctx)
+      const finishSave = runtime.beginSave(lease)
+      try {
+        const deleted = await write.call(runtime.engine, ids, lease.signal)
+        // 已删记录不再需要标注：清掉待标注提醒，免得模型按已删 ID 标注失败。
+        runtime.markReinforced(lease.state, ids)
+        return result({ deleted: true, ids, preview: deleted.preview ?? null, committed: deleted.committed ?? null,
+          note: '已在服务器删除；受影响的替代链、画像来源、标注事件与月摘要撤回按回执核对' })
+      } finally { finishSave() }
     }
   })
 }

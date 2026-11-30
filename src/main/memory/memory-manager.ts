@@ -15,7 +15,7 @@ import type { MemoryHostConfiguration, MemoryConfigurationProvider } from '../..
 import { managedMemoryConfiguration } from '../../shared-process/memory-runtime'
 import { MemoryRemoteApi, isConfiguredConnection, mapApiError } from './remote-api'
 import type { MemoryApiConnection } from './remote-api'
-import type { MemoryErrorCode, MemoryPreference, MemoryProfileDomain, MemoryProfileListResult, MemoryProfileReadRecord, MemoryProfileReadResult, MemoryProfileSaveRequest, MemoryProfileSaveResult, MemoryReadRecord, MemoryReadResult, MemoryResult, MemorySaveCandidatesRequest, MemorySaveResult, MemorySnapshot, MemoryStyleListResult, MemoryStyleReadRecord, MemoryStyleReadResult, MemoryStyleSampleRecord, MemoryStyleSaveRequest, MemoryStyleSaveResult, MemoryApiConnectionResult, MemoryApiConnectionTestResult, MemoryApiConnectionSaveRequest } from '../../shared/memory-api'
+import type { MemoryErrorCode, MemoryPreference, MemoryProfileDomain, MemoryProfileListResult, MemoryProfileReadRecord, MemoryProfileReadResult, MemoryProfileSaveRequest, MemoryProfileSaveResult, MemoryReadRecord, MemoryReadResult, MemoryResult, MemorySaveCandidatesRequest, MemorySaveResult, MemorySnapshot, MemoryStoreCheck, MemoryStyleListResult, MemoryStyleReadRecord, MemoryStyleReadResult, MemoryStyleSampleRecord, MemoryStyleSaveRequest, MemoryStyleSaveResult, MemoryUnregisteredProject, MemoryApiConnectionResult, MemoryApiConnectionTestResult, MemoryApiConnectionSaveRequest } from '../../shared/memory-api'
 import { MEMORY_API_SECRET_SENTINEL } from '../../shared/memory-api'
 
 const RECORD_ID = /^m_[0-9A-HJKMNP-TV-Z]{26}$/
@@ -34,6 +34,31 @@ function failure(code: MemoryErrorCode, message: string): MemoryResult {
 }
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 服务端体检项映射：字段齐全才展示，缺字段直接丢弃，不把缺口当成通过。 */
+function storeChecks(value: unknown): MemoryStoreCheck[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(item => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.label !== 'string'
+      || typeof item.ok !== 'boolean' || typeof item.detail !== 'string') return []
+    const level = item.level
+    if (level !== 'ok' && level !== 'warn' && level !== 'error') return []
+    return [{ id: item.id, label: item.label, ok: item.ok,
+      count: typeof item.count === 'number' && Number.isSafeInteger(item.count) ? item.count : 0,
+      detail: item.detail, level }]
+  })
+}
+
+/** 未登记归属只保留可读名与条数：服务端不回传记录正文，桌面也不据此推断项目身份。 */
+function unregisteredProjects(value: unknown): MemoryUnregisteredProject[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(item => {
+    if (!isRecord(item) || typeof item.id !== 'string' || typeof item.name !== 'string') return []
+    return [{ id: item.id, name: item.name,
+      records: typeof item.records === 'number' && Number.isSafeInteger(item.records) ? item.records : 0,
+      dismissed: item.dismissed === true }]
+  })
 }
 
 /** 只搬展示所需字段：API 行缺少可选文本时留空，不因缺字段丢掉整条正文。 */
@@ -206,7 +231,7 @@ export class MemoryManager {
     } }
   }
 
-  /** 服务器探测：ready 表示连通且令牌有效；不可达与未配置都如实给出原因。 */
+  /** 服务器探测：ready 表示连通且令牌有效；不可达与未配置都如实给出原因。体检项只做展示。 */
   private async inspectServer(configuration: MemoryHostConfiguration): Promise<MemorySnapshot['library']> {
     if (!configuration.available) {
       return { state: 'unavailable', path: configuration.api.url, timezone: null, message: configuration.error }
@@ -214,8 +239,11 @@ export class MemoryManager {
     try {
       const data = await this.api.health(configuration.api)
       const storeInfo = isRecord(data.store) ? data.store : {}
+      // 服务端没给体检字段时保持缺省：设置页据此区分「没有体检信息」与「体检全通过」。
       return { state: 'ready', path: configuration.api.url,
-        timezone: typeof storeInfo.timezone === 'string' ? storeInfo.timezone : null, message: null }
+        timezone: typeof storeInfo.timezone === 'string' ? storeInfo.timezone : null, message: null,
+        ...(data.checks === undefined ? {} : { checks: storeChecks(data.checks) }),
+        ...(data.unregistered_projects === undefined ? {} : { unregisteredProjects: unregisteredProjects(data.unregistered_projects) }) }
     } catch (error) {
       return { state: 'unavailable', path: configuration.api.url, timezone: null,
         message: error instanceof Error ? error.message : '远程记忆 API 不可达。' }
@@ -247,7 +275,7 @@ export class MemoryManager {
     return this.snapshot()
   }
 
-  /** 连接配置读取：令牌以哨兵回传，页面永不接触真实值；半配置不会落盘（sanitize 要求 url 与令牌齐备）。 */
+  /** 连接配置读取：令牌以哨兵回传，页面永不接触真实值；半配置不会落盘——配置只存地址，读取时令牌缺失按未配置处理。 */
   async connectionView(): Promise<MemoryApiConnectionResult> {
     const connection = await this.connection()
     if (!isConfiguredConnection(connection)) {
