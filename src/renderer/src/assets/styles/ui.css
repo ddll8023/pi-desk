@@ -199,6 +199,12 @@ input.text-control {
     position: relative;
     color: transparent;
   }
+/* 隐藏同时写在内容层：调用方给按钮自写的 color（如 .git-split-primary:disabled）权重高于 .button-loading，
+     只写按钮自身颜色时文字会透出来压住指示器。子元素直接声明 color，永远压过从按钮继承的值；
+     气泡自己有底色与文字色，不参与隐藏。 */
+.button-loading > :not([role="tooltip"]) {
+    color: transparent;
+  }
 .button-loading::after {
     content: "";
     position: absolute;

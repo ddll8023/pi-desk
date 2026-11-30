@@ -1946,11 +1946,14 @@ onMounted(() => {
               :aria-expanded="plusMenuOpen"
               aria-controls="prompt-plus-menu"
               aria-label="输入选项"
+              :tooltip-hidden="plusMenuOpen"
               @click="togglePlusMenu"
               @keydown="onPlusTriggerKeydown"
             >
-              ＋
-              <template #tooltip>输入选项（添加图片、模型、执行模式、专家、技能、常用消息）</template>
+              <!-- 旋转只给符号：旋转整块按钮会把边框与提示气泡一起带歪。 -->
+              <span class="prompt-composer-char-glyph" aria-hidden="true">＋</span>
+              <!-- 展开后菜单本身就是这条提示的展开形态，气泡不再重复列举分类。 -->
+              <template #tooltip>输入选项</template>
             </AppButton>
             <!-- 进场从触发键所在的左下角生长，一级列逐行错峰落位；退场交给同名 leave 过渡，比进场更快。
                  菜单是两列：左列是分类行（图片是唯一直接执行的动作），右列是当前分类的二级面板。

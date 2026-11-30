@@ -5,14 +5,15 @@
   输入框量高与终端尺寸测量在隐藏状态下也成立。运行中终端跨项目保留视图，
   退出终端仅在查看时恢复画面；文件与浏览器面板各自保持挂载，切回来仍是同一份编辑内容或页面渲染状态。
   对话面板内分两栏：左列是通知条、消息列表与输入坞，右列是会话快照面板；
-  快照面板与右侧文件树面板并排各占一列，画布宽度不足时整块不渲染，避免挤压正文。
+  会话快照与右侧文件树面板互斥：右侧面板占列时快照整块让位，不并存抢画布宽度；
+  右侧面板收起后再按画布宽度判定是否展开快照。
   支持左右双屏分栏模式：受管浏览器处于分屏时，左侧固定保持当前会话活跃，右侧渲染浏览器工作台。
   标签与命令的意图在这里转交对应 Store；打开会话仍经标签意图交给会话 Store。
   浏览器批注交付在这里核对来源、目标项目与标签身份，切到目标后由输入坞复核并合并草稿，不自动发送。
 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChatMessageList from '../../sessions/components/ChatMessageList.vue'
 import SessionArtifactsRail from '../../sessions/components/SessionArtifactsRail.vue'
 import ExtensionNotificationBar from '../../sessions/components/ExtensionNotificationBar.vue'
@@ -41,6 +42,8 @@ import type { TerminalSessionInfo } from '../../../../shared/terminal-api'
 const props = defineProps<{
   /** 侧栏「新建」发出的聚焦请求计数；自增即请求一次，输入坞只看这个值。 */
   readonly composerFocusToken: number
+  /** 右侧面板是否真的占了一列（由 AppShell 按与 RightPanel 同一口径算好）；占列时会话快照让位。 */
+  readonly rightPanelVisible: boolean
 }>()
 
 const extensionStore = useExtensionUiStore()
@@ -58,9 +61,14 @@ const sessionCanvasRef = ref<HTMLElement | null>(null)
 const artifactsFits = ref(true)
 let canvasObserver: ResizeObserver | null = null
 
+/** 两块右侧面板互斥：右侧面板占列时快照整块让位，再叠一层画布宽度下限兜住窗口本身就很窄的情况。 */
 function updateArtifactsFits(): void {
-  artifactsFits.value = (sessionCanvasRef.value?.clientWidth ?? 0) >= ARTIFACTS_MIN_CANVAS_WIDTH
+  artifactsFits.value = !props.rightPanelVisible
+    && (sessionCanvasRef.value?.clientWidth ?? 0) >= ARTIFACTS_MIN_CANVAS_WIDTH
 }
+
+// 右侧面板展开或收起会改变画布宽度，但不保证每次都跨过观察器阈值；状态本身变化时也要重算一次。
+watch(() => props.rightPanelVisible, updateArtifactsFits)
 
 onMounted(() => {
   updateArtifactsFits()
@@ -318,7 +326,7 @@ function openCommandSettings(): void {
         <pre class="chat-column mx-auto widget-block">{{ widget.lines.join('\n') }}</pre>
       </div>
         </div>
-        <!-- 会话快照：与右侧文件树面板并排占列，开合按会话键持久化；画布不足或会话内容不可读时不渲染。 -->
+        <!-- 会话快照：与右侧文件树面板互斥，右侧面板占列时不渲染；开合按会话键持久化，画布不足或会话内容不可读时也不渲染。 -->
         <SessionArtifactsRail
           v-if="!chatContentHidden && artifactsFits"
           :open="preferencesStore.isArtifactsPanelOpen(sessionViewStore.key)"

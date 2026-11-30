@@ -105,7 +105,7 @@
 
 | 文件 | 职责与已知使用者 |
 | --- | --- |
-| `src/renderer/src/ui/AppButton.vue` | 原生按钮及统一视觉变体（含加载态、`icon` 与 `tooltip` 插槽）；业务组件共用 |
+| `src/renderer/src/ui/AppButton.vue` | 原生按钮及统一视觉变体（含加载态、`icon` 与 `tooltip` 插槽；带展开态的按钮可用 `tooltipHidden` 抑制气泡）；业务组件共用 |
 | `src/renderer/src/ui/AppTooltip.vue` | 轻提示气泡（inline 与 floating 两种定位）；图标按钮的提示插槽与编辑器工具条消费 |
 | `src/renderer/src/ui/AppSelect.vue` | 自定义选择器入口与候选浮层（`inline` 时只渲染列表、不渲染触发键）；业务表单、设置页、编辑器与聊天卡片共用 |
 | `src/renderer/src/ui/AppSelectList.vue` | 候选列表本体：搜索行、分组选项、选中高亮、逐项禁用与键盘移动；选择器浮层与输入坞二级面板共用 |

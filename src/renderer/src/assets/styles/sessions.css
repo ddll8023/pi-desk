@@ -466,19 +466,25 @@
     background: var(--color-desk-surface);
   }
 /* 附件按钮的字符：与 pigui 输入坞的工具栏一致，用符号而不用图标。
-     34px 圆键没有文字，只靠底色变化不足以说明菜单已展开，因此展开时符号转 45° 读作「再点一次收起」。 */
+     34px 圆键没有文字，只靠底色变化不足以说明菜单已展开，因此展开时符号转 45° 读作「再点一次收起」。
+     旋转只作用在这层符号上：旋转整块按钮会把边框、焦点环与 tooltip 气泡一起带歪。 */
 .prompt-composer-shell .prompt-composer-char {
     @apply text-lg leading-none;
-    transition: transform var(--default-transition-duration) var(--motion-ease-entrance),
-      background-color var(--default-transition-duration) ease,
+    transition: background-color var(--default-transition-duration) ease,
       border-color var(--default-transition-duration) ease,
       color var(--default-transition-duration) ease;
   }
+.prompt-composer-shell .prompt-composer-char-glyph {
+    @apply inline-block leading-none;
+    transition: transform var(--default-transition-duration) var(--motion-ease-entrance);
+  }
 .prompt-composer-shell .prompt-composer-char.is-open {
-    transform: rotate(45deg);
     border-color: color-mix(in srgb, var(--color-desk-accent) 45%, var(--color-desk-line-strong));
     background: var(--color-desk-accent-soft);
     color: var(--color-desk-accent);
+  }
+.prompt-composer-shell .prompt-composer-char.is-open .prompt-composer-char-glyph {
+    transform: rotate(45deg);
   }
 /* 展开态的悬停与按下各提一档：不复用 ui.css 里图标键的灰底，否则浅强调底会被抹掉。 */
 .prompt-composer-shell .prompt-composer-char.is-open:not(:disabled):hover,
@@ -603,9 +609,11 @@
     flex: 1;
     flex-direction: column;
   }
-/* 会话快照：嵌在画布右侧留白里的常驻面板，与右侧文件树面板并排各占一列。
+/* 会话快照：嵌在画布右侧留白里的常驻面板，与右侧文件树面板互斥：后者占列时整块不渲染。
      自身不设背景与边框，与画布同处一层底色；分组为空就不渲染该组，除环境外全空时整块不渲染。
-     高度锁在视口内：头部固定，摘要与各分组在 sa-body 里纵向滚动，数据再多也看得到全貌。
+     高度锁在画布内而不是视口内：画布容器已是「窗口减顶栏与状态栏」的高度，按 100vh 算会让面板底边
+     超出 .workspace-pane 的 overflow: hidden 被裁，sa-body 滚到最底也看不到最后一组。
+     头部固定，摘要与各分组在 sa-body 里纵向滚动，数据再多也看得到全貌。
      收起态不整块隅形，只留一条 34px 竖向入口；宽度过渡只在展开态参与。
      是否渲染由 WorkspaceView 按画布实际宽度判定，样式里不再写视口断点。 */
 .session-artifacts {
@@ -613,7 +621,7 @@
     top: 20px;
     display: flex;
     width: 260px;
-    max-height: calc(100vh - 52px);
+    max-height: calc(100% - 52px);
     flex: none;
     align-self: flex-start;
     margin: 20px 24px 32px 0;
@@ -2209,13 +2217,13 @@
     .prompt-composer-plus-row::before,
     .prompt-composer-plus-row::after,
     .prompt-composer-plus-row-note,
-    .prompt-composer-shell .prompt-composer-char {
+    .prompt-composer-shell .prompt-composer-char-glyph {
       transition: none !important;
     }
     .prompt-composer-plus-nav-row.is-open .prompt-composer-plus-nav-arrow {
       transform: none;
     }
-    .prompt-composer-shell .prompt-composer-char.is-open {
+    .prompt-composer-shell .prompt-composer-char.is-open .prompt-composer-char-glyph {
       transform: none;
     }
   }

@@ -18,6 +18,7 @@ import { useSessionStore } from '../../sessions/stores/session'
 import { useSettingsStore } from '../stores/settings'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 import WorkspaceView from './WorkspaceView.vue'
+import { MIN_RIGHT_PANEL_WIDTH } from '../../../../shared/preferences-api'
 
 const preferencesStore = usePreferencesStore()
 const projectStore = useProjectStore()
@@ -42,6 +43,15 @@ let layoutObserver: ResizeObserver | null = null
 const rightPanelAvailableWidth = computed(() => Math.max(
   0,
   bodyWidth.value - (isNarrowWindow.value ? 0 : sidebarOccupiedWidth.value) - 320 - 24
+))
+
+/** 右侧面板是否真的占了一列：与 RightPanel 内部的 panelCollapsed 同一口径（偏好展开且分到的最小宽度够用），
+     设置页打开时它不渲染。会话快照用这个值做互斥，而不是自己猜偏好。 */
+const rightPanelVisible = computed(() => (
+  preferencesReady.value
+  && !settingsOpen.value
+  && rightPanelOpen.value
+  && rightPanelAvailableWidth.value >= MIN_RIGHT_PANEL_WIDTH
 ))
 
 /** 按实际侧栏占宽计算，折叠过渡期间也逐帧跟随，不抢占中间工作区。 */
@@ -153,7 +163,7 @@ onUnmounted(() => {
       <main class="app-workspace" :class="{ 'is-workspace': !settingsOpen }">
         <SettingsView v-if="settingsOpen" />
         <div v-show="!settingsOpen" class="flex min-h-0 min-w-0 flex-1 flex-col">
-          <WorkspaceView :composer-focus-token="composerFocusToken" />
+          <WorkspaceView :composer-focus-token="composerFocusToken" :right-panel-visible="rightPanelVisible" />
         </div>
       </main>
 
