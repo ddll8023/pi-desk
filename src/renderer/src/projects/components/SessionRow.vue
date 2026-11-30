@@ -60,7 +60,7 @@ function onContextMenu(event: MouseEvent): void {
     </span>
     <AppButton
       variant="unstyled" class="sidebar-tree-item is-session"
-      :aria-current="current ? 'true' : undefined"
+      :aria-current="current ? 'page' : undefined"
       :title="title" :disabled="busy"
       @click="emit('open')"
     >

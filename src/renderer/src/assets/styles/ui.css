@@ -557,11 +557,11 @@ input.text-control {
     --sidebar-muted: #737b83;
     --sidebar-line: #e6e8e7;
     --sidebar-focus: var(--color-desk-accent);
-    /* 单个项目的会话列表高度上限：8 行（8×32px 行高 + 7×4px 间隔）；超出在该项目内滚动。 */
-    --sidebar-session-list-max-height: 284px;
+    /* 单个项目的会话列表高度上限：8 行（8×36px 行高 + 7×4px 间隔）；超出在该项目内滚动。 */
+    --sidebar-session-list-max-height: 316px;
     --sidebar-duration-hover: 140ms;
-    --sidebar-duration-collapse: 290ms;
-    --sidebar-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --sidebar-duration-collapse: 240ms;
+    --sidebar-ease: cubic-bezier(0.32, 0.72, 0, 1);
   }
 @media (prefers-color-scheme: dark) {
     .app-sidebar,
@@ -578,13 +578,13 @@ input.text-control {
 .app-sidebar button:disabled,
   .project-sidebar-menu button:disabled {
     cursor: not-allowed;
-    opacity: 0.5;
+    opacity: 0.42;
   }
 .app-sidebar button:focus-visible,
   .project-sidebar-menu:focus-visible,
   .project-sidebar-menu button:focus-visible {
     outline: 2px solid var(--sidebar-focus);
-    outline-offset: -2px;
+    outline-offset: 2px;
   }
 .app-sidebar.is-collapsed :is(.sidebar-tree-copy, .sidebar-session-title, .sidebar-session-chip, .sidebar-session-meta, .project-sidebar-heading, .project-sidebar-add, .sidebar-footer-label, .sidebar-empty, .sidebar-notice, .sidebar-list-notice, .sidebar-load-more) {
     opacity: 0;

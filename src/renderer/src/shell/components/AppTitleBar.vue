@@ -16,6 +16,7 @@ import { runtimeStageText } from '../../sessions/runtime-stage-text'
 import { useSessionStore } from '../../sessions/stores/session'
 import { useSessionViewStore } from '../../sessions/stores/session-view'
 import AppButton from '../../ui/AppButton.vue'
+import AppTooltip from '../../ui/AppTooltip.vue'
 
 defineProps<{
   readonly sidebarCollapsed: boolean
@@ -274,23 +275,27 @@ watch(navEntries, () => {
         返回对话
       </AppButton>
 
-      <AppButton
+      <AppTooltip
         v-else
-        variant="unstyled"
-        class="app-titlebar-toggle"
-        :aria-expanded="!sidebarCollapsed"
-        :aria-label="sidebarCollapsed ? '展开导航栏' : '收起导航栏'"
-        :title="sidebarCollapsed ? '展开导航栏' : '收起导航栏'"
-        :disabled="sidebarToggleDisabled"
-        @click="emit('toggleSidebar')"
+        :label="sidebarCollapsed ? '展开导航栏' : '收起导航栏'"
+        placement="bottom"
       >
-        <!-- 导航栏图标：外框加左列，展开时左列填实；与右侧面板开关同一套画法，左右对称。 -->
-        <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect v-if="!sidebarCollapsed" x="4" y="6" width="4.4" height="12" rx="1" fill="currentColor" stroke="none" />
-          <rect x="3" y="4" width="18" height="16" rx="2.5" />
-          <path d="M9 4v16" />
-        </svg>
-      </AppButton>
+        <AppButton
+          variant="unstyled"
+          class="app-titlebar-toggle"
+          :aria-expanded="!sidebarCollapsed"
+          :aria-label="sidebarCollapsed ? '展开导航栏' : '收起导航栏'"
+          :disabled="sidebarToggleDisabled"
+          @click="emit('toggleSidebar')"
+        >
+          <!-- 导航栏图标：外框加左列，展开时左列填实；与右侧面板开关同一套画法，左右对称。 -->
+          <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect v-if="!sidebarCollapsed" x="4" y="6" width="4.4" height="12" rx="1" fill="currentColor" stroke="none" />
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <path d="M9 4v16" />
+          </svg>
+        </AppButton>
+      </AppTooltip>
 
       <span class="app-titlebar-app-name">Pi Desktop</span>
 
@@ -350,23 +355,27 @@ watch(navEntries, () => {
         {{ runtimeStatus.label }}
       </span>
 
-      <AppButton
+      <AppTooltip
         v-if="!settingsMode"
-        variant="unstyled"
-        class="app-titlebar-toggle"
-        :aria-expanded="rightPanelOpen"
-        :aria-label="rightPanelOpen ? '收起右侧面板' : '展开右侧面板'"
-        :title="rightPanelOpen ? '收起右侧面板' : '展开右侧面板'"
-        :disabled="sidebarToggleDisabled"
-        @click="emit('toggleRightPanel')"
+        :label="rightPanelOpen ? '收起右侧面板' : '展开右侧面板'"
+        placement="bottom"
       >
-        <!-- 右侧面板图标：外框加右列，展开时右列填实；与左侧导航栏图标同一套画法，一眼看出管的是哪一侧。 -->
-        <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect v-if="rightPanelOpen" x="15.6" y="6" width="4.4" height="12" rx="1" fill="currentColor" stroke="none" />
-          <rect x="3" y="4" width="18" height="16" rx="2.5" />
-          <path d="M15 4v16" />
-        </svg>
-      </AppButton>
+        <AppButton
+          variant="unstyled"
+          class="app-titlebar-toggle"
+          :aria-expanded="rightPanelOpen"
+          :aria-label="rightPanelOpen ? '收起右侧面板' : '展开右侧面板'"
+          :disabled="sidebarToggleDisabled"
+          @click="emit('toggleRightPanel')"
+        >
+          <!-- 右侧面板图标：外框加右列，展开时右列填实；与左侧导航栏图标同一套画法，一眼看出管的是哪一侧。 -->
+          <svg class="panel-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect v-if="rightPanelOpen" x="15.6" y="6" width="4.4" height="12" rx="1" fill="currentColor" stroke="none" />
+            <rect x="3" y="4" width="18" height="16" rx="2.5" />
+            <path d="M15 4v16" />
+          </svg>
+        </AppButton>
+      </AppTooltip>
     </div>
 
     <!-- 对话导航面板：顶栏下挂式命令面板，点遮罩或 Esc 收起；按新的在前列出本会话每一轮用户输入，

@@ -601,117 +601,119 @@ onBeforeUnmount(() => {
         </AppButton>
       </header>
 
-      <LayoutGroup id="sidebar-tree">
-        <!-- `layout-scroll` 让共享选中背景在容器滚动时仍量到正确位置。 -->
-        <Motion as="div" layout-scroll class="sidebar-tree-scroll scroll-area" :aria-busy="projectBusy || projectView.phase === 'loading'">
-          <p v-if="projectStorageNotice" role="status" class="sidebar-notice is-warning">{{ projectStorageNotice }}</p>
-          <p v-if="projectActionError" role="alert" class="sidebar-notice is-error">{{ projectActionError.message }}</p>
-          <p v-if="sessionActionError" role="alert" class="sidebar-notice is-error">{{ sessionActionError.message }}</p>
-          <p v-if="sessionRunsStore.releaseError !== null" role="alert" class="sidebar-notice is-error">{{ sessionRunsStore.releaseError }}</p>
+      <nav class="sidebar-nav" aria-label="项目与会话">
+        <LayoutGroup id="sidebar-tree">
+          <!-- `layout-scroll` 让共享选中背景在容器滚动时仍量到正确位置。 -->
+          <Motion as="div" layout-scroll class="sidebar-tree-scroll scroll-area" :aria-busy="projectBusy || projectView.phase === 'loading'">
+            <p v-if="projectStorageNotice" role="status" class="sidebar-notice is-warning">{{ projectStorageNotice }}</p>
+            <p v-if="projectActionError" role="alert" class="sidebar-notice is-error">{{ projectActionError.message }}</p>
+            <p v-if="sessionActionError" role="alert" class="sidebar-notice is-error">{{ sessionActionError.message }}</p>
+            <p v-if="sessionRunsStore.releaseError !== null" role="alert" class="sidebar-notice is-error">{{ sessionRunsStore.releaseError }}</p>
 
-          <p v-if="projectView.phase === 'loading'" role="status" class="sidebar-empty">正在读取项目列表…</p>
-          <div v-else-if="projectView.phase === 'error'" class="sidebar-empty">
-            <p role="alert" class="sidebar-error">{{ projectView.error.message }}</p>
-            <AppButton variant="unstyled" class="project-sidebar-add" @click="projectStore.initialize()">重试</AppButton>
-          </div>
-          <p v-else-if="projects.length === 0" class="sidebar-empty">尚无项目，从上方添加项目目录。</p>
-          <TransitionGroup v-else name="sidebar-list" tag="ul" class="sidebar-tree" :css="projectListMotion">
-            <li v-for="node in nodes" :key="node.project.id">
-              <ProjectRow
-                :node="node" :busy="projectBusy"
-                :menu-open="isProjectMenuOpen(node.project.id)"
-                :selection-transition="selectionTransition"
-                @toggle="toggleProject(node)"
-                @set-expanded="setProjectExpanded(node, $event)"
-                @select="selectProject(node)"
-                @create-session="createSessionIn(node)"
-                @menu-request="(event, toggle) => openMenu({ kind: 'project', node }, event, toggle)"
-                @row-keydown="onRowKeydown({ kind: 'project', node }, $event)"
-              />
+            <p v-if="projectView.phase === 'loading'" role="status" class="sidebar-empty">正在读取项目列表…</p>
+            <div v-else-if="projectView.phase === 'error'" class="sidebar-empty">
+              <p role="alert" class="sidebar-error">{{ projectView.error.message }}</p>
+              <AppButton variant="unstyled" class="project-sidebar-add" @click="projectStore.initialize()">重试</AppButton>
+            </div>
+            <p v-else-if="projects.length === 0" class="sidebar-empty">尚无项目，从上方添加项目目录。</p>
+            <TransitionGroup v-else name="sidebar-list" tag="ul" class="sidebar-tree" :css="projectListMotion">
+              <li v-for="node in nodes" :key="node.project.id">
+                <ProjectRow
+                  :node="node" :busy="projectBusy"
+                  :menu-open="isProjectMenuOpen(node.project.id)"
+                  :selection-transition="selectionTransition"
+                  @toggle="toggleProject(node)"
+                  @set-expanded="setProjectExpanded(node, $event)"
+                  @select="selectProject(node)"
+                  @create-session="createSessionIn(node)"
+                  @menu-request="(event, toggle) => openMenu({ kind: 'project', node }, event, toggle)"
+                  @row-keydown="onRowKeydown({ kind: 'project', node }, $event)"
+                />
 
-              <!-- 展开折叠用 0fr→1fr 过渡；折叠后内容不可聚焦，也不进入无障碍树。 -->
-              <div
-                class="sidebar-tree-children"
-                :class="{ 'is-expanded': node.expanded }"
-                :id="childrenId(node)"
-                :inert="!node.expanded"
-              >
-                <div class="sidebar-tree-children-inner">
-                  <!-- 读取失败只在没有可显示内容时顶替列表；已有列表时错误另起一行，不让列表折叠。 -->
-                  <div v-if="node.view.phase === 'error'" class="sidebar-empty is-nested">
-                    <p role="alert" class="sidebar-error">{{ node.view.error.message }}</p>
-                    <AppButton variant="unstyled" class="project-sidebar-add" @click="sessionStore.ensureLoaded(node.project.path, true)">重试</AppButton>
-                  </div>
-                  <p v-if="!hasSessionRows(node) && node.view.phase === 'loading'" role="status" class="sidebar-empty is-nested">正在读取会话…</p>
-                  <p v-else-if="!hasSessionRows(node) && node.view.phase !== 'error'" class="sidebar-empty is-nested">
-                    还没有保存的会话，开始对话后会显示在这里。
-                  </p>
-                  <ul v-if="hasSessionRows(node)" class="sidebar-session-list sidebar-session-scroll scroll-area" :ref="element => registerSessionScroller(node.project.id, element)" @scroll="onSessionScroll(node)">
-                    <li v-for="row in visibleSessionsOf(node).sessions" :key="row.session.sessionId">
-                      <SessionRow
-                        :title="row.title" :meta="row.meta" :badge="row.badge" :chip="row.chip"
-                        :forked-from="row.forkedFrom" :current="isCurrentSession(node, row.session)"
-                        :selection-layout-id="selectionLayoutId(node)"
-                        :selection-transition="selectionTransition"
-                        :busy="sessionBusy" :menu-open="isSessionMenuOpen(row.session.sessionId)"
-                        :has-menu="!row.pending || row.needsRelease"
-                        @open="openSessionRow(node, row)"
-                        @menu-request="(event, toggle) => openMenu({ kind: 'session', projectPath: node.project.path, session: row.session, pending: row.pending }, event, toggle)"
-                        @row-keydown="onRowKeydown({ kind: 'session', projectPath: node.project.path, session: row.session, pending: row.pending }, $event)"
-                      />
-                    </li>
-                    <!-- 尚未绑定会话的运行实例：没有会话身份也没有文件条目，单独列一行才能被看到和切回。 -->
-                    <li v-for="run in visibleSessionsOf(node).unboundRuns" :key="`unbound-${run.runId}`">
-                      <SessionRow
-                        :title="run.title" :meta="run.meta" :badge="run.badge" :chip="run.chip"
-                        :forked-from="null" :current="false"
-                        :selection-layout-id="selectionLayoutId(node)"
-                        :selection-transition="selectionTransition"
-                        :busy="sessionBusy" :menu-open="false" :has-menu="false"
-                        @open="focusUnboundRun(node)"
-                      />
-                    </li>
-                  </ul>
-                  <p v-if="node.skipped > 0" role="status" class="sidebar-list-notice is-nested">
-                    已跳过 {{ node.skipped }} 个无法读取或不属于该项目的文件。
-                  </p>
-                  <!-- 默认折叠态的展开入口：超过 3 条且未展开时显示 -->
-                  <AppButton
-                    v-if="canExpandSessions(node)"
-                    variant="unstyled" class="sidebar-load-more"
-                    @click="expandSessions(node.project.id)"
-                  >
-                    展开更多 (还有 {{ hiddenSessionCount(node) }} 条)
-                  </AppButton>
-                  <!-- 本地会话已全部展示后（包括总数 ≤ 3 或已展开）：更早会话的分页加载入口 -->
-                  <template v-if="!canExpandSessions(node)">
-                    <AppButton
-                      v-if="node.remaining > 0 && !node.windowFull"
-                      variant="unstyled" class="sidebar-load-more"
-                      :disabled="node.loadingMore"
-                      @click="requestMoreSessions(node)"
-                    >
-                      {{ node.loadingMore ? '正在加载…' : `还有 ${node.remaining} 条更早的会话` }}
-                    </AppButton>
-                    <!-- 到窗口上限后不再加载：把原因写清楚，不让入口默默失效。 -->
-                    <p v-else-if="node.remaining > 0" role="status" class="sidebar-list-notice is-nested">
-                      已加载最近 {{ MAX_SESSION_WINDOW }} 条会话，更早的会话未加载。
+                <!-- 展开折叠用 0fr→1fr 过渡；折叠后内容不可聚焦，也不进入无障碍树。 -->
+                <div
+                  class="sidebar-tree-children"
+                  :class="{ 'is-expanded': node.expanded }"
+                  :id="childrenId(node)"
+                  :inert="!node.expanded"
+                >
+                  <div class="sidebar-tree-children-inner">
+                    <!-- 读取失败只在没有可显示内容时顶替列表；已有列表时错误另起一行，不让列表折叠。 -->
+                    <div v-if="node.view.phase === 'error'" class="sidebar-empty is-nested">
+                      <p role="alert" class="sidebar-error">{{ node.view.error.message }}</p>
+                      <AppButton variant="unstyled" class="project-sidebar-add" @click="sessionStore.ensureLoaded(node.project.path, true)">重试</AppButton>
+                    </div>
+                    <p v-if="!hasSessionRows(node) && node.view.phase === 'loading'" role="status" class="sidebar-empty is-nested">正在读取会话…</p>
+                    <p v-else-if="!hasSessionRows(node) && node.view.phase !== 'error'" class="sidebar-empty is-nested">
+                      还没有保存的会话，开始对话后会显示在这里。
                     </p>
-                    <!-- 展开后如果会话数超过 3 条，提供收起入口 -->
+                    <ul v-if="hasSessionRows(node)" class="sidebar-session-list sidebar-session-scroll scroll-area" :ref="element => registerSessionScroller(node.project.id, element)" @scroll="onSessionScroll(node)">
+                      <li v-for="row in visibleSessionsOf(node).sessions" :key="row.session.sessionId">
+                        <SessionRow
+                          :title="row.title" :meta="row.meta" :badge="row.badge" :chip="row.chip"
+                          :forked-from="row.forkedFrom" :current="isCurrentSession(node, row.session)"
+                          :selection-layout-id="selectionLayoutId(node)"
+                          :selection-transition="selectionTransition"
+                          :busy="sessionBusy" :menu-open="isSessionMenuOpen(row.session.sessionId)"
+                          :has-menu="!row.pending || row.needsRelease"
+                          @open="openSessionRow(node, row)"
+                          @menu-request="(event, toggle) => openMenu({ kind: 'session', projectPath: node.project.path, session: row.session, pending: row.pending }, event, toggle)"
+                          @row-keydown="onRowKeydown({ kind: 'session', projectPath: node.project.path, session: row.session, pending: row.pending }, $event)"
+                        />
+                      </li>
+                      <!-- 尚未绑定会话的运行实例：没有会话身份也没有文件条目，单独列一行才能被看到和切回。 -->
+                      <li v-for="run in visibleSessionsOf(node).unboundRuns" :key="`unbound-${run.runId}`">
+                        <SessionRow
+                          :title="run.title" :meta="run.meta" :badge="run.badge" :chip="run.chip"
+                          :forked-from="null" :current="false"
+                          :selection-layout-id="selectionLayoutId(node)"
+                          :selection-transition="selectionTransition"
+                          :busy="sessionBusy" :menu-open="false" :has-menu="false"
+                          @open="focusUnboundRun(node)"
+                        />
+                      </li>
+                    </ul>
+                    <p v-if="node.skipped > 0" role="status" class="sidebar-list-notice is-nested">
+                      已跳过 {{ node.skipped }} 个无法读取或不属于该项目的文件。
+                    </p>
+                    <!-- 默认折叠态的展开入口：超过 3 条且未展开时显示 -->
                     <AppButton
-                      v-if="canCollapseSessions(node)"
+                      v-if="canExpandSessions(node)"
                       variant="unstyled" class="sidebar-load-more"
-                      @click="collapseSessions(node.project.id)"
+                      @click="expandSessions(node.project.id)"
                     >
-                      收起会话
+                      展开更多 (还有 {{ hiddenSessionCount(node) }} 条)
                     </AppButton>
-                  </template>
+                    <!-- 本地会话已全部展示后（包括总数 ≤ 3 或已展开）：更早会话的分页加载入口 -->
+                    <template v-if="!canExpandSessions(node)">
+                      <AppButton
+                        v-if="node.remaining > 0 && !node.windowFull"
+                        variant="unstyled" class="sidebar-load-more"
+                        :disabled="node.loadingMore"
+                        @click="requestMoreSessions(node)"
+                      >
+                        {{ node.loadingMore ? '正在加载…' : `还有 ${node.remaining} 条更早的会话` }}
+                      </AppButton>
+                      <!-- 到窗口上限后不再加载：把原因写清楚，不让入口默默失效。 -->
+                      <p v-else-if="node.remaining > 0" role="status" class="sidebar-list-notice is-nested">
+                        已加载最近 {{ MAX_SESSION_WINDOW }} 条会话，更早的会话未加载。
+                      </p>
+                      <!-- 展开后如果会话数超过 3 条，提供收起入口 -->
+                      <AppButton
+                        v-if="canCollapseSessions(node)"
+                        variant="unstyled" class="sidebar-load-more"
+                        @click="collapseSessions(node.project.id)"
+                      >
+                        收起会话
+                      </AppButton>
+                    </template>
+                  </div>
                 </div>
-              </div>
-            </li>
-          </TransitionGroup>
-        </Motion>
-      </LayoutGroup>
+              </li>
+            </TransitionGroup>
+          </Motion>
+        </LayoutGroup>
+      </nav>
 
       <footer class="project-sidebar-footer">
         <AppButton

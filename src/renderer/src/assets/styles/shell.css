@@ -396,7 +396,7 @@
   }
 .app-titlebar-toggle:disabled {
     cursor: not-allowed;
-    opacity: 0.5;
+    opacity: 0.42;
   }
 /* 设置页的返回入口：占侧栏开关的位置，用文字说明去往哪里；高度与面板开关一致，不让标题栏跳动。 */
 .app-titlebar-back {

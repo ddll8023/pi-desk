@@ -67,7 +67,7 @@ function onContextMenu(event: MouseEvent): void {
     </AppButton>
     <AppButton
       variant="unstyled" class="sidebar-tree-item is-project"
-      :aria-current="node.current ? 'true' : undefined"
+      :aria-current="node.current ? 'page' : undefined"
       :title="`${node.project.name}\n${node.project.path}`" :disabled="busy"
       @click="emit('select')"
     >

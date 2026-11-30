@@ -42,6 +42,14 @@
     width: 12px;
     height: 12px;
   }
+/* 导航地标：项目与会话树包在 nav 里，屏幕阅读器可按地标跳转，不依赖逐个 Tab。
+   自身只做纵向伸缩，滚动仍由内层 .sidebar-tree-scroll 承担。 */
+.sidebar-nav {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 0;
+    flex-direction: column;
+  }
 /* 树只有一个滚动容器：项目与会话在同一列里滚动，切换项目不再让两个列表各自跳动。 */
 .sidebar-tree-scroll {
     width: 100%;
@@ -53,7 +61,8 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
-    padding: 0 8px 8px;
+    /* 顶部 2px：focus-visible 的 outline-offset 是 +2px，容器 overflow 会裁掉首行的上边框。 */
+    padding: 2px 8px 8px;
   }
 .sidebar-tree,
   .sidebar-session-list {
@@ -104,7 +113,7 @@
     display: grid;
     min-width: 0;
     align-items: center;
-    border-radius: var(--radius-desk-sm);
+    border-radius: var(--radius-desk-md);
     padding-right: 4px;
     transition: background-color var(--sidebar-duration-hover) ease;
   }
@@ -114,7 +123,7 @@
   }
 .sidebar-tree-row.is-session {
     grid-template-columns: 16px minmax(0, 1fr) auto;
-    min-height: 32px;
+    min-height: 36px;
   }
 .sidebar-tree-row:is(:hover, :focus-within, .is-menu-open) {
     background: var(--sidebar-hover);
@@ -184,7 +193,7 @@
     align-items: center;
     gap: 8px;
     border: 0;
-    border-radius: var(--radius-desk-sm);
+    border-radius: var(--radius-desk-md);
     color: var(--sidebar-ink);
     text-align: left;
   }
@@ -194,7 +203,7 @@
     padding: 4px 8px 4px 4px;
   }
 .sidebar-tree-item.is-session {
-    min-height: 32px;
+    min-height: 36px;
     /* 左侧 0：状态槽已经占位，再加内边距会把标题推得太远；右侧留给时间与悬停操作。 */
     padding: 4px 8px 4px 0;
     gap: 4px;
@@ -209,7 +218,7 @@
   }
 /*
    * 运行状态标记：形状承担主要区分（旋转环／实心点／中性点），颜色是第二通道。
-   * 实心点用 20% 同色光晕，让它在 32px 行高里与旋转环的视觉重量相当。
+   * 实心点用 20% 同色光晕，让它在 36px 行高里与旋转环的视觉重量相当。
    */
 .sidebar-status-mark {
     display: inline-flex;
