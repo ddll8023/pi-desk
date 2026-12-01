@@ -1,11 +1,12 @@
 <!-- 供应商条目编辑弹窗：承载 models.json 条目的新增与编辑，表单由 ProviderDefinitionSection 提供。
      未保存的改动不叠加第二层弹窗：关闭请求先在本弹窗内切换确认视图，Escape 只回退本层；
-     关闭后把焦点还给打开它的元素，键盘用户不会落回页面顶部。 -->
+     焦点移入、Tab 循环、背景 inert 与关闭归还由 use-dialog-focus 统一提供。 -->
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useModelsConfigStore } from '../stores/models-config'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 import ProviderDefinitionSection from './ProviderDefinitionSection.vue'
 
 const props = defineProps<{
@@ -34,8 +35,6 @@ const section = ref<InstanceType<typeof ProviderDefinitionSection> | null>(null)
 const titleId = useId()
 /** 未保存确认视图：与表单同层切换，不产生第二层焦点陷阱。 */
 const confirmingDiscard = ref(false)
-/** 打开前的焦点元素；关闭后把焦点还给它。 */
-let opener: HTMLElement | null = null
 
 const title = computed(() => {
   if (confirmingDiscard.value) return '放弃未保存的改动？'
@@ -67,53 +66,26 @@ function submit(): void {
 }
 
 /** 面板内可聚焦元素；隐藏的确认视图不参与循环。 */
-function focusableElements(): HTMLElement[] {
-  const root = panel.value
-  if (root === null) return []
-  const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-  return [...root.querySelectorAll<HTMLElement>(selector)]
-    .filter((element) => element.offsetParent !== null)
-}
-
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    // 只关闭本层：确认视图先退回编辑，再按一次才请求关闭。
-    event.stopPropagation()
-    if (confirmingDiscard.value) confirmingDiscard.value = false
-    else requestClose()
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusableElements()
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (first === undefined || last === undefined) return
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || active === panel.value)) {
-    event.preventDefault()
-    last.focus()
-    return
-  }
-  if (!event.shiftKey && active === last) {
-    event.preventDefault()
-    first.focus()
-  }
+  if (event.key !== 'Escape') return
+  // 只关闭本层：确认视图先退回编辑，再按一次才请求关闭。
+  event.stopPropagation()
+  if (confirmingDiscard.value) confirmingDiscard.value = false
+  else requestClose()
 }
 
-// 打开时接管 Escape 与焦点，关闭时立即归还，避免同一页面多个实例重复响应。
+// 打开时接管 Escape，关闭时解绑；焦点与背景隔离交给 useDialogFocus，避免同一页面多个实例重复响应。
+useDialogFocus(() => props.open, panel, () => panel.value)
+
 watch(
   () => props.open,
   (open) => {
     if (open) {
-      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       confirmingDiscard.value = false
       window.addEventListener('keydown', onKeydown)
-      void nextTick(() => panel.value?.focus())
       return
     }
     window.removeEventListener('keydown', onKeydown)
-    opener?.focus()
-    opener = null
   },
   { immediate: true }
 )

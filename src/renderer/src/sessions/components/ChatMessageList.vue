@@ -1,6 +1,6 @@
 <!-- 待发送消息独立于权威投影展示；有限核对后区分等待与结果未确认，保留原输入并在正式消息到达后交接。
      原位新建时保持消息区挂载与阅读留底，但隐藏旧内容、暂停旧会话操作并收起浮层。
-     消息区：按投影渲染、粘底与对话内跳转；承接用户消息回退确认与修改提交，回退会新建会话（列表折叠为一条），项目文件不回退；回退将提示词回填输入框，图片及绑定说明恢复到独立资料区；修改重试在没能重发时交回修改后的提示词与原图片资料。
+     消息区：按投影渲染、粘底与对话内跳转；承接用户消息回退与修改提交，回退直接执行、不弹二次确认，完成后一次性提示已新建分支与原消息回填输入框；回退会新建会话（列表折叠为一条），项目文件不回退；回退将提示词回填输入框，图片及绑定说明恢复到独立资料区；修改重试在没能重发时交回修改后的提示词与原图片资料。
      每一轮的用户输入摘要与当前所在轮由这里发布给顶部栏的跳转列表，跳转意图也回到这里执行，滚动与折叠仍只有本组件一处权威。
      渲染与折叠都以轮为单位：当前轮与上一轮始终完整展开，更早的轮次只留用户输入、其后的 AI 回答与过程压成一行摘要（见 ChatTurnItem）；开合状态按会话保存，未手动开合时按是否为最后两轮取默认展开。
      卡片（思考、工具、技能、压缩摘要）的手动展开由子组件上报，收到后停止粘底：摘要行留在原处，内容从它下面长出来，只有外层滚动范围变大。
@@ -21,7 +21,6 @@ import type { SessionReading } from '../stores/session-view'
 import ChatTurnItem from './ChatTurnItem.vue'
 import HistoryLoadSentinel from './HistoryLoadSentinel.vue'
 import AppButton from '../../ui/AppButton.vue'
-import AlertDialog from '../../ui/AlertDialog.vue'
 import ImageAnnotationCanvas from './ImageAnnotationCanvas.vue'
 import WorktreeTaskBanner from './WorktreeTaskBanner.vue'
 import { useSessionBranchStore } from '../stores/session-branch'
@@ -117,8 +116,6 @@ const streaming = computed(() => runtimeInfo.value?.isStreaming === true)
 const logActive = computed(() => runtimeStore.logSessionId !== null)
 /** 压缩进行中：运行提示改成压缩文案，但不改变粘底与停止键的行为。 */
 const compacting = computed(() => runtimeInfo.value?.isCompacting === true)
-const pendingRewind = ref<{ request: RuntimeRewindRequest; refill: UserMessagePayload } | null>(null)
-/** 修改重试进行中：回退与重发期间用它区分提示文案。 */
 const pendingEdit = ref(false)
 /** 回退后没能恢复的附件说明；一次性展示，不常驻。 */
 const refillNotice = ref<string | null>(null)
@@ -128,7 +125,6 @@ let displayVersion = 0
 watch(() => props.hidden, (hidden) => {
   displayVersion += 1
   if (hidden) {
-    pendingRewind.value = null
     historyIntent.value = false
     activeNavId.value = null
     chatNavigation.clear(sessionViewStore.key)
@@ -156,7 +152,6 @@ const rewindBlockReason = computed<string | null>(() => {
   return null
 })
 const canRewind = computed(() => rewindBlockReason.value === null)
-const rewindDetail = computed(() => '回退会新建一条会话分支继续，原消息文本将恢复至输入框。已经发生的文件修改不会撤销。')
 
 /** 目标消息的可提交内容（文本与可还原附件）；目标已不在投影里时返回 null，调用方据此不发起回退。 */
 function userMessagePayloadOf(messageId: string): UserMessagePayload | null {
@@ -185,7 +180,7 @@ function handBack(refill: UserMessagePayload, action: '回退' | '修改重试')
   }, 8_000)
 }
 
-/** 发起确认时固定目标（运行实例、代际与会话），分别捕获提示词与图片资料；用户确认前不会改变历史。 */
+/** 发起回退时固定目标（运行实例、代际与会话），分别捕获提示词与图片资料。 */
 function requestRewind(messageId: string): void {
   if (!canRewind.value || runtimeView.value.phase !== 'ready') return
   const runId = runtimeView.value.snapshot.runId
@@ -194,7 +189,17 @@ function requestRewind(messageId: string): void {
   if (runId === null || runtimeId === null || sessionId == null) return
   const refill = userMessagePayloadOf(messageId)
   if (refill === null) return
-  pendingRewind.value = { request: { runId, runtimeId, sessionId, messageId, revertCode: true }, refill }
+  void rewindNow({ runId, runtimeId, sessionId, messageId, revertCode: true }, refill)
+}
+
+/** 回退完成后的一次性提示：新建分支、原消息已交回输入，文件修改不随回退撤销。 */
+function showRewindNotice(): void {
+  refillNotice.value = '已回退：新建了会话分支，原消息已恢复到输入框；已经发生的文件修改不会撤销。'
+  if (refillNoticeTimer !== null) clearTimeout(refillNoticeTimer)
+  refillNoticeTimer = setTimeout(() => {
+    refillNotice.value = null
+    refillNoticeTimer = null
+  }, 8_000)
 }
 
 /** 直接回退：成功后按提示词与图片资料各自的编辑位置交回原输入；仅权威成功才刷新会话列表。 */
@@ -213,14 +218,14 @@ function archiveAffectedBranches(targetMessageId: string): void {
   }
 }
 
-async function confirmRewind(): Promise<void> {
-  const pending = pendingRewind.value
-  pendingRewind.value = null
-  if (pending === null || !canRewind.value) return
-  archiveAffectedBranches(pending.request.messageId)
+async function rewindNow(request: RuntimeRewindRequest, refill: UserMessagePayload): Promise<void> {
+  if (!canRewind.value) return
+  archiveAffectedBranches(request.messageId)
   const version = displayVersion
-  if (!await runtimeStore.rewind(pending.request) || version !== displayVersion) return
-  handBack(pending.refill, '回退')
+  if (!await runtimeStore.rewind(request) || version !== displayVersion) return
+  handBack(refill, '回退')
+  // 回退新建分支、原分支可在分支切换里找回，所以不弹二次确认；改成一次性提示说明文件修改不随之撤销。
+  if (refill.skippedImages === 0) showRewindNotice()
   await sessionStore.refresh()
 }
 
@@ -786,7 +791,6 @@ watch(() => promptView.value.phase, (next, previous) => {
 })
 watch(conversationKey, () => {
   historyIntent.value = false
-  pendingRewind.value = null
   activeNavId.value = null
   // 同一会话重绑（Runtime 代际变化）没有可恢复的位置：继续贴底，不停在历史开头。
   if (!stickToBottom.value && pendingRestore === null) jumpToBottom()
@@ -932,16 +936,6 @@ onBeforeUnmount(() => {
     </div>
 
     <WorktreeTaskBanner />
-
-    <AlertDialog
-      :open="!props.hidden && pendingRewind !== null"
-      title="回退到这条消息之前？"
-      description="当前对话将回到这条用户消息发送之前；该消息及后续内容不再显示在新分支中。"
-      :detail="rewindDetail"
-      confirm-label="确认回退"
-      @confirm="confirmRewind"
-      @cancel="pendingRewind = null"
-    />
 
     <div v-if="!stickToBottom" class="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
       <AppButton variant="compact" class="pointer-events-auto" @click="jumpToBottom">

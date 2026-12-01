@@ -326,13 +326,38 @@ watch(() => props.document, doc => {
         @update:model-value="target = $event"
       />
       <p v-if="targets.length === 0" class="text-xs">请先打开或新建同项目对话。</p>
-      <label v-if="elementAvailable" class="flex items-center gap-2 text-xs"><input v-model="includeElement" type="checkbox" :disabled="busy" />附带元素结构与样式</label>
+      <button
+        v-if="elementAvailable"
+        type="button"
+        role="checkbox"
+        class="check-cell"
+        :aria-checked="includeElement"
+        :disabled="busy"
+        @click="includeElement = !includeElement"
+      >
+        <span class="check-mark" :class="{ 'is-on': includeElement }" aria-hidden="true">
+          <svg v-if="includeElement" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+        </span>
+        <span>附带元素结构与样式</span>
+      </button>
       <details v-if="includeElement && elementAvailable && document.element" class="text-xs">
         <summary>查看将交付的元素上下文</summary>
         <p v-if="document.element.warning">{{ document.element.warning }}</p>
         <pre class="whitespace-pre-wrap break-all">{{ document.element.html }}{{ '\n' + document.element.styles }}</pre>
       </details>
-      <label class="flex items-center gap-2 text-xs"><input v-model="includeUrl" type="checkbox" :disabled="busy" />附带网页地址</label>
+      <button
+        type="button"
+        role="checkbox"
+        class="check-cell"
+        :aria-checked="includeUrl"
+        :disabled="busy"
+        @click="includeUrl = !includeUrl"
+      >
+        <span class="check-mark" :class="{ 'is-on': includeUrl }" aria-hidden="true">
+          <svg v-if="includeUrl" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+        </span>
+        <span>附带网页地址</span>
+      </button>
       <p v-if="includeUrl" class="text-xs break-all">{{ document.url }}</p>
       <p class="text-xs text-[var(--color-desk-ink-muted)]">请确认画面和上下文不包含不希望分享的内容。</p>
       <AppButton :disabled="busy || !targets.some(item => item.id === target)" variant="primary" @click="deliver">{{ busy ? '正在生成图片…' : '确认加入草稿' }}</AppButton>

@@ -6,6 +6,7 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from 'pdfjs
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { renderAsync } from 'docx-preview'
 import FileDocumentOutline, { type DocumentOutlineItem } from './FileDocumentOutline.vue'
+import AppTooltip from '../../ui/AppTooltip.vue'
 import type {
   ProjectFileDocContent,
   ProjectFileDocxContent,
@@ -637,32 +638,38 @@ onBeforeUnmount(() => {
         >
           适应宽度
         </button>
-        <button
-          type="button"
-          class="file-document-btn"
-          :disabled="zoomIndex <= 0"
-          title="缩小"
-          @click="zoomOut"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          class="file-document-btn file-document-zoom-val"
-          title="重置缩放 (100%)"
-          @click="resetZoom"
-        >
-          {{ fitWidth && docType === 'pdf' ? '自适应' : zoomPercent }}
-        </button>
-        <button
-          type="button"
-          class="file-document-btn"
-          :disabled="zoomIndex >= zoomLevels.length - 1"
-          title="放大"
-          @click="zoomIn"
-        >
-          +
-        </button>
+        <AppTooltip label="缩小" mode="floating">
+          <button
+            type="button"
+            class="file-document-btn"
+            :disabled="zoomIndex <= 0"
+            aria-label="缩小"
+            @click="zoomOut"
+          >
+            −
+          </button>
+        </AppTooltip>
+        <AppTooltip label="重置缩放（100%）" mode="floating">
+          <button
+            type="button"
+            class="file-document-btn file-document-zoom-val"
+            aria-label="重置缩放"
+            @click="resetZoom"
+          >
+            {{ fitWidth && docType === 'pdf' ? '自适应' : zoomPercent }}
+          </button>
+        </AppTooltip>
+        <AppTooltip label="放大" mode="floating">
+          <button
+            type="button"
+            class="file-document-btn"
+            :disabled="zoomIndex >= zoomLevels.length - 1"
+            aria-label="放大"
+            @click="zoomIn"
+          >
+            +
+          </button>
+        </AppTooltip>
       </div>
     </header>
 

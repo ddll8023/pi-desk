@@ -9,7 +9,7 @@
   新建时标识由主进程分配，界面不提供标识输入——标识即目录名且创建后不可改。
 -->
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { MAX_TEAM_DISPLAY_NAME_LENGTH, MAX_TEAM_SUMMARY_LENGTH } from '../../../../shared/teams-api'
 import type { TeamSaveRequest } from '../../../../shared/teams-api'
 import type { SessionExpertView } from '../../../../shared/session-api'
@@ -17,6 +17,7 @@ import { useExpertStore } from '../stores/expert'
 import { useTeamStore } from '../stores/team'
 import AppButton from '../../ui/AppButton.vue'
 import AppSelect from '../../ui/AppSelect.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
   /** 弹层由父级常驻挂载，`open` 控制进入/退出与焦点、快捷键生命周期。 */
@@ -34,8 +35,6 @@ const expertStore = useExpertStore()
 const panel = ref<HTMLElement | null>(null)
 const titleId = useId()
 const leadGroupId = useId()
-/** 打开前的焦点元素；关闭后把焦点还给它。 */
-let opener: HTMLElement | null = null
 
 const displayName = ref('')
 const summary = ref('')
@@ -81,9 +80,8 @@ const canSave = computed(() => !saving.value
   && leadExpertId.value !== ''
   && memberExpertIds.value.length > 0)
 
-function toggleMember(expertId: string, event: Event): void {
+function toggleMember(expertId: string, checked: boolean): void {
   if (expertId === leadExpertId.value) return
-  const checked = event.target instanceof HTMLInputElement && event.target.checked
   const current = memberExpertIds.value
   memberExpertIds.value = checked
     ? [...current.filter(id => id !== expertId), expertId]
@@ -129,20 +127,19 @@ async function loadForm(teamId: string | null): Promise<void> {
   loading.value = false
 }
 
-/** 打开时决定是否要回填；关闭时解绑快捷键并把焦点还回去。 */
+// 焦点移入、Tab 循环、背景 inert 与关闭归还统一由 useDialogFocus 负责；这里只保留 Escape 语义与表单回填。
+useDialogFocus(() => props.open, panel, () => panel.value)
+
+/** 打开时决定是否要回填；关闭时解绑快捷键。 */
 watch(
   () => props.open,
   (open) => {
     if (open) {
-      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       window.addEventListener('keydown', onKeydown)
-      void nextTick(() => panel.value?.focus())
       void loadForm(props.teamId)
       return
     }
     window.removeEventListener('keydown', onKeydown)
-    opener?.focus()
-    opener = null
   },
   { immediate: true }
 )
@@ -171,35 +168,10 @@ async function submit(): Promise<void> {
 }
 
 /** 面板内可聚焦元素；Tab 只在弹窗内循环。 */
-function focusableElements(): HTMLElement[] {
-  const root = panel.value
-  if (root === null) return []
-  const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-  return [...root.querySelectorAll<HTMLElement>(selector)]
-    .filter((element) => element.offsetParent !== null)
-}
-
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    emit('cancel')
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusableElements()
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (first === undefined || last === undefined) return
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || active === panel.value)) {
-    event.preventDefault()
-    last.focus()
-    return
-  }
-  if (!event.shiftKey && active === last) {
-    event.preventDefault()
-    first.focus()
-  }
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  emit('cancel')
 }
 </script>
 
@@ -293,20 +265,25 @@ function onKeydown(event: KeyboardEvent): void {
                   <p class="text-2xs text-desk-muted">已选 {{ memberExpertIds.length }} 名</p>
                   <ul class="max-h-56 space-y-1 overflow-y-auto scroll-area">
                     <li v-for="expert in memberRows" :key="expert.id">
-                      <label class="flex items-start gap-2 text-xs" :class="{ 'opacity-50': expert.id === leadExpertId }">
-                        <input
-                          type="checkbox"
-                          :checked="memberExpertIds.includes(expert.id)"
-                          :disabled="saving || loading || expert.id === leadExpertId"
-                          @change="toggleMember(expert.id, $event)"
-                        >
+                      <button
+                        type="button"
+                        role="checkbox"
+                        class="check-cell w-full items-start text-left"
+                        :class="{ 'opacity-50': expert.id === leadExpertId }"
+                        :aria-checked="memberExpertIds.includes(expert.id)"
+                        :disabled="saving || loading || expert.id === leadExpertId"
+                        @click="toggleMember(expert.id, !memberExpertIds.includes(expert.id))"
+                      >
+                        <span class="check-mark mt-0.5" :class="{ 'is-on': memberExpertIds.includes(expert.id) }" aria-hidden="true">
+                          <svg v-if="memberExpertIds.includes(expert.id)" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+                        </span>
                         <span class="min-w-0">
                           <span class="font-medium">{{ expert.displayName }}</span>
                           <span class="ml-1 font-mono text-2xs text-desk-muted">{{ expert.id }}</span>
                           <span v-if="expert.id === leadExpertId" class="ml-1 text-2xs text-desk-muted">（当前团长）</span>
                           <span class="block text-2xs text-desk-muted">{{ expert.summary }}</span>
                         </span>
-                      </label>
+                      </button>
                     </li>
                     <li v-if="memberRows.length === 0" class="text-xs text-desk-muted">
                       没有匹配的专家；先到专家列表新建或派生一位。

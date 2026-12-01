@@ -9,6 +9,7 @@ import { useAuthStore } from '../stores/auth'
 import { useRuntimeStore } from '../../sessions/stores/runtime'
 import { copyText } from '../../ui/clipboard'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
   readonly open: boolean
@@ -110,14 +111,6 @@ async function copyDetail(): Promise<void> {
   detailCopyLabel.value = await copyText(detail) ? '已复制' : '复制失败'
 }
 
-function focusableElements(): HTMLElement[] {
-  const root = panel.value
-  if (root === null) return []
-  return [...root.querySelectorAll<HTMLElement>(
-    'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), summary, a[href], [tabindex]:not([tabindex="-1"])'
-  )].filter((element) => !element.matches(':disabled') && element.getClientRects().length > 0)
-}
-
 function focusPrompt(): void {
   const root = panel.value
   if (root === null) return
@@ -127,34 +120,17 @@ function focusPrompt(): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.preventDefault()
-    event.stopPropagation()
-    close()
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusableElements()
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (first === undefined || last === undefined) {
-    event.preventDefault()
-    panel.value?.focus()
-    return
-  }
-  const current = document.activeElement
-  if (!panel.value?.contains(current)) {
-    event.preventDefault()
-    if (event.shiftKey) last.focus()
-    else first.focus()
-  } else if (event.shiftKey && (current === first || current === panel.value)) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && (current === last || current === panel.value)) {
-    event.preventDefault()
-    first.focus()
-  }
+  if (event.key !== 'Escape') return
+  event.preventDefault()
+  event.stopPropagation()
+  close()
 }
+
+// 焦点移入、Tab 循环、背景 inert 与关闭归还统一由 useDialogFocus 提供；初始落点在首个可输入的 prompt 控件上。
+useDialogFocus(() => props.open, panel, () => {
+  focusPrompt()
+  return null
+})
 
 watch(() => props.open, (open) => {
   if (open) {
@@ -165,14 +141,16 @@ watch(() => props.open, (open) => {
     detailCopyLabel.value = '复制技术细节'
     window.addEventListener('keydown', onKeydown, true)
     void nextTick(focusPrompt)
-  } else {
-    clearInput()
-    window.removeEventListener('keydown', onKeydown, true)
-    if (opener?.isConnected) opener.focus()
-    else if (openerFallback?.isConnected) openerFallback.focus()
-    opener = null
-    openerFallback = null
+    return
   }
+  clearInput()
+  window.removeEventListener('keydown', onKeydown, true)
+  // 统一的焦点归还在 useDialogFocus 里：原触发元素被卸载时它不抢焦点，这里补回供应商行触发器。
+  if (opener === null || !opener.isConnected) {
+    if (openerFallback?.isConnected === true) openerFallback.focus()
+  }
+  opener = null
+  openerFallback = null
 }, { immediate: true })
 
 watch(() => prompt.value?.promptId, () => {

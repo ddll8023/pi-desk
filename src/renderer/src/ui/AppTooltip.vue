@@ -3,9 +3,10 @@
      floating 用于 Teleport 出去且自身绝对定位的元素：包裹层不生成盒子，气泡固定定位并按实测坐标摆放。
      显示延迟 400ms、隐藏即时：划过一排图标按钮时不会多个提示排队亮起；键盘聚焦不等延迟。
      触发元素的 aria-describedby 由组件注入，名称仍由调用方的 aria-label 提供，屏幕阅读器读的是它。
+     hidden 供自身带展开态的触发元素使用：置 true 时气泡立即收起且不再响应悬停与聚焦，避免与浮层抢位置。
      触屏没有 hover 可依赖，这类设备不渲染气泡。 -->
 <script setup lang="ts">
-import { cloneVNode, computed, onUnmounted, ref, useId, useSlots, type VNode } from 'vue'
+import { cloneVNode, computed, onUnmounted, ref, useId, useSlots, watch, type VNode } from 'vue'
 
 /** 悬停显示延迟；隐藏不设延迟，鼠标移开立即消失。 */
 const SHOW_DELAY_MS = 400
@@ -14,9 +15,12 @@ const props = withDefaults(defineProps<{
   readonly label: string
   readonly placement?: 'top' | 'bottom'
   readonly mode?: 'inline' | 'floating'
+  /** 触发元素自身带展开态时置 true：气泡让位给浮层，不再显示。 */
+  readonly hidden?: boolean
 }>(), {
   placement: 'top',
-  mode: 'inline'
+  mode: 'inline',
+  hidden: false
 })
 
 const slots = useSlots()
@@ -76,7 +80,7 @@ function reveal(): void {
 }
 
 function scheduleShow(delay: number): void {
-  if (hoverless) return
+  if (hoverless || props.hidden) return
   if (showTimer !== null) window.clearTimeout(showTimer)
   if (delay <= 0) {
     showTimer = null
@@ -102,6 +106,11 @@ onUnmounted(() => {
   if (showTimer !== null) window.clearTimeout(showTimer)
   window.removeEventListener('keydown', onKeydown)
 })
+
+// 从「隐藏」变成「显示」不需要主动做什么；反向立即收起，避免气泡与自带的展开浮层同时在场。
+watch(() => props.hidden, (hidden) => {
+  if (hidden) hide()
+})
 </script>
 
 <template>
@@ -117,7 +126,7 @@ onUnmounted(() => {
       <component :is="node" />
     </template>
     <span
-      v-if="!hoverless && (!floating || visible)"
+      v-if="!hoverless && !props.hidden && (!floating || visible)"
       :id="tipId"
       role="tooltip"
       :style="bubbleStyle"

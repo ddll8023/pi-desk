@@ -630,7 +630,7 @@ onMounted(() => {
       <summary>
         <span class="disclosure" aria-hidden="true"></span>
         <span>加载诊断</span>
-        <span class="chip">{{ issueRows.length }}</span>
+        <span class="count-badge">{{ issueRows.length }}</span>
       </summary>
       <div class="fold-group-body">
         <ul class="space-y-1.5">

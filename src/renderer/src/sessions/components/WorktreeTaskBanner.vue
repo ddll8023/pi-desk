@@ -129,9 +129,45 @@ async function handleConfirmDiscard(): Promise<void> {
     <template #body>
       <div class="mt-3 space-y-2 text-xs text-neutral-400">
         <p v-if="worktreeStatus">当前未提交文件：{{ worktreeStatus.changedCount }}；未跟踪文件：{{ worktreeStatus.untrackedCount }}。这不是任务累计差异。</p>
-        <label class="flex items-center gap-2"><input v-model="deleteAfterMerge" type="checkbox" :disabled="busy"><span>合入成功后清理任务工作树与临时分支</span></label>
-        <label class="flex items-center gap-2"><input v-model="squashMerge" type="checkbox" :disabled="busy"><span>压缩为单个提交（Squash）</span></label>
-        <label class="flex items-center gap-2"><input v-model="closeMergeTerminals" type="checkbox" :disabled="busy"><span>允许关闭任务与合入目标工作区的运行终端（当前 {{ mergeTerminalCount }} 个）</span></label>
+        <button
+          type="button"
+          role="checkbox"
+          class="check-cell"
+          :aria-checked="deleteAfterMerge"
+          :disabled="busy"
+          @click="deleteAfterMerge = !deleteAfterMerge"
+        >
+          <span class="check-mark" :class="{ 'is-on': deleteAfterMerge }" aria-hidden="true">
+            <svg v-if="deleteAfterMerge" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+          </span>
+          <span>合入成功后清理任务工作树与临时分支</span>
+        </button>
+        <button
+          type="button"
+          role="checkbox"
+          class="check-cell"
+          :aria-checked="squashMerge"
+          :disabled="busy"
+          @click="squashMerge = !squashMerge"
+        >
+          <span class="check-mark" :class="{ 'is-on': squashMerge }" aria-hidden="true">
+            <svg v-if="squashMerge" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+          </span>
+          <span>压缩为单个提交（Squash）</span>
+        </button>
+        <button
+          type="button"
+          role="checkbox"
+          class="check-cell"
+          :aria-checked="closeMergeTerminals"
+          :disabled="busy"
+          @click="closeMergeTerminals = !closeMergeTerminals"
+        >
+          <span class="check-mark" :class="{ 'is-on': closeMergeTerminals }" aria-hidden="true">
+            <svg v-if="closeMergeTerminals" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+          </span>
+          <span>允许关闭任务与合入目标工作区的运行终端（当前 {{ mergeTerminalCount }} 个）</span>
+        </button>
         <p>有未保存编辑或执行中会话时拒绝合入；空闲会话先停止运行并保留历史。</p>
         <p v-if="mergeError" class="text-rose-400" role="alert">{{ mergeError }}</p>
       </div>
@@ -146,7 +182,19 @@ async function handleConfirmDiscard(): Promise<void> {
     @confirm="handleConfirmDiscard" @cancel="discardDialogOpen = false"
   >
     <template #body>
-      <label class="flex items-center gap-2 text-xs"><input v-model="closeDiscardTerminals" type="checkbox" :disabled="busy"><span>允许关闭本任务的运行终端（当前 {{ worktreeStatus?.runningTerminals ?? 0 }} 个）</span></label>
+      <button
+        type="button"
+        role="checkbox"
+        class="check-cell"
+        :aria-checked="closeDiscardTerminals"
+        :disabled="busy"
+        @click="closeDiscardTerminals = !closeDiscardTerminals"
+      >
+        <span class="check-mark" :class="{ 'is-on': closeDiscardTerminals }" aria-hidden="true">
+          <svg v-if="closeDiscardTerminals" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+        </span>
+        <span>允许关闭本任务的运行终端（当前 {{ worktreeStatus?.runningTerminals ?? 0 }} 个）</span>
+      </button>
       <p v-if="discardError" class="text-rose-400" role="alert">{{ discardError }}</p>
     </template>
   </AlertDialog>

@@ -3,6 +3,7 @@
 import { computed, nextTick, watch } from 'vue'
 import { useAnchoredPopup } from '../../ui/anchored-popup'
 import AppSegmented from '../../ui/AppSegmented.vue'
+import AppTooltip from '../../ui/AppTooltip.vue'
 import { PREVIEW_FONT_SIZES } from '../stores/project-editor'
 import type { MarkdownSurfaceState } from '../file-markdown-view'
 
@@ -74,11 +75,13 @@ function toggleFrontmatter(): void { emit('frontmatter', !props.showFrontmatter)
           @update:model-value="changeSize"
         />
       </div>
-      <button
-        ref="trigger" type="button" class="file-reader-tool"
-        aria-haspopup="dialog" :aria-expanded="isOpen" aria-label="阅读选项" title="阅读选项"
-        :disabled="!active" @click="openOptions"
-      >⋯</button>
+      <AppTooltip label="阅读选项" mode="floating" :hidden="isOpen">
+        <button
+          ref="trigger" type="button" class="file-reader-tool"
+          aria-haspopup="dialog" :aria-expanded="isOpen" aria-label="阅读选项"
+          :disabled="!active" @click="openOptions"
+        >⋯</button>
+      </AppTooltip>
     </div>
     <Teleport to="body">
       <div

@@ -221,7 +221,7 @@ onBeforeUnmount(() => {
     <details v-if="state?.devices.length" class="settings-section">
       <summary class="lan-devices-summary">
         <span class="settings-section-title">已配对设备</span>
-        <span class="chip">{{ state.devices.length }}</span>
+        <span class="count-badge">{{ state.devices.length }}</span>
       </summary>
       <div v-for="device in state.devices" :key="device.id" class="lan-device-row">
         <div class="min-w-0">

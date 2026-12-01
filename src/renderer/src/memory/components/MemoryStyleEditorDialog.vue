@@ -2,10 +2,11 @@
      保存总是带上本条 ID 作为替换目标：名称不变时覆盖本条，改名时替换本条并落成新 ID。
      原句样本逐字保留，手工补录的样本来源会话记为 manual。 -->
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { MEMORY_STYLE_NAME_MAX, MEMORY_STYLE_POINTS_MAX, MEMORY_STYLE_QUOTE_MAX, MEMORY_STYLE_SAMPLE_MAX, MEMORY_STYLE_SCENE_MAX } from '../../../../shared/memory-api'
 import type { MemoryStyleReadRecord } from '../../../../shared/memory-api'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 import { saveMemoryStyle } from '../services/memory'
 
 const props = defineProps<{
@@ -33,8 +34,6 @@ let nextSampleKey = 0
 
 const panel = ref<HTMLElement | null>(null)
 const titleId = useId()
-/** 打开前的焦点元素；关闭后把焦点还给触发它的「编辑」按钮。 */
-let opener: HTMLElement | null = null
 
 const name = ref('')
 const scene = ref('')
@@ -126,49 +125,24 @@ function requestClose(): void {
 }
 
 /** 面板内可聚焦元素；Tab 只在弹窗内循环，与 aria-modal 一致。 */
-function focusableElements(): HTMLElement[] {
-  const root = panel.value
-  if (root === null) return []
-  const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-  return [...root.querySelectorAll<HTMLElement>(selector)].filter(element => element.offsetParent !== null)
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  requestClose()
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    requestClose()
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusableElements()
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (first === undefined || last === undefined) return
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || active === panel.value)) {
-    event.preventDefault()
-    last.focus()
-    return
-  }
-  if (!event.shiftKey && active === last) {
-    event.preventDefault()
-    first.focus()
-  }
-}
+// 焦点移入、Tab 循环、背景 inert 与关闭归还统一由 useDialogFocus 负责，组件只接 Escape。
+useDialogFocus(() => props.open, panel, () => panel.value)
 
 watch(
   () => props.open,
   open => {
     if (open) {
-      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       reset()
       window.addEventListener('keydown', onKeydown)
-      void nextTick(() => panel.value?.focus())
-    } else {
-      window.removeEventListener('keydown', onKeydown)
-      opener?.focus()
-      opener = null
+      return
     }
+    window.removeEventListener('keydown', onKeydown)
   }
 )
 

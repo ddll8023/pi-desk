@@ -1,6 +1,7 @@
 <!-- 文档大纲侧边栏组件：统一呈现 PDF、DOCX 与 DOC 文档的书签与标题大纲，支持多级树折叠、当前条目高亮与快速定位。 -->
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import AppTooltip from '../../ui/AppTooltip.vue'
 
 export interface DocumentOutlineItem {
   readonly id: string
@@ -94,17 +95,18 @@ function onClickItem(item: DocumentOutlineItem): void {
         </svg>
         文档大纲
       </span>
-      <button
-        type="button"
-        class="file-document-toc-close"
-        title="收起大纲"
-        aria-label="收起大纲"
-        @click="emit('close')"
-      >
-        <svg viewBox="0 0 16 16" fill="currentColor" class="w-3.5 h-3.5" aria-hidden="true">
-          <path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.75.75 0 1 1 1.06 1.06L9.06 8l3.22 3.22a.75.75 0 1 1-1.06 1.06L8 9.06l-3.22 3.22a.75.75 0 0 1-1.06-1.06L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06z"/>
-        </svg>
-      </button>
+      <AppTooltip label="收起大纲" mode="floating">
+        <button
+          type="button"
+          class="file-document-toc-close"
+          aria-label="收起大纲"
+          @click="emit('close')"
+        >
+          <svg viewBox="0 0 16 16" fill="currentColor" class="w-3.5 h-3.5" aria-hidden="true">
+            <path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.75.75 0 1 1 1.06 1.06L9.06 8l3.22 3.22a.75.75 0 1 1-1.06 1.06L8 9.06l-3.22 3.22a.75.75 0 0 1-1.06-1.06L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06z"/>
+          </svg>
+        </button>
+      </AppTooltip>
     </header>
 
     <div ref="listRef" class="file-document-toc-list scroll-area">

@@ -97,7 +97,15 @@ const teamDefinitionReady = ref(!teamUpdating.value)
 const teamBackfillError = ref('')
 
 /** 写入范围三态（仅更新模式）：不限制、只读、指定路径，与专家编辑对话框同一口径，靠单选区分不靠留空推断。 */
-const writeScopeMode = ref<'unrestricted' | 'readonly' | 'paths'>('readonly')
+type WriteScopeMode = 'unrestricted' | 'readonly' | 'paths'
+
+const WRITE_SCOPE_MODE_OPTIONS = [
+  { value: 'unrestricted', label: '不限制' },
+  { value: 'readonly', label: '只读' },
+  { value: 'paths', label: '指定路径' }
+] as const
+
+const writeScopeMode = ref<WriteScopeMode>('readonly')
 const writeScopePaths = ref('')
 const writeScopeError = ref('')
 
@@ -769,8 +777,8 @@ function toggleMember(id: string, checked: boolean): void {
 }
 
 /** 勾选事件转成员增减：instanceof 收窄放脚本里做，模板表达式拿不到 DOM 类型。 */
-function onMemberToggle(id: string, event: Event): void {
-  toggleMember(id, event.target instanceof HTMLInputElement && event.target.checked)
+function onMemberToggle(id: string, checked: boolean): void {
+  toggleMember(id, checked)
 }
 
 /** 保存团队草案：成员名单里团长已由选择动作排除，这里再按当前团长过滤一次。 */
@@ -854,7 +862,7 @@ async function saveTeamDefinition(): Promise<void> {
           <textarea
             id="present-card-edit-body"
             v-model="bodyInput"
-            class="present-card-edit-body"
+            class="text-control-inline present-card-edit-body"
             rows="6"
             spellcheck="false"
             :disabled="busy || savedExpertId !== null || savedTeamId !== null"
@@ -883,19 +891,22 @@ async function saveTeamDefinition(): Promise<void> {
           <span class="present-card-scope-label">成员</span>
           <ul class="present-card-team-list">
             <li v-for="row in expertRows" :key="row.id" class="present-card-team-row">
-              <label class="present-card-team-check">
-                <input
-                  type="checkbox"
-                  class="present-card-candidate-check"
-                  :checked="memberIds.includes(row.id)"
-                  :disabled="row.id === leadExpertId || busy || savedTeamId !== null"
-                  :aria-label="`选择 ${row.label} 为成员`"
-                  @change="onMemberToggle(row.id, $event)"
-                />
+              <button
+                type="button"
+                role="checkbox"
+                class="present-card-team-check"
+                :aria-checked="memberIds.includes(row.id)"
+                :disabled="row.id === leadExpertId || busy || savedTeamId !== null"
+                :aria-label="`选择 ${row.label} 为成员`"
+                @click="onMemberToggle(row.id, !memberIds.includes(row.id))"
+              >
+                <span class="check-mark" :class="{ 'is-on': memberIds.includes(row.id) }" aria-hidden="true">
+                  <svg v-if="memberIds.includes(row.id)" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+                </span>
                 <span class="present-card-team-name">{{ row.label }}</span>
                 <span v-if="row.tag !== ''" class="present-card-team-tag">{{ row.tag }}</span>
                 <span v-if="row.unavailable" class="present-card-team-unavailable">当前不可用</span>
-              </label>
+              </button>
             </li>
           </ul>
         </div>
@@ -998,7 +1009,7 @@ async function saveTeamDefinition(): Promise<void> {
           <textarea
             id="present-card-scope-input"
             v-model="scopeInput"
-            class="present-card-scope-input"
+            class="text-control-inline present-card-scope-input"
             rows="2"
             spellcheck="false"
             :disabled="busy || savedExpertId !== null"
@@ -1007,24 +1018,19 @@ async function saveTeamDefinition(): Promise<void> {
         </p>
         <div v-else class="present-card-scope-edit">
           <span class="present-card-scope-label">写入范围</span>
-          <div class="present-card-scope-modes" role="radiogroup" aria-label="写入范围口径">
-            <label class="present-card-scope-mode">
-              <input v-model="writeScopeMode" type="radio" value="unrestricted" :disabled="busy || savedExpertId !== null" />
-              不限制
-            </label>
-            <label class="present-card-scope-mode">
-              <input v-model="writeScopeMode" type="radio" value="readonly" :disabled="busy || savedExpertId !== null" />
-              只读
-            </label>
-            <label class="present-card-scope-mode">
-              <input v-model="writeScopeMode" type="radio" value="paths" :disabled="busy || savedExpertId !== null" />
-              指定路径
-            </label>
-          </div>
+          <AppSegmented
+            id="present-card-scope-mode"
+            class="present-card-scope-modes"
+            label="写入范围口径"
+            :options="WRITE_SCOPE_MODE_OPTIONS"
+            :model-value="writeScopeMode"
+            :disabled="busy || savedExpertId !== null"
+            @update:model-value="writeScopeMode = $event as WriteScopeMode"
+          />
           <textarea
             v-if="writeScopeMode === 'paths'"
             v-model="writeScopePaths"
-            class="present-card-scope-input"
+            class="text-control-inline present-card-scope-input"
             rows="2"
             spellcheck="false"
             :disabled="busy || savedExpertId !== null"
@@ -1049,13 +1055,19 @@ async function saveTeamDefinition(): Promise<void> {
           :class="{ 'is-incomplete': !candidateComplete(edit) }"
         >
           <div class="present-card-candidate-head">
-            <input
-              v-model="edit.checked"
-              type="checkbox"
+            <button
+              type="button"
+              role="checkbox"
               class="present-card-candidate-check"
+              :aria-checked="edit.checked"
               :disabled="busy || savedMemoryCount !== null"
               :aria-label="`更新候选 ${edit.index + 1}`"
-            />
+              @click="edit.checked = !edit.checked"
+            >
+              <span class="check-mark" :class="{ 'is-on': edit.checked }" aria-hidden="true">
+                <svg v-if="edit.checked" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+              </span>
+            </button>
             <AppSelect
               :id="`present-card-candidate-type-${edit.index}`"
               class="present-card-candidate-type"
@@ -1227,22 +1239,19 @@ async function saveTeamDefinition(): Promise<void> {
   font-size: var(--text-2xs);
   color: var(--color-desk-muted);
 }
+/* 写入范围输入：只留尺寸与等宽排版，边框、圆角、表面与 placeholder 由 .text-control-inline 统一。 */
 .present-card-scope-input {
   min-width: 0;
   flex: 1 1 auto;
   resize: vertical;
   padding: 0.25rem 0.375rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   line-height: 1.5;
 }
 .present-card-scope-input:disabled {
-  color: var(--color-desk-muted);
-  background: var(--color-desk-surface-subtle);
+  cursor: not-allowed;
+  opacity: 0.65;
 }
 /* 更新模式的编辑面：与写入范围同一行式布局，正文用多行输入吃满剩余宽度。 */
 .present-card-editable {
@@ -1275,36 +1284,28 @@ async function saveTeamDefinition(): Promise<void> {
   font-size: 0.75rem;
   line-height: 1.5;
 }
+/* 正文编辑框：尺寸与行高留在场景类，边框与表面由 .text-control-inline 统一。 */
 .present-card-edit-body {
   min-width: 0;
   flex: 1 1 auto;
   resize: vertical;
   padding: 0.25rem 0.375rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
   line-height: 1.6;
 }
-/* 写入范围三态：单选一行铺开，指定路径时下方出现路径输入。 */
+.present-card-edit-body:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+/* 写入范围三态：三项短标签用分段控制器平铺，指定路径时下方出现路径输入。 */
 .present-card-scope-edit {
   display: flex;
   flex-direction: column;
   gap: 0.375rem;
 }
 .present-card-scope-modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-}
-.present-card-scope-mode {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  font-size: 0.6875rem;
-  color: var(--color-desk-ink);
+  align-self: flex-start;
 }
 /* 团队草案段：与文件段同一面板基调；团长单选占满一行，成员按清单逐行勾选。 */
 .present-card-team {
@@ -1351,8 +1352,21 @@ async function saveTeamDefinition(): Promise<void> {
   align-items: center;
   gap: 0.375rem;
   min-height: 1.375rem;
+  /* 整行是 role="checkbox" 的按钮：去掉按钮默认边框、底色与内边距。 */
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
   font-size: 0.75rem;
   color: var(--color-desk-ink);
+}
+.present-card-team-check:focus-visible {
+  outline: 2px solid var(--color-desk-accent);
+  outline-offset: 2px;
+}
+.present-card-team-check:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 .present-card-team-name {
   overflow-wrap: anywhere;
@@ -1484,9 +1498,14 @@ async function saveTeamDefinition(): Promise<void> {
   gap: 0.375rem;
 }
 .present-card-candidate-check {
+  display: inline-flex;
   flex: none;
+  align-items: center;
   margin: 0;
-  accent-color: var(--color-desk-accent);
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
 }
 .present-card-candidate-type {
   flex: none;

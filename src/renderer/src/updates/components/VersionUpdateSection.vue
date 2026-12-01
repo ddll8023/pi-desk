@@ -212,12 +212,6 @@ async function copyUpdateCommand(): Promise<void> {
   copied.value = await copyText(UPDATE_COMMAND)
 }
 
-/** 复选框的取值：非 input 事件按未勾选处理，与服务层重建普通载荷的写法一致。 */
-function inputChecked(event: Event): boolean {
-  const target = event.target
-  return target instanceof HTMLInputElement ? target.checked : false
-}
-
 /** 保存自动更新开关：保存失败时由 store 保留原值，页面按未变化展示并给出原因。 */
 function toggleAutoUpdate(enabled: boolean): void {
   void preferencesStore.saveExtensionAutoUpdate(enabled)
@@ -468,14 +462,17 @@ function toggleAutoUpdate(enabled: boolean): void {
             {{ copied ? '已复制' : `复制 ${UPDATE_COMMAND}` }}
           </AppButton>
         </div>
-        <label class="mt-2 flex items-start gap-2 text-xs">
-          <input
-            type="checkbox"
-            class="mt-0.5"
-            :checked="extensionAutoUpdate"
-            :disabled="autoUpdateView.phase === 'saving'"
-            @change="toggleAutoUpdate(inputChecked($event))"
-          >
+        <button
+          type="button"
+          role="checkbox"
+          class="mt-2 flex items-start gap-2 text-left text-xs"
+          :aria-checked="extensionAutoUpdate"
+          :disabled="autoUpdateView.phase === 'saving'"
+          @click="toggleAutoUpdate(!extensionAutoUpdate)"
+        >
+          <span class="check-mark mt-0.5" :class="{ 'is-on': extensionAutoUpdate }" aria-hidden="true">
+            <svg v-if="extensionAutoUpdate" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+          </span>
           <span>
             启动时自动更新扩展
             <span class="text-desk-muted">
@@ -483,7 +480,7 @@ function toggleAutoUpdate(enabled: boolean): void {
               手动检查不会触发自动更新。
             </span>
           </span>
-        </label>
+        </button>
         <p v-if="autoUpdateError !== null" role="alert" class="status-notice status-notice-error mt-2">
           保存自动更新开关失败：{{ autoUpdateError }}
         </p>

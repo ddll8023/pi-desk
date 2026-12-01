@@ -1,11 +1,12 @@
 <!-- 画像编辑对话框：改作用域、依据、标题与正文。
      领域锁定（引擎只允许同领域替换），保存等价于「新增一条并替换旧条目」；来源记录沿用原条目，已不存在的来源在保存时剔除并如实提示，本页不编辑来源。 -->
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { onUnmounted, ref, useId, watch } from 'vue'
 import { MEMORY_CONTENT_MAX, MEMORY_PROFILE_DOMAINS, MEMORY_PROFILE_TITLE_MAX } from '../../../../shared/memory-api'
 import type { MemoryProfileBasis, MemoryProfileDomain, MemoryProfileReadRecord } from '../../../../shared/memory-api'
 import { MEMORY_BASIS_OPTIONS, MEMORY_DOMAIN_LABELS } from '../labels'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 import { saveMemoryProfile } from '../services/memory'
 
 const props = defineProps<{
@@ -17,8 +18,6 @@ const emit = defineEmits<{ cancel: []; saved: [result: { readonly droppedSources
 
 const panel = ref<HTMLElement | null>(null)
 const titleId = useId()
-/** 打开前的焦点元素；关闭后把焦点还给触发它的「编辑」按钮。 */
-let opener: HTMLElement | null = null
 
 const scope = ref<'global' | 'domain'>('global')
 const basis = ref<MemoryProfileBasis>('explicit')
@@ -79,49 +78,24 @@ function requestClose(): void {
 }
 
 /** 面板内可聚焦元素；Tab 只在弹窗内循环，与 aria-modal 一致。 */
-function focusableElements(): HTMLElement[] {
-  const root = panel.value
-  if (root === null) return []
-  const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-  return [...root.querySelectorAll<HTMLElement>(selector)].filter(element => element.offsetParent !== null)
+function onKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  requestClose()
 }
 
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    requestClose()
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusableElements()
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (first === undefined || last === undefined) return
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || active === panel.value)) {
-    event.preventDefault()
-    last.focus()
-    return
-  }
-  if (!event.shiftKey && active === last) {
-    event.preventDefault()
-    first.focus()
-  }
-}
+// 焦点移入、Tab 循环、背景 inert 与关闭归还统一由 useDialogFocus 负责，组件只接 Escape。
+useDialogFocus(() => props.open, panel, () => panel.value)
 
 watch(
   () => props.open,
   open => {
     if (open) {
-      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       reset()
       window.addEventListener('keydown', onKeydown)
-      void nextTick(() => panel.value?.focus())
-    } else {
-      window.removeEventListener('keydown', onKeydown)
-      opener?.focus()
-      opener = null
+      return
     }
+    window.removeEventListener('keydown', onKeydown)
   }
 )
 

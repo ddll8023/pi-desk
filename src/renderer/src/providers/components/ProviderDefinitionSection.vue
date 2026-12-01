@@ -69,11 +69,6 @@ function inputValue(event: Event): string {
   return ''
 }
 
-function inputChecked(event: Event): boolean {
-  const target = event.target
-  return target instanceof HTMLInputElement ? target.checked : false
-}
-
 /** 解析当前原始 JSON；失败或不是对象时返回 null，表单据此禁用。 */
 const parsedDraft = computed<Record<string, unknown> | null>(() => {
   try {
@@ -567,24 +562,32 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
             @input="writeModelField(index, 'name', inputValue($event))"
           >
           <div class="flex items-center gap-4 pt-1 text-xs">
-            <label class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                :checked="modelFlag(index, 'reasoning')"
-                :disabled="!formReady"
-                @change="writeModelFlag(index, 'reasoning', inputChecked($event))"
-              >
-              推理模型
-            </label>
-            <label class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                :checked="modelHasImage(index)"
-                :disabled="!formReady"
-                @change="writeModelImage(index, inputChecked($event))"
-              >
-              支持图片输入
-            </label>
+            <button
+              type="button"
+              role="checkbox"
+              class="check-cell"
+              :aria-checked="modelFlag(index, 'reasoning')"
+              :disabled="!formReady"
+              @click="writeModelFlag(index, 'reasoning', !modelFlag(index, 'reasoning'))"
+            >
+              <span class="check-mark" :class="{ 'is-on': modelFlag(index, 'reasoning') }" aria-hidden="true">
+                <svg v-if="modelFlag(index, 'reasoning')" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+              </span>
+              <span>推理模型</span>
+            </button>
+            <button
+              type="button"
+              role="checkbox"
+              class="check-cell"
+              :aria-checked="modelHasImage(index)"
+              :disabled="!formReady"
+              @click="writeModelImage(index, !modelHasImage(index))"
+            >
+              <span class="check-mark" :class="{ 'is-on': modelHasImage(index) }" aria-hidden="true">
+                <svg v-if="modelHasImage(index)" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+              </span>
+              <span>支持图片输入</span>
+            </button>
           </div>
           <label class="space-y-1">
             <span class="field-label">上下文窗口（token）</span>

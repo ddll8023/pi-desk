@@ -9,3 +9,6 @@ release/
 .venv/
 __pycache__/
 *.pyc
+
+# 组件复用审查产物（按需本地生成，不入库）
+.audit/

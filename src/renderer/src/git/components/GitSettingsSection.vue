@@ -424,29 +424,34 @@ onMounted(() => {
           <li
             v-for="item in worktrees"
             :key="item.path"
-            class="flex items-start gap-3 rounded-desk-sm border border-desk-line bg-desk-surface px-3 py-2 text-xs"
+            class="text-xs"
           >
-            <input
+            <button
               :id="worktreeDomId(item)"
-              type="checkbox"
-              class="mt-0.5"
-              :checked="selectedWorktrees.includes(item.path)"
+              type="button"
+              role="checkbox"
+              class="flex w-full items-start gap-3 rounded-desk-sm border border-desk-line bg-desk-surface px-3 py-2 text-left"
+              :aria-checked="selectedWorktrees.includes(item.path)"
               :disabled="inFlight || item.isPrunable"
-              @change="toggleWorktree(item.path, ($event.target as HTMLInputElement).checked)"
-            />
-            <label :for="worktreeDomId(item)" class="min-w-0 flex-1 cursor-pointer">
-              <span class="flex flex-wrap items-center gap-1.5">
-                <code class="truncate font-mono text-[11px]">{{ item.branch ?? '游离 HEAD' }}</code>
-                <span class="rounded-full border border-desk-line px-1.5 py-px text-2xs text-desk-muted">{{ worktreeOwnerLabel(item) }}</span>
-                <span
-                  class="rounded-full border px-1.5 py-px text-2xs"
-                  :class="item.status !== null && !item.status.isClean
-                    ? 'border-desk-danger/40 text-desk-danger'
-                    : 'border-desk-line text-desk-muted'"
-                >{{ worktreeStateLabel(item) }}</span>
+              @click="toggleWorktree(item.path, !selectedWorktrees.includes(item.path))"
+            >
+              <span class="check-mark mt-0.5" :class="{ 'is-on': selectedWorktrees.includes(item.path) }" aria-hidden="true">
+                <svg v-if="selectedWorktrees.includes(item.path)" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
               </span>
-              <span class="mt-0.5 block truncate font-mono text-2xs text-desk-muted" :title="item.path">{{ item.path }}</span>
-            </label>
+              <span class="min-w-0 flex-1">
+                <span class="flex flex-wrap items-center gap-1.5">
+                  <code class="truncate font-mono text-[11px]">{{ item.branch ?? '游离 HEAD' }}</code>
+                  <span class="rounded-full border border-desk-line px-1.5 py-px text-2xs text-desk-muted">{{ worktreeOwnerLabel(item) }}</span>
+                  <span
+                    class="rounded-full border px-1.5 py-px text-2xs"
+                    :class="item.status !== null && !item.status.isClean
+                      ? 'border-desk-danger/40 text-desk-danger'
+                      : 'border-desk-line text-desk-muted'"
+                  >{{ worktreeStateLabel(item) }}</span>
+                </span>
+                <span class="mt-0.5 block truncate font-mono text-2xs text-desk-muted" :title="item.path">{{ item.path }}</span>
+              </span>
+            </button>
           </li>
         </ul>
 
@@ -489,26 +494,31 @@ onMounted(() => {
           <li
             v-for="item in taskBranches"
             :key="item.name"
-            class="flex items-start gap-3 rounded-desk-sm border border-desk-line bg-desk-surface px-3 py-2 text-xs"
+            class="text-xs"
           >
-            <input
+            <button
               :id="branchDomId(item.name)"
-              type="checkbox"
-              class="mt-0.5"
-              :checked="selectedBranches.includes(item.name)"
+              type="button"
+              role="checkbox"
+              class="flex w-full items-start gap-3 rounded-desk-sm border border-desk-line bg-desk-surface px-3 py-2 text-left"
+              :aria-checked="selectedBranches.includes(item.name)"
               :disabled="inFlight || item.isUsedByWorktree"
-              @change="toggleBranch(item.name, ($event.target as HTMLInputElement).checked)"
-            />
-            <label :for="branchDomId(item.name)" class="min-w-0 flex-1 cursor-pointer">
-              <span class="flex flex-wrap items-center gap-1.5">
-                <code class="truncate font-mono text-[11px]">{{ item.name }}</code>
-                <span class="rounded-full border border-desk-line px-1.5 py-px text-2xs text-desk-muted">
-                  {{ item.isUsedByWorktree ? '工作树占用中' : item.isMerged ? '已合入' : '未合入' }}
-                </span>
-                <span class="text-2xs text-desk-muted">{{ formatTime(item.commitTime) }}</span>
+              @click="toggleBranch(item.name, !selectedBranches.includes(item.name))"
+            >
+              <span class="check-mark mt-0.5" :class="{ 'is-on': selectedBranches.includes(item.name) }" aria-hidden="true">
+                <svg v-if="selectedBranches.includes(item.name)" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
               </span>
-              <span class="mt-0.5 block truncate text-2xs text-desk-muted" :title="item.commitSubject">{{ item.commitSubject || '（无提交说明）' }}</span>
-            </label>
+              <span class="min-w-0 flex-1">
+                <span class="flex flex-wrap items-center gap-1.5">
+                  <code class="truncate font-mono text-[11px]">{{ item.name }}</code>
+                  <span class="rounded-full border border-desk-line px-1.5 py-px text-2xs text-desk-muted">
+                    {{ item.isUsedByWorktree ? '工作树占用中' : item.isMerged ? '已合入' : '未合入' }}
+                  </span>
+                  <span class="text-2xs text-desk-muted">{{ formatTime(item.commitTime) }}</span>
+                </span>
+                <span class="mt-0.5 block truncate text-2xs text-desk-muted" :title="item.commitSubject">{{ item.commitSubject || '（无提交说明）' }}</span>
+              </span>
+            </button>
           </li>
         </ul>
 

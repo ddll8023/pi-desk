@@ -6,13 +6,14 @@
   编辑的命令所属项目已不在列表时按路径补一项；命令文本按原样保存（不转义、不解析），写入终端时才会补回车。
 -->
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { MAX_QUICK_COMMAND_LABEL_LENGTH, MAX_QUICK_COMMAND_TEXT_LENGTH } from '../../../../shared/quick-commands-api'
 import type { QuickCommand, QuickCommandScope } from '../../../../shared/quick-commands-api'
 import { useProjectStore } from '../../projects/stores/project'
 import { useQuickCommandsStore } from '../stores/quick-commands'
 import AppButton from '../../ui/AppButton.vue'
 import AppSelect from '../../ui/AppSelect.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
   /** 弹层由父级常驻挂载，`open` 控制进入/退出与焦点、快捷键生命周期。 */
@@ -35,8 +36,6 @@ const projectStore = useProjectStore()
 
 const panel = ref<HTMLElement | null>(null)
 const titleId = useId()
-/** 打开前的焦点元素；关闭后把焦点还给它。 */
-let opener: HTMLElement | null = null
 
 const label = ref('')
 const commandText = ref('')
@@ -73,13 +72,15 @@ const projectGroups = computed(() => {
   return [{ options }]
 })
 
-/** 打开时按编辑目标或初始范围重置表单；关闭时解绑快捷键并把焦点还回去。 */
+// 焦点移入、Tab 循环、背景 inert 与关闭归还统一由 useDialogFocus 负责，组件只接 Escape。
+useDialogFocus(() => props.open, panel, () => panel.value)
+
+/** 打开时按编辑目标或初始范围重置表单；关闭时解绑快捷键。 */
 watch(
   () => props.open,
   (open) => {
     if (open) {
       const target = props.command
-      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       label.value = target?.label ?? ''
       commandText.value = target?.command ?? ''
       appendEnter.value = target?.appendEnter ?? true
@@ -88,12 +89,9 @@ watch(
         ?? (props.defaultScope === 'project' ? props.defaultProjectPath ?? '' : '')
       store.clearError()
       window.addEventListener('keydown', onKeydown)
-      void nextTick(() => panel.value?.focus())
       return
     }
     window.removeEventListener('keydown', onKeydown)
-    opener?.focus()
-    opener = null
   },
   { immediate: true }
 )
@@ -124,35 +122,10 @@ async function submit(): Promise<void> {
 }
 
 /** 面板内可聚焦元素；Tab 只在弹窗内循环。 */
-function focusableElements(): HTMLElement[] {
-  const root = panel.value
-  if (root === null) return []
-  const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-  return [...root.querySelectorAll<HTMLElement>(selector)]
-    .filter((element) => element.offsetParent !== null)
-}
-
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    emit('cancel')
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusableElements()
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (first === undefined || last === undefined) return
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || active === panel.value)) {
-    event.preventDefault()
-    last.focus()
-    return
-  }
-  if (!event.shiftKey && active === last) {
-    event.preventDefault()
-    first.focus()
-  }
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  emit('cancel')
 }
 </script>
 
@@ -205,10 +178,19 @@ function onKeydown(event: KeyboardEvent): void {
                 </label>
 
                 <div class="flex flex-wrap items-center justify-between gap-4">
-                  <label class="flex items-center gap-2 text-xs">
-                    <input v-model="appendEnter" type="checkbox" :disabled="saving">
-                    追加回车，写入后立即运行
-                  </label>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    class="check-cell"
+                    :aria-checked="appendEnter"
+                    :disabled="saving"
+                    @click="appendEnter = !appendEnter"
+                  >
+                    <span class="check-mark" :class="{ 'is-on': appendEnter }" aria-hidden="true">
+                      <svg v-if="appendEnter" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+                    </span>
+                    <span>追加回车，写入后立即运行</span>
+                  </button>
                 </div>
 
                 <div class="space-y-2">

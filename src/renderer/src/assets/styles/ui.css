@@ -267,7 +267,11 @@ input.text-control {
   }
 /* 中性小标签：会话 ID、路径、来源与占比等元信息。 */
 .chip {
-    @apply inline-flex max-w-full items-center gap-1 rounded-full border border-desk-line bg-desk-surface-subtle px-2 py-0.5 text-2xs text-desk-muted;
+    @apply inline-flex min-h-6 max-w-full items-center gap-1 rounded-full border border-desk-line bg-desk-surface-subtle px-[9px] py-0 text-[11.5px] font-medium leading-none text-desk-muted;
+  }
+/* 计数徐标：只表达数量，不带状态语义；等宽数字与中性底色，和状态标签 .chip 分开。 */
+.count-badge {
+    @apply inline-flex min-w-[18px] items-center justify-center rounded-full bg-desk-surface-subtle px-1.5 text-2xs leading-[18px] tabular-nums text-desk-muted;
   }
 /*
    * 作用域徽标：只在结构丢失处出现（搜索后的扁平清单），分组态由组头表达归属。

@@ -63,23 +63,24 @@ function toggle(model: ModelSummary): void {
     </p>
     <ul v-else class="provider-visibility__list">
       <li v-for="model in filteredModels" :key="model.id">
-        <label
+        <button
+          type="button"
+          role="checkbox"
           class="provider-visibility__row"
           :class="{ 'is-hidden': hiddenModelIds.has(model.id), 'is-disabled': disabled }"
+          :aria-checked="!hiddenModelIds.has(model.id)"
+          :disabled="disabled"
+          @click="toggle(model)"
         >
-          <input
-            type="checkbox"
-            class="provider-visibility__checkbox"
-            :checked="!hiddenModelIds.has(model.id)"
-            :disabled="disabled"
-            @change="toggle(model)"
-          >
+          <span class="check-mark" :class="{ 'is-on': !hiddenModelIds.has(model.id) }" aria-hidden="true">
+            <svg v-if="!hiddenModelIds.has(model.id)" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+          </span>
           <span class="provider-visibility__model">
             <span class="provider-visibility__name">{{ model.name ?? model.id }}</span>
             <span class="provider-visibility__id">{{ model.id }}</span>
           </span>
           <span class="provider-visibility__state">{{ hiddenModelIds.has(model.id) ? '隐藏' : '显示' }}</span>
-        </label>
+        </button>
       </li>
     </ul>
   </div>
@@ -145,6 +146,9 @@ function toggle(model: ModelSummary): void {
   background: var(--color-desk-surface);
   padding: 0.75rem;
   cursor: pointer;
+  /* 整行是 role="checkbox" 的按钮：重置按钮默认字形与对齐，内部布局仍由 grid 控制。 */
+  font: inherit;
+  text-align: left;
   transition: background-color var(--default-transition-duration) ease, border-color var(--default-transition-duration) ease;
 }
 
@@ -157,7 +161,7 @@ function toggle(model: ModelSummary): void {
   background: var(--color-desk-accent-soft);
 }
 
-.provider-visibility__row:has(input:focus-visible) {
+.provider-visibility__row:focus-visible {
   outline: 2px solid var(--color-desk-accent);
   outline-offset: 1px;
 }
@@ -165,19 +169,6 @@ function toggle(model: ModelSummary): void {
 .provider-visibility__row.is-disabled {
   border-style: dashed;
   cursor: not-allowed;
-}
-
-.provider-visibility__checkbox {
-  width: 1rem;
-  height: 1rem;
-  margin: 0;
-  accent-color: var(--color-desk-accent);
-  cursor: inherit;
-}
-
-.provider-visibility__checkbox:focus-visible {
-  outline: 2px solid var(--color-desk-accent);
-  outline-offset: 2px;
 }
 
 .provider-visibility__model {

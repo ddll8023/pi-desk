@@ -17,7 +17,7 @@
   新建时标识由主进程分配，界面不提供标识输入——标识即目录名且创建后不可改，让用户填只会填错。
 -->
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import {
   MAX_EXPERT_DISPLAY_NAME_LENGTH, MAX_EXPERT_SUMMARY_LENGTH,
   MAX_EXPERT_WRITE_SCOPE_ITEMS, normalizeExpertWriteScopeEntry
@@ -27,6 +27,7 @@ import { useExpertStore } from '../stores/expert'
 import { baseIds, restoreSelection, selectionState, toSelectionFields } from '../capability-selection'
 import { skillSourceLabel } from '../skill-source-label'
 import AppButton from '../../ui/AppButton.vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 import ExpertCapabilityPicker from './ExpertCapabilityPicker.vue'
 
 const props = defineProps<{
@@ -55,8 +56,6 @@ const panel = ref<HTMLElement | null>(null)
 const titleId = useId()
 /** 写入范围三态的单选组名，同一组只能选一项。 */
 const writeScopeGroupId = useId()
-/** 打开前的焦点元素；关闭后把焦点还给它。 */
-let opener: HTMLElement | null = null
 
 const displayName = ref('')
 const summary = ref('')
@@ -326,20 +325,19 @@ async function loadForm(expertId: string | null): Promise<void> {
   loading.value = false
 }
 
-/** 打开时决定是否要回填；关闭时解绑快捷键并把焦点还回去。 */
+// 焦点移入、Tab 循环、背景 inert 与关闭归还统一由 useDialogFocus 负责；这里只保留 Escape 语义与表单回填。
+useDialogFocus(() => props.open, panel, () => panel.value)
+
+/** 打开时决定是否要回填；关闭时解绑快捷键。 */
 watch(
   () => props.open,
   (open) => {
     if (open) {
-      opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
       window.addEventListener('keydown', onKeydown)
-      void nextTick(() => panel.value?.focus())
       void loadForm(props.expertId)
       return
     }
     window.removeEventListener('keydown', onKeydown)
-    opener?.focus()
-    opener = null
   },
   { immediate: true }
 )
@@ -401,36 +399,10 @@ async function submit(): Promise<void> {
   if (!result.ok) saveError.value = result.error.message
 }
 
-/** 面板内可聚焦元素；Tab 只在弹窗内循环。 */
-function focusableElements(): HTMLElement[] {
-  const root = panel.value
-  if (root === null) return []
-  const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
-  return [...root.querySelectorAll<HTMLElement>(selector)]
-    .filter((element) => element.offsetParent !== null)
-}
-
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    emit('cancel')
-    return
-  }
-  if (event.key !== 'Tab') return
-  const items = focusableElements()
-  const first = items[0]
-  const last = items[items.length - 1]
-  if (first === undefined || last === undefined) return
-  const active = document.activeElement
-  if (event.shiftKey && (active === first || active === panel.value)) {
-    event.preventDefault()
-    last.focus()
-    return
-  }
-  if (!event.shiftKey && active === last) {
-    event.preventDefault()
-    first.focus()
-  }
+  if (event.key !== 'Escape') return
+  event.stopPropagation()
+  emit('cancel')
 }
 </script>
 
