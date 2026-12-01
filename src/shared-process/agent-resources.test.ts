@@ -40,8 +40,7 @@ function writeFile(root: string, name: string, text: string): void {
 const BUNDLE_FILES: Readonly<Record<string, string>> = {
   'extensions/skill-guard/index.ts': 'export const guard = 1\n',
   'extensions/pi-memory/index.ts': 'export const memory = 1\n',
-  'skills/memory/SKILL.md': '# memory\n',
-  'skills/memory/engine.py': 'print(1)\n'
+  'skills/memory/SKILL.md': '# memory\n'
 }
 
 const BUNDLE_COMPONENTS = [
@@ -63,7 +62,6 @@ function writeProductBundle(root: string, mutate?: (manifest: Record<string, unk
     version: 1,
     extensions: BUNDLE_COMPONENTS.slice(0, 2),
     skills: BUNDLE_COMPONENTS.slice(2),
-    memoryEngine: 'skills/memory/engine.py',
     fingerprints,
     componentDigests
   }

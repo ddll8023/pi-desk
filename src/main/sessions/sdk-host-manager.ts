@@ -268,7 +268,7 @@ export interface SdkHostManagerOptions {
   runId: number
   /** 运行实例登记与绑定代际分配；归属项目只以登记结果为准。只读宿主使用拒绝式实现。 */
   runs: SdkHostRunRegistry
-  /** 记忆配置来源；缺省时退到只读兜底配置（关闭且无可用运行环境），扩展仍按受管配置处理，不自行退回 CLI 探测。 */
+  /** 记忆配置来源；缺省时退到只读兜底配置（关闭且无服务器连接），扩展仍按受管配置处理，不自行退回 CLI 探测。 */
   memory?: MemoryConfigurationProvider
 }
 
@@ -285,11 +285,11 @@ const READ_ONLY_RUNS: SdkHostRunRegistry = {
 }
 
 /**
- * 未注入真实开关来源时的兜底记忆配置：固定返回关闭且无运行环境的配置。
+ * 未注入真实开关来源时的兜底记忆配置：固定返回关闭且无服务器连接的配置。
  * 它不代表用户关掉了记忆，只说明这个宿主没有拿到桌面侧的用户级配置。
  */
 const READ_ONLY_MEMORY: MemoryConfigurationProvider = {
-  read: async hostEntry => managedMemoryConfiguration(hostEntry, false, 0, [], false, getSessionRoot(), null)
+  read: async () => managedMemoryConfiguration(false, 0, [], false, getSessionRoot(), null)
 }
 
 /**
@@ -936,7 +936,7 @@ export class SdkHostManager {
         startupStage: 'spawn' })
       const spawnedAt = Date.now()
       // 记忆配置必须在建立会话前给出：扩展工厂在资源加载阶段就要同步读到它。
-      const memoryConfiguration = await (this.options.memory ?? READ_ONLY_MEMORY).read(entryPath)
+      const memoryConfiguration = await (this.options.memory ?? READ_ONLY_MEMORY).read()
       const configuredAt = Date.now()
       // 初始化响应要等宿主动态加载官方 Agent 运行时，这是启动中最长的一段，单独标出来。
       this.publish({ state: 'starting', hostId: current.hostId, sdkVersion: null, lastError: null,
@@ -1160,7 +1160,7 @@ export class SdkHostManager {
   async refreshMemoryConfiguration(): Promise<void> {
     const record = this.active
     if (record === null || record.exited || record.closing || !record.ready) return
-    const memoryConfiguration = await (this.options.memory ?? READ_ONLY_MEMORY).read(getSdkHostEntryPath())
+    const memoryConfiguration = await (this.options.memory ?? READ_ONLY_MEMORY).read()
     if (record.exited || record.closing || !record.ready || this.active !== record) return
     record.child.postMessage({ version: SDK_HOST_PROTOCOL_VERSION, hostId: record.hostId,
       requestId: randomUUID(), type: 'memory-configuration', memoryConfiguration } satisfies SdkHostRequest)

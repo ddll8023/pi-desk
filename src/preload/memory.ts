@@ -1,7 +1,8 @@
-/** 记忆域桥接：只经固定 channel 转发状态、开关、服务器连接与测试、记录正文与画像正文读取、风格要点与原句读取、画像与风格列表及保存、卡片候选保存，不开放路径或命令。 */
+/** 记忆域桥接：只经固定 channel 转发状态、开关、服务器连接读写／清除与测试、记录正文与画像正文读取、风格要点与原句读取、画像与风格列表及保存、卡片候选保存，不开放路径或命令。 */
 import { ipcRenderer } from 'electron'
 import {
   MEMORY_API_CONNECTION_CHANNEL,
+  MEMORY_API_CONNECTION_CLEAR_CHANNEL,
   MEMORY_API_CONNECTION_SAVE_CHANNEL,
   MEMORY_API_CONNECTION_TEST_CHANNEL,
   MEMORY_ENABLED_CHANNEL,
@@ -187,6 +188,10 @@ export const memoryApi: MemoryApi = {
       return { ok: false, error: { code: 'INTERNAL_ERROR',
         message: error instanceof Error ? error.message : '连接保存失败。' } }
     }
+  },
+  /** 清除连接配置：清空桌面配置里的服务器地址，不动共用令牌文件。 */
+  async clearMemoryConnection(): Promise<MemoryResult> {
+    return invoke(MEMORY_API_CONNECTION_CLEAR_CHANNEL)
   },
   /** 连接测试：用表单当前值探测服务器，不落盘。 */
   async testMemoryConnection(request: MemoryApiConnectionSaveRequest): Promise<MemoryApiConnectionTestResult> {

@@ -25,7 +25,6 @@ const DEFINITIONS: Readonly<Record<string, Definition>> = {
   ls: { kind: 'read', label: '列出目录' },
   memory_read: { kind: 'read', label: '读取记忆' },
   memory_profiles: { kind: 'read', label: '读取偏好' },
-  memory_project_read: { kind: 'read', label: '读取项目知识' },
   get_search_content: { kind: 'read', label: '读取检索结果' },
   fetch_content: { kind: 'read', label: '抓取内容' },
   edit: { kind: 'edit', label: '编辑文件' },

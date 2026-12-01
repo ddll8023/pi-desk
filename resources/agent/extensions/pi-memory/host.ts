@@ -6,19 +6,13 @@ export const HOST_CHANGED = 'pi-desk:memory-configuration-changed:v1'
 /** 与主进程 shared-process/memory-runtime.ts 的 MEMORY_CONFIGURATION_ENV 一致。 */
 const HOST_ENV = 'PI_DESK_MEMORY_CONFIG'
 export interface MemoryHostConfiguration {
-  version: 3
+  version: 4
   revision: number
   enabled: boolean
   disabledByMode: boolean
   available: boolean
-  store: string
-  engine: string
-  python: string
-  /** 服务器记忆 API 连接：桌面宿主必填，权威库在服务器；本地引擎路径只服务独立 CLI。 */
+  /** 服务器记忆 API 连接：桌面宿主必填，权威库在服务器。 */
   api: { url: string; token: string }
-  tzdata: string | null
-  pythonVersion: string | null
-  timezoneVersion: string | null
   /** 项目注册表的 id、名称与路径；`path` 用于匹配归属，`name` 用于选定检索范围。 */
   projects: readonly { id: string; name: string; path: string }[]
   /** 项目注册表读取失败：记忆仍可写入，但记录不带归属，也不能按项目收窄。 */
@@ -56,23 +50,21 @@ export function parseHostConfiguration(value: unknown): MemoryHostConfiguration 
       return { id: entry.id, name: entry.name, path: entry.path }
     })
   }
-  if (row.version !== 3 || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0
+  if (row.version !== 4 || typeof row.revision !== 'number' || !Number.isSafeInteger(row.revision) || row.revision < 0
     || typeof row.enabled !== 'boolean' || typeof row.disabledByMode !== 'boolean'
     || typeof row.available !== 'boolean'
-    || !path('store') || !path('engine') || !path('python') || !path('sessions') || !(row.tzdata === null || path('tzdata'))
+    || !path('sessions')
     || !nullableText('error')
-    || !nullableText('pythonVersion') || !nullableText('timezoneVersion')
     || typeof row.projectsUnavailable !== 'boolean'
-    || Object.keys(row).some(key => !['version', 'revision', 'enabled', 'disabledByMode', 'available', 'store', 'engine', 'python', 'api', 'tzdata',
-      'pythonVersion', 'timezoneVersion', 'projects', 'projectsUnavailable', 'sessions', 'error'].includes(key))) throw new Error('桌面记忆配置字段无效')
+    || Object.keys(row).some(key => !['version', 'revision', 'enabled', 'disabledByMode', 'available', 'api',
+      'projects', 'projectsUnavailable', 'sessions', 'error'].includes(key))) throw new Error('桌面记忆配置字段无效')
   const projectMap = projects()
-  return { version: 3, revision: row.revision, enabled: row.enabled, disabledByMode: row.disabledByMode,
+  return { version: 4, revision: row.revision, enabled: row.enabled, disabledByMode: row.disabledByMode,
     available: row.available,
-    store: String(row.store), engine: String(row.engine), python: String(row.python), api: api(),
-    tzdata: row.tzdata === null ? null : String(row.tzdata), sessions: String(row.sessions),
+    api: api(),
+    sessions: String(row.sessions),
     error: row.error === null ? null : String(row.error),
-    pythonVersion: row.pythonVersion === null ? null : String(row.pythonVersion),
-    timezoneVersion: row.timezoneVersion === null ? null : String(row.timezoneVersion), projects: projectMap,
+    projects: projectMap,
     projectsUnavailable: row.projectsUnavailable }
 }
 /** 只在进程环境中存在桌面配置时才被视为受管运行；解析失败按无桌面通道处理，不阻塞会话。 */

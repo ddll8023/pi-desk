@@ -84,12 +84,6 @@ export interface MemorySnapshot {
   readonly enabled: boolean
   readonly activation: 'applied' | 'unconfirmed'
   readonly notice: string | null
-  readonly runtime: {
-    readonly state: 'available' | 'missing' | 'unsupported'
-    readonly pythonVersion: string | null
-    readonly timezoneVersion: string | null
-    readonly message: string | null
-  }
   readonly library: {
     /** 权威库在服务器：只有「连通可用」与「不可用」两种状态，本地建库不再是桌面能力。 */
     readonly state: 'ready' | 'unavailable'
@@ -119,6 +113,7 @@ export interface MemoryApi {
   readonly saveMemoryCandidates: (request: MemorySaveCandidatesRequest) => Promise<MemorySaveResult>
   readonly getMemoryConnection: () => Promise<MemoryApiConnectionResult>
   readonly saveMemoryConnection: (request: MemoryApiConnectionSaveRequest) => Promise<MemoryResult>
+  readonly clearMemoryConnection: () => Promise<MemoryResult>
   readonly testMemoryConnection: (request: MemoryApiConnectionSaveRequest) => Promise<MemoryApiConnectionTestResult>
 }
 
@@ -132,11 +127,9 @@ export function isMemoryPreference(value: unknown): value is MemoryPreference {
 export function isMemorySnapshot(value: unknown): value is MemorySnapshot {
   if (!record(value) || typeof value.enabled !== 'boolean'
     || !['applied', 'unconfirmed'].includes(String(value.activation)) || !nullableText(value.notice)
-    || !record(value.runtime) || !record(value.library)) return false
-  const runtime = value.runtime, library = value.library
-  return ['available', 'missing', 'unsupported'].includes(String(runtime.state))
-    && nullableText(runtime.pythonVersion) && nullableText(runtime.timezoneVersion) && nullableText(runtime.message)
-    && ['ready', 'unavailable'].includes(String(library.state))
+    || !record(value.library)) return false
+  const library = value.library
+  return ['ready', 'unavailable'].includes(String(library.state))
     && typeof library.path === 'string' && nullableText(library.timezone) && nullableText(library.message)
     && (library.checks === undefined || Array.isArray(library.checks) && library.checks.every(isStoreCheck))
     && (library.unregisteredProjects === undefined
@@ -447,6 +440,7 @@ function isFailureResult(value: Record<string, unknown>): boolean {
 /** 服务器连接通道：页面读写连接配置并测试连通；令牌只在主进程持有，页面只见哨兵占位。 */
 export const MEMORY_API_CONNECTION_CHANNEL = 'desktop:memory-connection'
 export const MEMORY_API_CONNECTION_SAVE_CHANNEL = 'desktop:memory-connection-save'
+export const MEMORY_API_CONNECTION_CLEAR_CHANNEL = 'desktop:memory-connection-clear'
 export const MEMORY_API_CONNECTION_TEST_CHANNEL = 'desktop:memory-connection-test'
 
 /** 令牌哨兵：与模型供应商 API Key 同值，页面读到哨兵表示「磁盘上有真实令牌，本次未改动」。 */

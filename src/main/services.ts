@@ -23,7 +23,7 @@ import { GitCleanupService } from './git/git-cleanup-service'
 import { UsageStatsService } from './usage/usage-stats-service'
 import { ProjectManager } from './projects/project-manager'
 import { McpInspectionManager } from './resources/mcp-inspection'
-import { createReadOnlyHost, getSdkHostEntryPath, SdkHostManager } from './sessions/sdk-host-manager'
+import { createReadOnlyHost, SdkHostManager } from './sessions/sdk-host-manager'
 import { LogHostPool } from './sessions/log-host-pool'
 import { SdkRuntimeBridge } from './sessions/sdk-runtime-bridge'
 import { SessionManager } from './sessions/session-manager'
@@ -162,7 +162,6 @@ export const piAgentUpdater = new PiAgentUpdater({ runtimeRoot: getRuntimeRoot }
  */
 export const memoryManager = new MemoryManager({
   store: configStore,
-  hostEntry: getSdkHostEntryPath,
   notifyHosts: () => sdkRuntime.notifyMemoryConfiguration()
 })
 

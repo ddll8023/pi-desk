@@ -789,35 +789,34 @@
         "id": "memory",
         "name": "记忆",
         "groupId": "setting",
-        "summary": "用户级全局记忆的开关、随包受管运行环境状态、记忆库状态探测与首次创建、画像与语气风格的展示与编辑，以及把配置推送给已就绪的 SDK 宿主。",
+        "summary": "用户级全局记忆的开关、服务器记忆 API 连接配置与清除、库健康探测、画像与语气风格的展示与编辑，以及把配置推送给已就绪的 SDK 宿主。",
         "features": [
           "全局记忆开关，默认开启且保存成功后才生效",
-          "随包 CPython 与时区数据的运行环境探测，缺失时明确报告",
-          "记忆库状态探测与经用户确认的首次创建",
+          "服务器记忆 API 地址配置、清除与健康探测（含库体检与未登记归属展示）",
           "配置版本推进与向已就绪宿主推送新配置",
-          "按请求装配背景（适用画像、语气风格、常驻约定、任务召回、报错召回）并随请求注入",
-          "设置页展示并编辑已有画像与语气风格（保存走 plan→commit，不新建、不删除）"
+          "按请求装配背景（适用画像、语气风格、常驻约定、当前项目近况）并随请求注入",
+          "设置页展示并编辑已有画像与语气风格（经远程 API 保存并推送宿主，不新建、不删除）"
         ],
         "tags": ["Electron 主进程", "Vue 页面", "SDK 宿主"],
         "entries": [
-          {"kind": "关键实现", "label": "开关、库状态与创建", "path": "src/main/memory/memory-manager.ts"},
+          {"kind": "关键实现", "label": "开关、服务器连接与读写转发", "path": "src/main/memory/memory-manager.ts"},
+          {"kind": "关键实现", "label": "服务器 API 客户端", "path": "src/main/memory/remote-api.ts"},
           {"kind": "关键实现", "label": "记忆通道注册", "path": "src/main/memory/ipc.ts"},
           {"kind": "共享契约", "label": "记忆接口与校验", "path": "src/shared/memory-api.ts"},
-          {"kind": "关键实现", "label": "受管运行环境布局与配置校验", "path": "src/shared-process/memory-runtime.ts"},
+          {"kind": "关键实现", "label": "宿主配置校验与序列化", "path": "src/shared-process/memory-runtime.ts"},
           {"kind": "关键实现", "label": "宿主内配置持有与推送", "path": "src/sdk-host/memory-configuration.ts"},
           {"kind": "界面入口", "label": "设置页插件详情记忆", "path": "src/renderer/src/memory/components/MemorySettingsSection.vue"},
           {"kind": "界面入口", "label": "画像与风格小节（含编辑对话框）", "path": "src/renderer/src/memory/components/MemoryProfileSection.vue"},
           {"kind": "共享展示", "label": "画像领域与依据标签", "path": "src/renderer/src/memory/labels.ts"}
         ],
         "resources": [
-          {"name": "用户级全局记忆库", "owner": "MemoryManager 与随包文件引擎", "lifecycle": "当前用户的 ~/.agents/memory-store/，所有项目共用，不随应用数据目录迁移，不写入项目目录"},
-          {"name": "受管记忆运行环境", "owner": "构建暂存，MemoryManager 只读使用", "lifecycle": "out/sdk-host/memory-runtime/ 下的随包 CPython 与 IANA 时区数据，只读且不存用户记忆"}
+          {"name": "记忆权威库", "owner": "外部记忆服务器项目（MemoryManager 经 remote-api 读写）", "lifecycle": "部署在服务器记忆 API，桌面与第三方宿主共用；桌面不读写本地库文件"},
+          {"name": "服务器访问令牌", "owner": "用户级令牌文件（memory-token.ts）", "lifecycle": "保存在 ~/.config/memory-manager/token（600 权限），多个宿主共用"}
         ],
         "constraints": [
-          "不自动创建或迁移记忆库、不重建索引、不恢复事务",
-          "不使用系统 Python 或项目虚拟环境，资源缺失时明确报告",
+          "桌面会话一律走服务器记忆 API；连接未配置或不可达时明确不可用，不回落本地库",
           "会话内开启不能绕过桌面全局关闭；关闭只停用能力，不删除既有记录",
-          "开关保存成功后才生效，宿主未确认采纳时只报未确认生效"
+          "开关与连接配置保存成功后才生效，宿主未确认采纳时只报未确认生效"
         ],
         "links": [
           {"label": "模块文档：记忆", "href": "modules/memory.md"},

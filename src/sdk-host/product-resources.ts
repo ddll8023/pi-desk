@@ -290,7 +290,7 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
           throw new Error(`产品必要扩展或工具未加载：${item.id}`)
         }
       }
-      // 桌面传了记忆配置却没能注入扩展进程时，扩展会退回系统 Python；此处保守拒绝建立会话。
+      // 桌面传了记忆配置却没能注入扩展进程时，扩展无法按桌面受管模式接入服务器；此处保守拒绝建立会话。
       if (input.memory !== null
         && process.env[MEMORY_CONFIGURATION_ENV] !== serializeMemoryConfiguration(input.memory)) {
         console.error('[product-resources] 桌面记忆配置未注入扩展进程')

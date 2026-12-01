@@ -18,7 +18,6 @@ import {
   authManager,
   configStore,
   lanRemote,
-  memoryManager,
   packageUpdater,
   piAgentUpdater,
   preferencesManager,
@@ -228,9 +227,9 @@ export async function startApplication(): Promise<void> {
   // 首启导入先于建窗：会话历史、模型与扩展包都只从产品目录读取，导入未完会看不到既有会话。
   // 逐项幂等，重复启动只补缺失项；失败不阻止启动，结论进设置页与导入标记。
   await runSharedImport()
-  // 项目身份对齐在建窗与建会话前完成：先迁移记忆归属，再把派生 ID 写回配置。
-  // 失败只保留旧 ID 并在下次启动重试，不阻断启动。
-  await alignProjectIdentities(configStore, memoryManager)
+  // 项目身份对齐在建窗与建会话前完成：把旧随机项目 ID 对齐为按项目名派生的稳定 ID，
+  // 失败仅记录日志并保留旧 ID 供下次启动重试，不阻断启动。
+  await alignProjectIdentities(configStore)
   await createWindow(pageUrl)
   // 孤儿成员会话核对：根会话已不在的成员目录无法从界面进入，启动后低频跑一次清掉。
   // 延迟执行避开首屏；失败只记日志，不影响启动。

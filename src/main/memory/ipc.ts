@@ -1,7 +1,8 @@
-/** 记忆域 IPC：校验调用者与参数，转发给唯一所有者（状态、开关、连接配置与测试、记录／画像／风格读取、画像／风格保存与候选保存）；不提供路径、命令或批准参数。 */
+/** 记忆域 IPC：校验调用者与参数，转发给唯一所有者（状态、开关、连接配置读写／清除与测试、记录／画像／风格读取、画像／风格保存与候选保存）；不提供路径、命令或批准参数。 */
 import type { IpcMainInvokeEvent } from 'electron'
 import {
   MEMORY_API_CONNECTION_CHANNEL,
+  MEMORY_API_CONNECTION_CLEAR_CHANNEL,
   MEMORY_API_CONNECTION_SAVE_CHANNEL,
   MEMORY_API_CONNECTION_TEST_CHANNEL,
   MEMORY_ENABLED_CHANNEL,
@@ -172,6 +173,18 @@ export function registerMemoryHandlers(pageUrl: string): void {
         return { ok: false, error: { code: 'INVALID_REQUEST', message: '连接保存只接受 http(s) 地址与非空令牌。' } }
       }
       return memoryManager.saveConnection(args[0])
+    })
+
+  /** 清除连接配置：清空桌面配置中的服务器地址并推送宿主，不动共用令牌文件。 */
+  handle(MEMORY_API_CONNECTION_CLEAR_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<MemoryResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+      }
+      if (args.length !== 0) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '清除连接不接受参数。' } }
+      }
+      return memoryManager.clearConnection()
     })
 
   /** 连接测试：用表单当前值直接探测服务器，不落盘、不改变运行状态。 */

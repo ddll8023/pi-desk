@@ -84,7 +84,7 @@
 | `src/shared-process/runtime.ts` | SDK 发布目录布局、当前版本指针、SDK 入口解析、动态加载及自带版本回退 | 主进程运行时解析、SDK 宿主、认证、CLI、版本检查、安装入口 |
 | `src/shared-process/agent-resources.ts` | 产品 Agent 资源固定布局、清单读取与内容指纹、组件摘要 | 主进程资源目录定位、SDK 宿主的产品资源装配 |
 | `src/shared-process/expert-definitions.ts` | 专家定义解析、内置与自定义两来源合并、身份冲突与技能／MCP／工具引用诊断；提供清单条目到内置入口的映射、技能目录标识列举，以及技能、MCP 与工具三类维度在默认基线上加减得到生效范围的计算（字段契约见 `src/shared/expert-capability.ts`）；`writeScope` 按三态解析（不写声明＝不限制、空列表＝只读、列表＝白名单），非法项忽略并产出 `write-scope-invalid` 诊断 | 主进程专家清单、能力候选与 SDK 宿主的角色段与服务范围计算 |
-| `src/shared-process/memory-runtime.ts` | 受管记忆运行环境布局与清单校验、全局库位置、随包配置的受限校验与序列化 | 主进程记忆管理器、SDK 宿主的配置注入与回写 |
+| `src/shared-process/memory-runtime.ts` | 桌面记忆宿主配置（version 4，含服务器连接）的受限校验与序列化 | 主进程记忆管理器、SDK 宿主的配置注入与回写 |
 | `src/shared-process/memory-token.ts` | 记忆服务器访问令牌的用户级位置与 `600` 写入（与 memory-manager 桥共用同一文件，无删除入口） | 桌面配置的地址保存与令牌读取 |
 
 表内前四行位于 `src/main/shared/`，其余位于 `src/shared-process/`。`runtime.ts` 与 `src/entries/runtime-install/index.ts` 不是同一职责：前者本身不下载、不安装，只维护发布目录布局与当前版本指针。
@@ -147,20 +147,17 @@
 | `vite.sdk-host.config.ts` | SDK 宿主、CLI、版本检查、扩展更新、运行时安装五入口 → `out/sdk-host/` 下各自 ESM 产物 |
 | `vite.terminal-daemon.config.ts` | `src/terminal-daemon/index.ts` → `out/terminal-daemon/index.cjs`；原生 PTY 与终端依赖保留外部引用 |
 | `vite.lan-mobile.config.ts` | `src/lan-mobile/index.html` → `out/lan-mobile/`；手机网页产物，供手机访问的局域网 HTTP 服务读取 |
-| `electron-builder.yml` | 随包文件、图标、平台发行目标与输出目录；随包受管记忆运行环境，macOS 签名排除其中的时区数据；生产依赖随应用分发 |
+| `electron-builder.yml` | 随包文件、图标、平台发行目标与输出目录；生产依赖随应用分发 |
 | `scripts/start-dev.cmd` | 对应平台的开发启动包装 |
 | `scripts/start-dev.sh` | 对应平台的开发启动包装 |
 | `scripts/package-win.cmd` | 对应平台的便携出包包装 |
 | `scripts/package-mac.sh` | 对应平台的便携出包包装 |
 | `scripts/package-portable.mjs` | 按主机平台／架构调用打包器，准备镜像默认值及 PTY 助手权限 |
-| `scripts/prepare-memory-runtime.mjs` | 显式下载受管 Python 与时区归档、校验固定 SHA-256 并解压到工作区缓存；不执行下载的解释器 |
-| `scripts/ensure-environment.mjs` | 开发启动与出包前的幂等预检：依赖、Electron 二进制与当前平台受管运行环境，缺哪项补哪项，失败即停 |
+| `scripts/ensure-environment.mjs` | 开发启动与出包前的幂等预检：npm 依赖与 Electron 二进制，缺哪项补哪项，失败即停 |
 | `scripts/stage-agent-resources.mjs` | 将 `resources/agent/` 原样暂存到宿主产物旁并生成内容指纹清单 |
 | `scripts/sync-skill-setup.mjs` | 从维护电脑的全局规则生成 pi-skill-setup 的两份规则模板，并清理技能目录 `assets/` 名单外文件；`--check` 只比对不写 |
-| `scripts/stage-memory-runtime.mjs` | 将当前平台的受管运行环境暂存到宿主产物旁；未准备时明确失败，不自动下载 |
 | `scripts/fix-node-pty-permissions.mjs` | 修正 PTY 预编译助手执行权限，供开发与发行准备使用 |
-| `resources/agent/` | 门禁与记忆扩展、配套 Memory Skill 及引擎、专家定义的唯一维护源，构建时原样暂存进宿主产物 |
-| `resources/memory-runtime/` | 受管 Python 与时区归档的固定清单、内容指纹及来源与许可说明；不存生成产物与用户数据 |
+| `resources/agent/` | 门禁与记忆扩展、配套 Memory Skill、专家定义的唯一维护源，构建时原样暂存进宿主产物 |
 | `build/icon.svg` | 应用图标源 |
 | `build/icon.ico` | 预生成的发行图标资源 |
 | `licenses/emojibase-MIT.txt` | 对应第三方许可声明 |

@@ -95,8 +95,7 @@
         "skills/memory/references/profile.md",
         "skills/memory/references/save.md",
         "skills/memory/references/search.md",
-        "skills/memory/references/style.md",
-        "skills/memory/scripts/memory_store.py"
+        "skills/memory/references/style.md"
       ]
     },
     {
@@ -141,6 +140,5 @@
       ]
     }
   ],
-  "teams": [],
-  "memoryEngine": "skills/memory/scripts/memory_store.py"
+  "teams": []
 }

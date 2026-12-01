@@ -2,7 +2,6 @@ node_modules/
 out/
 release/
 *.tsbuildinfo
-/runtime
 # macOS Finder 在每个目录生成的元数据文件，与项目内容无关。
 .DS_Store
 
@@ -10,6 +9,3 @@ release/
 .venv/
 __pycache__/
 *.pyc
-
-# 记忆引擎系统运行时缓存与锁
-.system/

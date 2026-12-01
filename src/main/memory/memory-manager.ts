@@ -1,6 +1,6 @@
 /**
- * 用户级全局记忆的桌面所有者：开关、服务器连接、状态探测、按 ID 的正文、按领域的画像与全量画像／风格读取，
- * 以及会话卡片候选与设置页画像／风格保存（画像保存会在提交前剔除已失效的来源记录）。
+ * 用户级全局记忆的桌面所有者：开关、服务器连接读写与清除、状态探测、按 ID 的正文、按领域的画像与全量画像／风格读取，
+ * 以及会话卡片候选与设置页画像／风格保存（画像保存会在提交前剔除已失效的来源记录，画像与风格保存成功后递增配置版本并通知宿主）。
  *
  * 权威库在服务器记忆 API：桌面侧所有读写都经 remote-api 调用服务器端点，写语义由服务端引擎执行，
  * 主进程不spawn 本地引擎、不读本地库文件。写入用户数据的动作只有三处：用户点击卡片保存的候选，
@@ -23,8 +23,6 @@ const PROFILE_ID = /^p_[0-9A-HJKMNP-TV-Z]{26}$/
 
 export interface MemoryManagerOptions {
   readonly store: DesktopConfigStore
-  /** 宿主构建产物入口；受管运行时布局相对它定位（本地路径字段仍需合法值）。 */
-  readonly hostEntry: () => string
   /** 配置变化后通知受管宿主；由组合根接到 Runtime 桥上。 */
   readonly notifyHosts: () => Promise<void>
 }
@@ -113,7 +111,7 @@ export class MemoryManager {
   private writing = false
   private readonly api = new MemoryRemoteApi()
   readonly provider: MemoryConfigurationProvider = {
-    read: hostEntry => this.configuration(hostEntry)
+    read: () => this.configuration()
   }
 
   constructor(private readonly options: MemoryManagerOptions) {}
@@ -132,12 +130,12 @@ export class MemoryManager {
     try { return await this.options.store.readMemoryApi() } catch { return null }
   }
 
-  private async configuration(hostEntry: string): Promise<MemoryHostConfiguration> {
+  private async configuration(): Promise<MemoryHostConfiguration> {
     const state = await this.enabled()
     const registry = await this.projects()
     // 插件停用与用户开关是两层：任一层关闭都不向会话注入；插件层看启动期快照，重启后才变。
     const enabled = state.enabled && !isPluginDisabledAtStartup('memory')
-    return managedMemoryConfiguration(hostEntry, enabled, this.revision, registry.projects, registry.unavailable,
+    return managedMemoryConfiguration(enabled, this.revision, registry.projects, registry.unavailable,
       getSessionRoot(), await this.connection())
   }
 
@@ -149,24 +147,6 @@ export class MemoryManager {
         message: '未配置记忆服务器连接；请在设置页填写服务器地址与访问令牌。' } }
     }
     return { ok: true, connection }
-  }
-
-  /**
-   * 启动对齐专用：把记忆库里旧项目归属改判到派生 ID。
-   *
-   * 权威库在服务器且没有 reassign 端点：远程模式跳过迁移并留 stderr 记录——
-   * 旧归属记录仍在服务器，项目改名后旧 ID 的归属按服务器现状保留（已知限制：按项目收窄的检索对改名前的旧记录失配）。
-   */
-  async reassignProjects(
-    pairs: readonly { readonly id: string; readonly name: string; readonly next: string }[]
-  ): Promise<{ migrated: number; skipped: number; failed: readonly string[] }> {
-    if (pairs.length === 0) return { migrated: 0, skipped: 0, failed: [] }
-    const connection = await this.connection()
-    if (isConfiguredConnection(connection)) {
-      console.error(`[memory] 服务器模式下跳过项目归属迁移（${pairs.length} 项）：服务器库无 reassign 端点，旧归属保持原样。`)
-      return { migrated: 0, skipped: pairs.length, failed: [] }
-    }
-    return { migrated: 0, skipped: pairs.length, failed: [] }
   }
 
   /**
@@ -212,21 +192,14 @@ export class MemoryManager {
     }
   }
 
-  /** 状态读取不写任何用户数据；服务器连通性与配置状态分别报告。 */
+  /** 状态读取不写任何用户数据；只报告开关与服务器连通性。 */
   async snapshot(): Promise<MemoryResult> {
     const state = await this.enabled()
-    const registry = await this.projects()
-    const configuration = await this.configuration(this.options.hostEntry())
+    const configuration = await this.configuration()
     return { ok: true, data: {
       enabled: state.enabled,
       activation: 'applied',
       notice: state.notice,
-      runtime: {
-        state: configuration.available ? 'available' : 'missing',
-        pythonVersion: configuration.api.url === '' ? configuration.pythonVersion : null,
-        timezoneVersion: configuration.api.url === '' ? configuration.timezoneVersion : null,
-        message: configuration.error
-      },
       library: await this.inspectServer(configuration)
     } }
   }
@@ -299,6 +272,17 @@ export class MemoryManager {
     this.revision += 1
     // 镜像推送失败只留 stderr，不影响保存结果；不等待推送完成再返回。
     void this.mirrorProjects()
+    return this.settleHosts()
+  }
+
+  /** 清除连接配置：只清空桌面配置里的服务器地址，不删除共用令牌文件，并推送宿主失效旧缓存。 */
+  async clearConnection(): Promise<MemoryResult> {
+    try {
+      await this.options.store.saveMemoryApi(null)
+    } catch (error) {
+      return failure('INTERNAL_ERROR', error instanceof Error ? error.message : '服务器连接未清除。')
+    }
+    this.revision += 1
     return this.settleHosts()
   }
 
@@ -499,6 +483,9 @@ export class MemoryManager {
         return { ok: false, error: { code: 'INVALID_RESPONSE',
           message: '画像已在服务器提交，但替换目标形态异常；请重新读取画像列表确认结果。' } }
       }
+      // 提交已落库：推进配置版本并通知已就绪宿主丢弃旧画像缓存，推送失败不影响已保存回执。
+      this.revision += 1
+      await this.options.notifyHosts().catch(() => undefined)
       return { ok: true, data: {
         profileId,
         replacedProfileIds: [...new Set(replacedIds)],
@@ -563,6 +550,9 @@ export class MemoryManager {
       if (newIds === null || mergedIds === null || replacedIds === null) {
         return { ok: false, error: { code: 'INVALID_RESPONSE', message: '记忆服务器提交回执缺少风格 ID。' } }
       }
+      // 提交已落库：推进配置版本并通知已就绪宿主丢弃旧风格缓存，推送失败不影响已保存回执。
+      this.revision += 1
+      await this.options.notifyHosts().catch(() => undefined)
       return { ok: true, data: { newStyleIds: newIds, mergedStyleIds: mergedIds, replacedStyleIds: replacedIds } }
     } catch (error) {
       return { ok: false, error: toApiFailure(mapApiError(error)) }

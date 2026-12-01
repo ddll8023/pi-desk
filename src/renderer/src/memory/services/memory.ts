@@ -1,4 +1,4 @@
-/** 记忆域的受限桥接：设置页用开关、状态、服务器连接与画像／风格列表保存（画像保存回执带被剔除的失效来源条数），会话卡片用按记录 ID、按领域与按风格 ID 的正文读取和候选保存；不向页面开放路径或命令。 */
+/** 记忆域的受限桥接：设置页用开关、状态、服务器连接读写／清除／测试与画像／风格列表保存（画像保存回执带被剔除的失效来源条数），会话卡片用按记录 ID、按领域与按风格 ID 的正文读取和候选保存；不向页面开放路径或命令。 */
 import {
   isMemoryApiConnectionResult, isMemoryApiConnectionTestResult, isMemoryProfileListResult, isMemoryProfileReadResult,
   isMemoryProfileSaveResult, isMemoryReadResult, isMemoryResult, isMemorySaveResult, isMemoryStyleListResult,
@@ -25,6 +25,7 @@ interface MemoryBridge {
   readonly saveMemoryCandidates?: (request: MemorySaveCandidatesRequest) => Promise<unknown>
   readonly getMemoryConnection?: () => Promise<unknown>
   readonly saveMemoryConnection?: (request: MemoryApiConnectionSaveRequest) => Promise<unknown>
+  readonly clearMemoryConnection?: () => Promise<unknown>
   readonly testMemoryConnection?: (request: MemoryApiConnectionSaveRequest) => Promise<unknown>
 }
 
@@ -254,6 +255,16 @@ export async function saveMemoryConnection(request: MemoryApiConnectionSaveReque
     return { ok: false, error: { code: 'INTERNAL_ERROR',
       message: error instanceof Error ? error.message : '连接保存失败。' } }
   }
+}
+
+/** 清除连接配置：清空桌面配置中的服务器地址，不删除共用令牌文件。 */
+export function clearMemoryConnection(): Promise<MemoryResult> {
+  return call(target => {
+    if (typeof target.clearMemoryConnection !== 'function') {
+      return Promise.resolve({ ok: false, error: { code: 'BRIDGE_UNAVAILABLE', message: '当前环境没有桌面记忆接口。' } })
+    }
+    return target.clearMemoryConnection()
+  })
 }
 
 /** 连接测试：用表单当前值探测服务器，不落盘。 */

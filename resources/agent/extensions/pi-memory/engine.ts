@@ -48,15 +48,9 @@ export interface ManagedHostConfig {
   /** 宿主按执行模式关闭，而不是用户关掉了开关。 */
   disabledByMode: boolean
   available: boolean
-  store: string
-  engine: string
-  python: string
   /** 服务器记忆 API 连接；桌面宿主必填，远程模式是唯一权威路径。 */
   api: MemoryApiConfig
-  tzdata: string | null
-  pythonVersion: string | null
-  timezoneVersion: string | null
-  projects: readonly { id: string; path: string }[]
+  projects: readonly { id: string; name: string; path: string }[]
   projectsUnavailable: boolean
   /** 会话根绝对路径；风格取样只读这一处，不探测宿主 cwd 或工作目录。 */
   sessions: string
@@ -135,11 +129,9 @@ export async function detectPython(hostDirectory?: string): Promise<string> {
 }
 
 /**
- * 引擎脚本动态定位链：
+ * 引擎脚本动态定位链（仅独立 CLI 本地路径使用）：
  * 1. 显式配置路径；
- * 2. 同一资源树内相对寻址：../../skills/memory/scripts/memory_store.py
- * 3. 同一资源树内备选寻址：../../skills/memory-skill/memory/scripts/memory_store.py
- * 4. 全局用户技能路径回退：~/.agents/skills/...
+ * 2. 全局用户技能路径：~/.agents/skills/...
  */
 export async function detectEngine(configured?: string): Promise<string> {
   if (configured && configured.trim()) {
@@ -150,8 +142,6 @@ export async function detectEngine(configured?: string): Promise<string> {
   }
 
   const candidates = [
-    fileURLToPath(new URL('../../skills/memory/scripts/memory_store.py', import.meta.url)),
-    fileURLToPath(new URL('../../skills/memory-skill/memory/scripts/memory_store.py', import.meta.url)),
     join(homedir(), '.agents', 'skills', 'memory', 'scripts', 'memory_store.py'),
     join(homedir(), '.agents', 'skills', 'memory-skill', 'memory', 'scripts', 'memory_store.py')
   ]
@@ -163,7 +153,7 @@ export async function detectEngine(configured?: string): Promise<string> {
     } catch {}
   }
 
-  return fileURLToPath(new URL('../../skills/memory/scripts/memory_store.py', import.meta.url))
+  return candidates[0]!
 }
 
 /**
@@ -189,11 +179,11 @@ export async function loadConfig(host?: ManagedHostConfig): Promise<MemoryConfig
   const profileDomains = domains(rawDomains)
 
   if (host !== undefined) {
-    return { python: host.python, engine: host.engine, store: host.store, profileDomains,
+    return { python: '', engine: '', store: '', profileDomains,
       revision: host.revision, managed: true, hostEnabled: host.enabled, hostDisabledByMode: host.disabledByMode,
       available: host.available,
-      unavailableReason: host.error, api: host.api, tzdata: host.tzdata, pythonVersion: host.pythonVersion,
-      timezoneVersion: host.timezoneVersion, projects: host.projects,
+      unavailableReason: host.error, api: host.api, tzdata: null, pythonVersion: null,
+      timezoneVersion: null, projects: host.projects,
       projectsUnavailable: host.projectsUnavailable, sessions: host.sessions }
   }
 

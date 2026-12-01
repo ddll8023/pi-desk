@@ -227,9 +227,9 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
     return { memory_scope: 'global', styles: results }
   }
 
-  /** 远程无排除集合端点：取样去重按库内样本继续（调用方静默吞掉本失败，used_source 保持 store/empty）。 */
-  async styleExclusions(_signal?: AbortSignal): Promise<JsonObject> {
-    throw new Error('远程记忆 API 不提供取样排除集合端点')
+  /** 已被用户删除或覆盖排除的原句样本：服务端未提供该端点时调用方静默按库内样本继续。 */
+  async styleExclusions(signal?: AbortSignal): Promise<JsonObject> {
+    return this.get('/api/memory/style-exclusions', READ_TIMEOUT_MS, signal)
   }
 
   /** 有用性标注：服务端自行取库版本做乐观校验；提交开始后不可撤销，beforeSpawn 仍是提交前的最后一次租约复核。 */

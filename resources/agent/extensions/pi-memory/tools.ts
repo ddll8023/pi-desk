@@ -290,20 +290,28 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
       })
     }
   })
+  const isRemote = runtime.config.api !== null
+  const searchModes = isRemote
+    ? Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('records'), Type.Literal('recent'), Type.Literal('historical')]))
+    : Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('records'), Type.Literal('recent'), Type.Literal('historical'), Type.Literal('month')]))
   pi.registerTool({
     name: 'memory_search', label: '按任务检索全局记忆',
-    description: '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层：近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical/month 查询月摘要。支持分页；摘要需 memory_read 读取全文，不自动重建词项或扩大明确时间范围。',
+    description: isRemote
+      ? '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层：近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical 查询月摘要。支持分页；摘要需 memory_read 读取全文，不自动重建词项或扩大明确时间范围。'
+      : '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层：近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical/month 查询月摘要。支持分页；摘要需 memory_read 读取全文，不自动重建词项或扩大明确时间范围。',
     parameters: Type.Object({ query: Type.String({ minLength: 1 }),
-      mode: Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('records'), Type.Literal('recent'), Type.Literal('historical'), Type.Literal('month')])),
-      month: Type.Optional(Type.String({ pattern: '^\\d{4}-(0[1-9]|1[0-2])$' })), offset: Offset, limit: Limit,
+      mode: searchModes,
+      ...(isRemote ? {} : { month: Type.Optional(Type.String({ pattern: '^\\d{4}-(0[1-9]|1[0-2])$' })) }),
+      offset: Offset, limit: Limit,
       scope: Scope, project: ProjectArg }, { additionalProperties: false }),
     outputSchema: Output, annotations: ReadHints,
     async execute(_id, params, signal, _onUpdate, ctx) {
       return globalRead(ctx, signal, async lease => {
         const [offset, limit] = boundedPage(params.offset, params.limit)
         const mode = params.mode ?? 'auto'
+        const month = 'month' in params ? params.month : undefined
         const target = projectScope(runtime, lease.state.cwd, params.scope, params.project)
-        const data = await runtime.engine.search(params.query, mode, params.month, offset, limit, target?.id ?? null, lease.signal)
+        const data = await runtime.engine.search(params.query, mode, month, offset, limit, target?.id ?? null, lease.signal)
         if (data.memory_scope !== 'global' || data.mode !== mode) throw new Error('搜索返回的范围不一致，未展示')
         assertScoped(data, target)
         const summaryOnly = mode === 'historical' || mode === 'month'
@@ -317,7 +325,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
             ...(isSummary ? { month: row.month, source_record_ids: row.source_record_ids } : { id: row.id, date: row.date }) } }
         })
         return { ...data, matches,
-          requested_scope: { memory_scope: 'global', mode, month: params.month ?? null, query: params.query,
+          requested_scope: { memory_scope: 'global', mode, month: month ?? null, query: params.query,
             scope: params.scope ?? 'all', project: target },
           reinforce_hint: REINFORCE_HINT,
           has_more_matches: data.has_more === true }

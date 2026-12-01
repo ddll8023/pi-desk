@@ -43,7 +43,6 @@ export interface AgentResourceBundle {
   readonly experts: readonly AgentResource[]
   /** 团队定义：只作为多角色协作的结构声明，不参与技能装配，也不进入任何会话的提示。 */
   readonly teams: readonly AgentResource[]
-  readonly memoryEngine: string
   readonly fingerprints: Readonly<Record<string, string>>
   /** 每个组件的组成文件聚合摘要；读取时按 fingerprints 重算复核，不能由清单自证。 */
   readonly componentDigests: Readonly<Record<string, string>>
@@ -141,7 +140,7 @@ export function readAgentResourceBundle(directory: string): AgentResourceBundle 
   if (!record(raw) || raw.version !== 1 || !Array.isArray(raw.extensions) || !Array.isArray(raw.skills)
     || (raw.experts !== undefined && !Array.isArray(raw.experts))
     || (raw.teams !== undefined && !Array.isArray(raw.teams))
-    || !resourceName(raw.memoryEngine) || !record(raw.fingerprints)) throw new Error('产品资源清单缺失或版本无效')
+    || !record(raw.fingerprints)) throw new Error('产品资源清单缺失或版本无效')
   const extensions = raw.extensions.map(parseResource)
   const skills = raw.skills.map(parseResource)
   // 专家段与团队段是可选组成：旧产物没有这一项时按空列表处理，不要求为新增能力重建全部清单。
@@ -175,7 +174,7 @@ export function readAgentResourceBundle(directory: string): AgentResourceBundle 
     if (fingerprint(agentResourcePath(root, name)) !== digest) throw new Error(`产品资源内容与清单不一致：${name}`)
     fingerprints[name] = digest
   }
-  for (const name of components.flatMap(item => item.files).concat(raw.memoryEngine)) {
+  for (const name of components.flatMap(item => item.files)) {
     if (!Object.hasOwn(fingerprints, name)) throw new Error(`产品资源缺少内容指纹：${name}`)
   }
   if (!record(raw.componentDigests)) throw new Error('产品资源组件摘要缺失')
@@ -190,6 +189,6 @@ export function readAgentResourceBundle(directory: string): AgentResourceBundle 
   }
   return {
     root, extensions, tools, skills, experts, teams,
-    memoryEngine: raw.memoryEngine, fingerprints, componentDigests
+    fingerprints, componentDigests
   }
 }

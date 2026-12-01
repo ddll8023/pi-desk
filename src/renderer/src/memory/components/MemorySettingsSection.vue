@@ -1,12 +1,12 @@
 <!-- 用户级全局记忆设置页：概览带（开关与读数）、服务器连接、记忆资产（画像与风格两个列表块）、运行与存储折叠块。
      资产读取、失败原因与刷新序列统一由 use-memory-assets 提供：页面只有一个刷新出口、一处错误条与一行操作反馈；
-     权威库在服务器记忆 API——连接配置只写地址，令牌存用户级文件（以哨兵回传、留空即不改动），建库不再是桌面能力。 -->
+     权威库在服务器记忆 API——连接配置支持保存与清除服务器地址，令牌存用户级文件（以哨兵回传、留空即不改动，清除连接不删除共用令牌），建库不再是桌面能力。 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import AppButton from '../../ui/AppButton.vue'
 import MemoryProfileSection from './MemoryProfileSection.vue'
 import MemoryStyleSection from './MemoryStyleSection.vue'
-import { loadMemoryConnection, loadMemoryStatus, saveMemoryConnection, setMemoryEnabled, testMemoryConnection }
+import { clearMemoryConnection, loadMemoryConnection, loadMemoryStatus, saveMemoryConnection, setMemoryEnabled, testMemoryConnection }
   from '../services/memory'
 import { useMemoryAssets } from '../use-memory-assets'
 import { MEMORY_API_SECRET_SENTINEL, MEMORY_PROFILE_DOMAINS } from '../../../../shared/memory-api'
@@ -35,9 +35,6 @@ const libraryReady = computed(() => snapshot.value?.library.state === 'ready')
 
 const libraryLabels: Record<MemorySnapshot['library']['state'], string> = {
   ready: '可用', unavailable: '不可用'
-}
-const runtimeLabels: Record<MemorySnapshot['runtime']['state'], string> = {
-  available: '可用', missing: '缺少资源', unsupported: '当前平台不支持'
 }
 
 /** 折叠块收起时的一行摘要：服务器可达状态、记录时区。 */
@@ -106,8 +103,27 @@ async function saveConnection(): Promise<void> {
   if (!result.ok) { error.value = result.error.message; return }
   error.value = null
   snapshot.value = result.data
+  connectionConfigured.value = true
+  connectionToken.value = ''
   statusLine.value = '服务器连接已保存；会话在重新装配后使用新配置。'
   await loadAssets()
+}
+
+/** 清除已保存的服务器地址配置（共用令牌文件保留），并同步刷新状态与表单。 */
+async function clearConnection(): Promise<void> {
+  if (connectionBusy.value || !connectionConfigured.value) return
+  connectionBusy.value = true
+  statusLine.value = null
+  connectionLine.value = null
+  const result = await clearMemoryConnection()
+  connectionBusy.value = false
+  if (!result.ok) { error.value = result.error.message; return }
+  error.value = null
+  snapshot.value = result.data
+  connectionUrl.value = ''
+  connectionToken.value = ''
+  connectionConfigured.value = false
+  statusLine.value = '已清除服务器连接配置；共用令牌文件仍然保留。'
 }
 
 /** 用表单当前值直接探测服务器：不落盘；令牌为空且已配置时按哨兵还原磁盘旧值。 */
@@ -282,6 +298,14 @@ onMounted(() => {
             >
               {{ connectionBusy ? '处理中…' : '保存连接' }}
             </AppButton>
+            <AppButton
+              v-if="connectionConfigured"
+              variant="compact"
+              :disabled="connectionBusy"
+              @click="clearConnection"
+            >
+              清除连接
+            </AppButton>
           </div>
           <p v-if="connectionLine !== null" role="status" class="mt-2 text-xs text-desk-muted">{{ connectionLine }}</p>
         </div>
@@ -317,18 +341,6 @@ onMounted(() => {
           <span class="ml-auto text-2xs font-normal tabular-nums text-desk-muted">{{ runtimeSummary }}</span>
         </summary>
         <div class="fold-group-body">
-          <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-            <span class="text-sm font-medium">受管运行环境</span>
-            <span class="text-2xs text-desk-muted">
-              {{ runtimeLabels[snapshot.runtime.state] }}
-              <template v-if="snapshot.runtime.pythonVersion !== null">· Python {{ snapshot.runtime.pythonVersion }}</template>
-              <template v-if="snapshot.runtime.timezoneVersion !== null">· 时区数据 {{ snapshot.runtime.timezoneVersion }}</template>
-            </span>
-          </div>
-          <p v-if="snapshot.runtime.message !== null" role="status" class="status-notice status-notice-warn">
-            {{ snapshot.runtime.message }}
-          </p>
-
           <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <span class="text-sm font-medium">记忆库</span>
             <span class="text-2xs text-desk-muted">

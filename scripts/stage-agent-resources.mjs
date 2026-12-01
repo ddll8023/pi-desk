@@ -134,8 +134,6 @@ function fingerprint(bytes) {
 async function collect(directory, files = []) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
     const path = join(directory, entry.name)
-    // Python 字节码缓存不可能是产品资源：它不是 UTF-8 文本（指纹解码会直接失败），也不应随包分发。
-    // 记忆引擎在源目录里被导入时会就地生成，因此按名字跳过，不要求维护者手工清理。
     if (entry.name === '__pycache__' || entry.name.endsWith('.pyc')) continue
     if (entry.isSymbolicLink()) throw new Error(`产品资源不允许符号链接：${path}`)
     if (entry.isDirectory()) await collect(path, files)
@@ -216,7 +214,6 @@ async function stage() {
     requireEntry(item.entry, files)
     for (const name of item.files) requireEntry(name, files)
   }
-  requireEntry(bundle.memoryEngine, files)
   // 工具声明与仓库内可证注册、扩展必需工具一次性核对；在清理旧产物之前失败，不留下半份暂存。
   await assertToolDeclarations(bundle)
   // 先清掉本次未声明的旧文件：夹在两次构建之间的产物目录不应同时存在两个版本的组成。

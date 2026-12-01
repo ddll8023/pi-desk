@@ -10,13 +10,13 @@ pi-memory 为 Pi CLI 与 pi-desk 提供请求级记忆背景、按需检索、�
 
 ## 产品资源与装配
 
-唯一维护源位于 `resources/agent/extensions/pi-memory/`，配套规范和引擎位于 `resources/agent/skills/memory/`。构建将资源原样生成到 `out/sdk-host/agent-resources/` 并附内容指纹，桌面宿主显式装配，不依赖业务项目安装。改动 `resources/agent/**` 后必须重新暂存（`scripts/stage-agent-resources.mjs`）才会进入桌面运行的副本，否则宿主以资源与清单不一致拒绝装配。
+唯一维护源位于 `resources/agent/extensions/pi-memory/`，配套规范位于 `resources/agent/skills/memory/`。构建将资源原样生成到 `out/sdk-host/agent-resources/` 并附内容指纹，桌面宿主显式装配，不依赖业务项目安装。改动 `resources/agent/**` 后必须重新暂存（`scripts/stage-agent-resources.mjs`）才会进入桌面运行的副本，否则宿主以资源与清单不一致拒绝装配。
 
 宿主只在入口和组成文件均匹配时，在扩展执行前排除同源副本；带本地配置的副本不自动排除，未知同名内容明确报告冲突，不删除用户全局文件或静默覆盖。独立 CLI 的成套部署与桌面装配分开，不维护第二套核心逻辑。
 
 运行参数来源分两种：桌面由宿主固定注入受管配置（服务器地址与令牌、开关、项目注册表与会话根），扩展不自行探测，服务器连接缺失时记忆明确不可用、不回落本地库；独立 CLI 读取入口旁的可选 config.json，并可回退自身探测，读写本机库。两种模式都只从 config.json 取 profileDomains，缺失时默认取四个领域；不读取项目绑定配置，产品资源不携带用户配置或记忆数据。
 
-运行环境由宿主显式提供：桌面走服务器 API（引擎在服务端执行，本地不需要 Python）；独立 CLI 继续按自身环境探测解释器与引擎脚本。宿主可选 config.json 只提供 profileDomains 等偏好，不读取项目绑定配置。
+运行环境由宿主显式提供：桌面走服务器 API（引擎在外部记忆服务端执行，本地不需要 Python 或存储脚本）。宿主可选 config.json 只提供 profileDomains 等偏好，不读取项目绑定配置。
 
 桌面全局记忆默认开启，可在设置页关闭；权威库由服务器托管，本地建库不再是桌面能力。会话内 `/memory on` 不能绕过全局关闭，关闭只停用能力，不删除既有记录。
 
@@ -71,7 +71,7 @@ pi-memory 为 Pi CLI 与 pi-desk 提供请求级记忆背景、按需检索、�
 | style_read | 按 1..10 个真实风格 ID 读取完整条目 |
 | style_save | 风格资产的具体候选与显式覆盖（生成计划后直接提交） |
 
-search 默认 auto：近窗口日记与更早月份的月摘要代表同池排序，缺摘要的月份回退该月最多两条；records 覆盖全部已保存日记；recent 限近期，historical／month 仅查已有月摘要。查询、规则和原文通过 memory_scope:global 明确实际范围。主题分数仅是词法相关性（命中记录带标注乘子），不证明事实正确或通用。
+search 默认 auto：近窗口日记与更早月份的月摘要代表同池排序，缺摘要的月份回退该月最多两条；records 覆盖全部已保存日记；recent 限近期，historical 仅查已有月摘要（`month` 仅限独立 CLI，桌面远程模式不开放）。查询、规则和原文通过 memory_scope:global 明确实际范围。主题分数仅是词法相关性（命中记录带标注乘子），不证明事实正确或通用。
 
 搜索和规则返回摘要，全文需 memory_read；分页按 has_more／next_offset（桌面模式的单页条数按服务器上限夹取）。旧来源标签可随结果展示，但不作为当前项目过滤。库不可用或忙时停止并如实报告，不回退全历史扫描，也不自动重建词项。
 
@@ -79,7 +79,7 @@ search 默认 auto：近窗口日记与更早月份的月摘要代表同池排�
 
 风格库存放「用户通常怎么表达」：每条风格 = 名称 + 适用场景 + 要点 + 1..12 条逐字原句 + 来源会话与日期，与日记、画像并列但独立成表（`styles`、`style_samples`）。不参与词法检索、月度摘要、常驻背景与 `export` 快照，也不参与记录的去重与替代。
 
-- 取样：只读宿主注入的会话根（配置契约的 `sessions`），只取 `role:"user"` 的文本块；确认句、系统与技能注入段、代码与 diff、图片、路径与日志为主、符号密度过高、短于下限的发言先被剔除并计入 `stats.filtered`。已收录样本（库内 `style_samples` 与用户删除记录 `style-exclusions` 的并集，键为会话 ID + 逐字原句）默认再剔除并计入 `filtered.used`，置 `include_used` 可保留；`used_source` 写明判据来源（`store`／`store+exclusions`／`empty`）或读库失败时的 `unavailable`，不静默去重。每会话最多 12 条，单会话读超 8MB 整份跳过，预算或会话数触顶时给 `has_more`／`next_offset`／`stopped_by`；注入的会话根不存在时 `stopped_by` 为 `root_missing` 并回传 `sessions_root`，不当成无样本。模型不能指定路径，宿主未提供会话目录时直接报错。
+- 取样：只读宿主注入的会话根（配置契约的 `sessions`），只取 `role:"user"` 的文本块；确认句、系统与技能注入段、代码与 diff、图片、路径与日志为主、符号密度过高、短于下限的发言先被剔除并计入 `stats.filtered`。已收录样本（库内 `style_samples` 与用户删除记录 `style-exclusions` 的并集，键为会话 ID + 逐字原句；远程通过 `GET /api/memory/style-exclusions` 获取，不可用时按库内样本继续）默认再剔除并计入 `filtered.used`，置 `include_used` 可保留；`used_source` 写明判据来源（`store`／`store+exclusions`／`empty`）或读库失败时的 `unavailable`，不静默去重。每会话最多 12 条，单会话读超 8MB 整份跳过，预算或会话数触顶时给 `has_more`／`next_offset`／`stopped_by`；注入的会话根不存在时 `stopped_by` 为 `root_missing` 并回传 `sessions_root`，不当成无样本。模型不能指定路径，宿主未提供会话目录时直接报错。
 - 归属：按会话头条的 `cwd` 与项目注册表匹配，不按分组目录名推测；`scope=all` 时才跨项目取样。
 - 保存：1..10 条一批，每条 1..12 条样本、单条 ≤1000 字符；`name` 与既有条目相同时自动合并（保留 ID 与创建日期，场景与要点覆盖，样本去重追加，合计不超 12 条）；把同名条目的 ID 放进 `replace_style_ids` 表示整体覆盖（样本按本次列表写入，创建日期与来源沿用旧条目），改名换条目也用它。被覆盖或替换掉、并未出现在最终列表里的原句写入排除集合，下次取样不再被取回。计划操作 `style` 与日记、画像共用同一写入闸门与 `plan→commit` 通道。
 - 使用：写作或表达类任务需要模仿用户表达时先读；描述用于理解，原句用于生成。能力边界只覆盖工作表达（提要求、评审意见、决策与收尾），不用于对外文案、私人消息或需要体裁模板的成文材料。
