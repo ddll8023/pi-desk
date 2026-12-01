@@ -82,7 +82,7 @@ function diarySessionId(sessionId: string): string {
   for (let index = 0; index < 26; index++) { encoded = alphabet[Number(value & 31n)] + encoded; value >>= 5n }
   return `s_${encoded}`
 }
-/** 回执只列本次提交的内容摘要；记录 ID 以提交返回的 new_record_ids 为准。 */
+/** 回执只列本次提交的内容摘要；记录 ID 以提交返回的 new_record_ids 为准，save 另透传 status_updates 明细与非空 similar_rules 同主题预警。 */
 function receipt(operation: 'save' | 'profile' | 'style', preview: JsonObject): JsonObject {
   if (operation === 'profile') {
     return { profile: preview.new_profile ?? null, replace_profile_ids: preview.replace_profile_ids ?? null }
@@ -102,11 +102,27 @@ function receipt(operation: 'save' | 'profile' | 'style', preview: JsonObject): 
       replaced_style_ids: replaced.map(value => object(value).id ?? null) }
   }
   const records = Array.isArray(preview.new_records) ? preview.new_records : []
+  const statusUpdates = Array.isArray(preview.status_updates) ? preview.status_updates : []
+  const similarRules = Array.isArray(preview.similar_rules) ? preview.similar_rules : []
   return { date: preview.date ?? null,
     records: records.map(value => {
       const row = object(value)
       return { type: row.type ?? null, topic: row.topic ?? null, rule_key: row.rule_key ?? null }
-    }) }
+    }),
+    ...(statusUpdates.length > 0 ? {
+      status_updates: statusUpdates.map(value => {
+        const row = object(value)
+        return { id: row.id ?? null, status: row.status ?? null, reason: row.reason ?? null }
+      })
+    } : {}),
+    ...(similarRules.length > 0 ? {
+      similar_rules: similarRules.map(value => {
+        const row = object(value)
+        return { id: row.id ?? null, date: row.date ?? null, type: row.type ?? null,
+          topic: row.topic ?? null, rule_key: row.rule_key ?? null,
+          project_id: row.project_id ?? null, overlap: row.overlap ?? null }
+      })
+    } : {}) }
 }
 
 /**
@@ -297,11 +313,12 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
   pi.registerTool({
     name: 'memory_search', label: '按任务检索全局记忆',
     description: isRemote
-      ? '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层：近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical 查询月摘要。支持分页；摘要需 memory_read 读取全文，不自动重建词项或扩大明确时间范围。'
+      ? '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层且只检索当前生效/替代记录（current），include_closed=true 时一并包含 archived/resolved 历史记录；近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical 查询月摘要。支持分页；摘要需 memory_read 读取全文，不自动重建词项或扩大明确时间范围。'
       : '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层：近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical/month 查询月摘要。支持分页；摘要需 memory_read 读取全文，不自动重建词项或扩大明确时间范围。',
     parameters: Type.Object({ query: Type.String({ minLength: 1 }),
       mode: searchModes,
       ...(isRemote ? {} : { month: Type.Optional(Type.String({ pattern: '^\\d{4}-(0[1-9]|1[0-2])$' })) }),
+      include_closed: Type.Optional(Type.Boolean()),
       offset: Offset, limit: Limit,
       scope: Scope, project: ProjectArg }, { additionalProperties: false }),
     outputSchema: Output, annotations: ReadHints,
@@ -310,8 +327,9 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
         const [offset, limit] = boundedPage(params.offset, params.limit)
         const mode = params.mode ?? 'auto'
         const month = 'month' in params ? params.month : undefined
+        const includeClosed = params.include_closed === true
         const target = projectScope(runtime, lease.state.cwd, params.scope, params.project)
-        const data = await runtime.engine.search(params.query, mode, month, offset, limit, target?.id ?? null, lease.signal)
+        const data = await runtime.engine.search(params.query, mode, month, offset, limit, target?.id ?? null, lease.signal, includeClosed)
         if (data.memory_scope !== 'global' || data.mode !== mode) throw new Error('搜索返回的范围不一致，未展示')
         assertScoped(data, target)
         const summaryOnly = mode === 'historical' || mode === 'month'
@@ -325,7 +343,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
             ...(isSummary ? { month: row.month, source_record_ids: row.source_record_ids } : { id: row.id, date: row.date }) } }
         })
         return { ...data, matches,
-          requested_scope: { memory_scope: 'global', mode, month: month ?? null, query: params.query,
+          requested_scope: { memory_scope: 'global', mode, month: month ?? null, include_closed: includeClosed, query: params.query,
             scope: params.scope ?? 'all', project: target },
           reinforce_hint: REINFORCE_HINT,
           has_more_matches: data.has_more === true }
@@ -393,9 +411,9 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
   }, { additionalProperties: false })
   pi.registerTool({
     name: 'memory_save', label: '保存工作日记', exposure: 'model-only', executionMode: 'sequential',
-    description: '本轮产出后续仍会使用的结论、约束或未决状态时直接传入完整候选并提交，不等待确认；按 memory Skill 先核实事实与现行规则，只保存后续仍会使用的结论、约束与未决状态，历史流水归历史层。画像与删除仍需用户明确要求。progress 必须显式给 status：active 只表示仍待推进的未决状态，已完成流水用 archived；引擎会拒绝缺省状态和带提交号／改动行数的 active progress。工具生成计划后直接提交并返回提交结果与回执，不再逐次等待确认；取消、分支变化或无写入能力宿主不提交。会写计划技术缓存，可清理过期计划；不是只读操作。不接受 approved 或外部 plan_id。',
+    description: '本轮产出后续仍会使用的结论、约束或未决状态时直接传入完整候选并提交，不等待确认；按 memory Skill 先核实事实与现行规则，只保存后续仍会使用的结论、约束与未决状态，历史流水归历史层。records 与 status_updates 至少传一项；仅关闭既有活跃记录时可省略 records。画像与删除仍需用户明确要求。progress 必须显式给 status：active 只表示仍待推进的未决状态，已完成流水用 archived；引擎会拒绝缺省状态和带提交号／改动行数的 active progress，以及测试占位符与未核实流水。若回执包含 similar_rules，需核对是否应当替代旧规则。工具生成计划后直接提交并返回提交结果与回执，不再逐次等待确认；取消、分支变化或无写入能力宿主不提交。会写计划技术缓存，可清理过期计划；不是只读操作。不接受 approved 或外部 plan_id。',
     parameters: Type.Object({
-      records: Type.Array(RecordSchema, { minItems: 0, maxItems: 50 }),
+      records: Type.Optional(Type.Array(RecordSchema, { minItems: 0, maxItems: 50 })),
       status_updates: Type.Optional(Type.Array(StatusUpdateSchema, { maxItems: 50 }))
     }, { additionalProperties: false }),
     outputSchema: Output, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
@@ -404,7 +422,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
       // 固化候选，后续交互不复用可被另一处理器修改的参数引用。
       const candidate = object(JSON.parse(JSON.stringify(params)))
       return save(ctx, signal, 'save', async lease => {
-        const records = array(candidate.records).map(value => {
+        const records = candidate.records === undefined ? [] : array(candidate.records).map(value => {
           const row = object(value)
           keys(row, ['type', 'topic', 'content', 'status', 'rule_key', 'source_record_ids', 'supersede_record_ids', 'supersession_reason'])
           return row
@@ -414,6 +432,9 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
           keys(row, ['id', 'status', 'reason'])
           return row
         })
+        if (records.length === 0 && statusUpdates.length === 0) {
+          throw new Error('records 与 status_updates 不能同时为空')
+        }
         // 归属由宿主按项目注册表解析；未登记项目或独立 CLI 留空，不根据目录名推测。
         const project = runtime.projectId(lease.state.cwd)
         return { agent: ctx.mode === 'tui' ? 'pi' : 'pi-desk',

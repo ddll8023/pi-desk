@@ -16,7 +16,7 @@ import { readExpertCapabilityDefaults } from '../shared-process/expert-capabilit
 import {
   builtinExperts, loadExpertCatalog, parseExpertDocument, resolveExpertCapabilityScope, skillDirectoryIds
 } from '../shared-process/expert-definitions'
-import { globalSkillDirectories } from '../shared-process/skill-sources'
+import { excludedSkillsForDirectory, globalSkillDirectories } from '../shared-process/skill-sources'
 import { PROTECTED_EXPERT_TOOLS } from '../shared/expert-capability'
 import type { AgentResourceBundle } from '../shared-process/agent-resources'
 import type { ExpertCapabilityScope, ExpertDefinition } from '../shared-process/expert-definitions'
@@ -44,7 +44,7 @@ export function resolveSessionCapabilityScope(input: {
   const availableSkillIds = [
     ...bundle.skills.filter(item => !item.subAgentOnly).map(item => item.id),
     ...globalSkillDirectories({ agentDir: input.agentDir, sharedAgentDir: input.sharedAgentDir })
-      .flatMap(directory => skillDirectoryIds(directory))
+      .flatMap(directory => skillDirectoryIds(directory, excludedSkillsForDirectory(directory, input.sharedAgentDir)))
   ]
   // 受保护工具即使没在清单里（旧产物）也按可用处理：它们由扩展注册，排除会让会话断裂。
   const availableToolNames = [...new Set([...bundle.tools.map(item => item.name), ...PROTECTED_EXPERT_TOOLS])]
@@ -102,7 +102,7 @@ function readSkillCandidates(input: {
     push(item.id, readSkillDescription(agentResourcePath(bundle.root, item.entry)))
   }
   for (const directory of globalSkillDirectories(input)) {
-    for (const id of skillDirectoryIds(directory)) {
+    for (const id of skillDirectoryIds(directory, excludedSkillsForDirectory(directory, input.sharedAgentDir))) {
       push(id, readSkillDescription(join(directory, id, 'SKILL.md')))
     }
   }
@@ -156,7 +156,7 @@ export function readExpertCandidateSection(input: {
     availableSkillIds: [
       ...bundle.skills.filter(item => !item.subAgentOnly).map(item => item.id),
       ...globalSkillDirectories({ agentDir: input.agentDir, sharedAgentDir: input.sharedAgentDir })
-        .flatMap(directory => skillDirectoryIds(directory))
+        .flatMap(directory => skillDirectoryIds(directory, excludedSkillsForDirectory(directory, input.sharedAgentDir)))
     ],
     subAgentOnlySkillIds: bundle.skills.filter(item => item.subAgentOnly).map(item => item.id)
   })

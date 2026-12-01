@@ -2,7 +2,7 @@
  * 桌面产品资源装配：产品件来自随包产物，用户级 Agent 资产从终端 CLI 的目录只读加载。
  *
  * 不修改用户 settings、不移除用户文件，也不用加载后的 extensionsOverride 掩盖重复注册。
- * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先；技能可见集随后按专家许可集收窄（`skillPermit`），
+ * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先，共享目录内声明排除的冲突技能（`SHARED_EXCLUDED_SKILLS`）按路径剔除；技能可见集随后按专家许可集收窄（`skillPermit`），
  * 核验只针对本次会装载的那部分，不把被排除的技能当成加载失败。
  * 技能来源全部显式给出（`noSkills` 关掉 SDK 自身的目录发现）：全局来源受专家许可集约束，项目来源属于工作区、
  * 专家无法表达，因此始终装配。
@@ -20,7 +20,7 @@ import { RESOURCE_ISSUE_LIMIT, isResourceIssue } from '../shared/runtime-api'
 import type { ResourceIssue } from '../shared/runtime-api'
 // 快速模式剔除名单与设置页解释同源，避免两处各写一份技能名。
 import { FAST_MODE_BLOCKED_SKILLS } from '../shared/execution-mode-skills'
-import { collectSkillSources, isUnderSkillDirectory } from '../shared-process/skill-sources'
+import { collectSkillSources, isExcludedSharedSkillPath, isUnderSkillDirectory } from '../shared-process/skill-sources'
 import {
   agentResourcePath, readAgentResourceBundle
 } from '../shared-process/agent-resources'
@@ -206,7 +206,8 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
       }
     }
     const reserved = new Set(bundle.skills.map(item => item.id))
-    const userSkills = base.skills.filter(item => !reserved.has(item.name))
+    const userSkills = base.skills.filter(item =>
+      !reserved.has(item.name) && !isExcludedSharedSkillPath(item.filePath, input.sharedAgentDir))
     const blocked = new Set(input.mode === 'fast' ? FAST_MODE_BLOCKED_SKILLS : [])
     // 专家许可集只减不增：先按模式剔一遍，再按许可集把范围外的技能拿掉。
     const permitted = input.skillPermit === null ? null : new Set(input.skillPermit)

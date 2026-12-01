@@ -170,11 +170,11 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
   }
 
   /**
-   * 全局检索：mode 映射到服务器 scope（auto→layered、records→all）；
+   * 全局检索：mode 映射到服务器 scope（auto→layered、records→all），includeClosed 映射 status（默认 current，true 为 all）；
    * `month` 在服务器没有对应口径，明确拒绝，不用近似结果冒充。
    */
   async search(query: string, mode: SearchMode, month: string | undefined,
-    offset: number, limit: number, project: string | null, signal?: AbortSignal): Promise<JsonObject> {
+    offset: number, limit: number, project: string | null, signal?: AbortSignal, includeClosed = false): Promise<JsonObject> {
     if (!['auto', 'records', 'recent', 'historical', 'month'].includes(mode)) throw new Error('检索模式无效')
     if (mode === 'month') {
       throw new Error('远程记忆 API 不支持按月检索（month）；改用 historical 查月摘要或 memory_read 按日期取原文')
@@ -183,7 +183,7 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
     const scope = mode === 'auto' ? 'layered' : mode === 'records' ? 'all' : mode
     const cappedLimit = Math.min(Math.max(1, limit), LIST_LIMIT_MAX)
     const params = new URLSearchParams({ query: query.slice(0, 400), scope,
-      offset: String(Math.max(0, offset)), limit: String(cappedLimit), status: 'all' })
+      offset: String(Math.max(0, offset)), limit: String(cappedLimit), status: includeClosed ? 'all' : 'current' })
     if (project !== null) params.set('project', project)
     const data = await this.get(`/api/memory/search?${params.toString()}`, READ_TIMEOUT_MS, signal)
     const matches = array(data.matches, '检索结果').map(value => {
@@ -243,7 +243,7 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
 
   /** 直接保存：服务端执行 plan→commit；响应 {preview, committed} 与本地计划预览同源同形状。 */
   async saveViaApi(input: JsonObject, _signal?: AbortSignal): Promise<JsonObject> {
-    const body: JsonObject = { records: input.records, agent: text(input.agent, '写入身份'),
+    const body: JsonObject = { records: input.records ?? [], agent: text(input.agent, '写入身份'),
       sessionId: text(input.session_id, '会话身份') }
     if (input.status_updates !== undefined) body.status_updates = input.status_updates
     if (typeof input.project_id === 'string' && input.project_id) body.project = input.project_id

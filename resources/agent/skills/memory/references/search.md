@@ -10,7 +10,7 @@
 
 ## 入口
 
-- `memory_search(query="主题")`：默认 `auto`，按时间分层——近窗口内查日记，更早的月份优先用月摘要代表，缺摘要的月份回退该月最多两条日记；每条结果带 `layer`，返回体带 `cutoff`、`window_days`、`layers` 与 `missing_summaries`。
+- `memory_search(query="主题")`：默认 `auto`，按时间分层，且在桌面远程模式下默认只检索当前有效/已替代记录（`current`）；需要追溯 `archived`／`resolved` 历史时传入 `include_closed: true`。近窗口内查日记，更早的月份优先用月摘要代表，缺摘要的月份回退该月最多两条日记；每条结果带 `layer`，返回体带 `cutoff`、`window_days`、`layers` 与 `missing_summaries`。
 - `mode:"records"`：显式全历史检索，不再按时间收窄；确认远期细节时使用。
 - `mode:"recent"`：明确查询近期窗口；`historical` 查已有月摘要（`month` 指定 `YYYY-MM` 仅限独立 CLI，桌面模式使用 `historical` 或 `memory_read`）。
 - `memory_rules`：查询全局库当前有效规则；不加查询词时分页取得完整清单，主题查询按词法相关性排序。

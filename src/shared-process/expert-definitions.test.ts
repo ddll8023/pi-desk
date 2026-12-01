@@ -15,7 +15,8 @@ import {
   loadExpertCatalog,
   parseExpertDocument,
   parseExpertSkillIds,
-  resolveExpertCapabilityScope
+  resolveExpertCapabilityScope,
+  skillDirectoryIds
 } from './expert-definitions.ts'
 import type { ExpertCatalog, ExpertDefinition } from './expert-definitions.ts'
 import type { ExpertCapabilityDefaults } from '../shared/expert-capability'
@@ -338,6 +339,18 @@ test('能力字段写法不合法时整份定义判为无效', () => {  const te
     assert.deepEqual(catalog.experts.map(item => item.id), ['news-research'])
     assert.deepEqual(catalog.issues.map(item => [item.kind, item.expertId]),
       [['definition-invalid', 'bad-mode']])
+  } finally {
+    temp.cleanup()
+  }
+})
+
+test('skillDirectoryIds 支持按排除集合过滤指定技能目录', () => {
+  const temp = createTempRoot('pi-desk-skill-ids-')
+  try {
+    writeFile(temp.dir, 'skills/memory-store/SKILL.md', '# excluded\n')
+    writeFile(temp.dir, 'skills/python-spec/SKILL.md', '# kept\n')
+    assert.deepEqual(skillDirectoryIds(join(temp.dir, 'skills')).sort(), ['memory-store', 'python-spec'])
+    assert.deepEqual(skillDirectoryIds(join(temp.dir, 'skills'), new Set(['memory-store'])), ['python-spec'])
   } finally {
     temp.cleanup()
   }

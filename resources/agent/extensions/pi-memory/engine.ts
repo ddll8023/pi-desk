@@ -213,7 +213,7 @@ export interface MemoryEngineLike {
   rules(query: string, offset: number, limit: number, project: string | null, signal?: AbortSignal): Promise<JsonObject>
   recentNotes(project: string, dateFrom: string, limit: number, signal?: AbortSignal): Promise<JsonObject>
   search(query: string, mode: SearchMode, month: string | undefined,
-    offset: number, limit: number, project: string | null, signal?: AbortSignal): Promise<JsonObject>
+    offset: number, limit: number, project: string | null, signal?: AbortSignal, includeClosed?: boolean): Promise<JsonObject>
   read(ids: string[], signal?: AbortSignal): Promise<JsonObject>
   styles(signal?: AbortSignal): Promise<JsonObject>
   styleRead(ids: string[], signal?: AbortSignal): Promise<JsonObject>
@@ -389,7 +389,7 @@ export class MemoryEngine implements MemoryEngineLike {
   }
   /** 全局召回走独立协议，旧 search 的近期默认不随部署前后的工具定义悄悄改变。 */
   search(query: string, mode: SearchMode, month: string | undefined,
-    offset: number, limit: number, project: string | null, signal?: AbortSignal): Promise<JsonObject> {
+    offset: number, limit: number, project: string | null, signal?: AbortSignal, _includeClosed?: boolean): Promise<JsonObject> {
     if (!['auto', 'records', 'recent', 'historical', 'month'].includes(mode)) throw new Error('检索模式无效')
     const args = ['recall', '--query', query, '--mode', mode, '--offset', String(offset), '--limit', String(limit)]
     // 收窄范围时明确下发项目：引擎把无归属的通用记录一并保留，空值表示不收窄。

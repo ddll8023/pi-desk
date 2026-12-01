@@ -48,15 +48,15 @@ Skill 安装目录只放规范与脚本，不存用户记忆。不读取 `.pi/me
 
 ## 读取与保存
 
-- 普通历史查询默认按时间分层：近 `recent_window_days` 天内的日记直接参与检索，更早的月份优先用月摘要代表；结果里 `layer` 标明来源，`missing_summaries` 列出尚未归档的月份，缺摘要的月份回退该月最多两条日记。
+- 普通历史查询默认按时间分层，且在桌面远程模式下默认只检索当前生效/已替代记录（`current`），传 `include_closed: true` 时一并查 `archived`／`resolved` 历史：近 `recent_window_days` 天内的日记直接参与检索，更早的月份优先用月摘要代表；结果里 `layer` 标明来源，`missing_summaries` 列出尚未归档的月份，缺摘要的月份回退该月最多两条日记。
 - `mode:"records"` 是显式全历史检索；`recent` 只查近期日记，`historical` 只查月摘要（`month` 仅限独立 CLI）。不根据当前目录或项目名隐式缩小范围。
 - 查询结果是摘要，需完整原文时按真实记录 ID 调用 `memory_read`。月摘要不是读取远期日记的前置条件，但需要远期细节时仍用 `records`。
-- “保存本次会话／记录今天”生成日记候选，只保留后续仍会使用的结论、约束与未决状态；纯历史流水直接写 `archived`（`progress` 必须显式给 `status`，引擎不接受缺省值；`active` 正文不得含提交号、`+N/−N` 行数或括号内文件数，否则被拒——提交定位用「本日落地的改动」等相对表述，细则见 [日记保存](references/save.md)），不参与默认召回。
+- **载体分流与禁记清单**（保存前先核对，详细对照见 [日记保存](references/save.md)）：能直接从代码、Git 日志或仓库文档低成本推导的内容不进记忆库；**禁止作为 `active` 保存**：① 代码结构、符号名、路径清单、行数与提交号；② 未实际执行核实的命令/测试/构建结论；③ 测试占位符或试探性假数据；④ 无待办阻塞的例行“已完成××”过程流水（仅作历史留档时直接写 `archived`，且 `progress` 必须显式给 `status`，`active` 正文不得含提交号、`+N/−N` 行数或括号内文件数）。
 - “记住某个项目的配置或问题”仍生成用户库候选，在正文注明适用条件，不创建项目本地记忆副本。
 - 只有用户明确要求维护稳定偏好时才更新画像；保存工作记录不顺带更新画像。
-- 非规则记录带状态语义：`progress`／`fact`／`preference_evidence` 支持 `active`／`archived`，`issue` 支持 `active`／`resolved`／`archived`；`resolved`／`archived` 不进入当前项目近况，仍可检索。
-- 关闭已有活跃记录用 `status_updates`（`id`＋`status`＋`reason`），不用 `decision` 伪装替代；规则记录仍走 `supersede` 链。
-- 新决定只标记被替代旧规则的生命周期，保留旧 ID、日期和正文。历史来源不同的同键规则不自动合并，跨来源替代须显式指定 ID 并展示影响。
+- 非规则记录带状态语义：`progress`／`fact`／`preference_evidence` 支持 `active`／`archived`，`issue` 支持 `active`／`resolved`／`archived`；`resolved`／`archived` 不进入当前项目近况，仍可通过 `include_closed: true` 或 `memory_read` 检索。
+- 关闭已有活跃记录用 `status_updates`（`id`＋`status`＋`reason`），支持单独传入并省略 `records`，不用 `decision` 伪装替代；规则记录仍走 `supersede` 链。
+- 保存 `decision`／`constraint` 前先调 `memory_rules` 按主题查重：复用已有 `rule_key` 并替代旧规则；若 `memory_save` 回执给出 `similar_rules` 预警，核对是否应替代同主题旧规则。新决定只标记被替代旧规则的生命周期，保留旧 ID、日期和正文。历史来源不同的同键规则不自动合并，跨来源替代须显式指定 ID 并展示影响。
 - 用户明确选定的写法、命名、口径与流程约定保存为 `constraint` 并给出命名空间式 `rule_key`（如 `docs.reference-record-writing`）：`rule_key` 是进入常驻约定的前提，缺失则只能依赖主动检索。
 - 记录的项目归属由宿主按项目注册表解析后随保存写入，不根据目录名或项目名称推测；未登记项目与独立 CLI 留空，跨项目通用的方法约定也保持留空。
 - 风格库是独立资产：只读用户本人发言取样，产物为名称、适用场景、要点与 1..12 条原句样本；要点与全部原句随每轮背景注入，同名且未指定替换时自动合并（保留 ID 与创建日期，样本去重追加，合计不超 12 条）；把同名条目的 ID 放进 `replace_style_ids` 表示整体覆盖（样本按本次列表写入，创建日期与来源沿用旧条目），改名换条目也用它。不参与词项检索、月摘要与日记去重，细则见 [语气风格](references/style.md)。

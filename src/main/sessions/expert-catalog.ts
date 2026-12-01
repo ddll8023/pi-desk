@@ -13,7 +13,7 @@ import type { AgentResourceBundle } from '../../shared-process/agent-resources'
 import { builtinExperts, loadExpertCatalog, skillDirectoryIds } from '../../shared-process/expert-definitions'
 import type { ExpertDefinition } from '../../shared-process/expert-definitions'
 import { readExpertCapabilityDefaults } from '../../shared-process/expert-capability-defaults'
-import { globalSkillDirectories } from '../../shared-process/skill-sources'
+import { excludedSkillsForDirectory, globalSkillDirectories } from '../../shared-process/skill-sources'
 import { fastModeBlockedSkillsIn } from '../../shared/execution-mode-skills'
 import type {
   ExpertCapabilities, ExpertMcpCandidate, ExpertSkillCandidate, ExpertToolCandidate
@@ -70,10 +70,11 @@ export function expertSkillContextOf(bundle: AgentResourceBundle): ExpertSkillCo
 /** 可用技能标识：随包在前，全局目录在后，同一标识只留一次（同名副本不重复计数）。 */
 function availableSkillIdsOf(bundle: AgentResourceBundle): string[] {
   const ids = new Set(bundle.skills.filter(item => !item.subAgentOnly).map(item => item.id))
+  const sharedAgentDir = getSharedPiAgentDir()
   for (const directory of globalSkillDirectories({
-    agentDir: getPiAgentDir(), sharedAgentDir: getSharedPiAgentDir()
+    agentDir: getPiAgentDir(), sharedAgentDir
   })) {
-    for (const id of skillDirectoryIds(directory)) ids.add(id)
+    for (const id of skillDirectoryIds(directory, excludedSkillsForDirectory(directory, sharedAgentDir))) ids.add(id)
   }
   return [...ids]
 }
@@ -125,11 +126,14 @@ export function readExpertCapabilities(): ExpertCapabilities {
   for (const item of bundle.skills) {
     if (!item.subAgentOnly) pushSkill(item.id, 'builtin')
   }
+  const sharedAgentDir = getSharedPiAgentDir()
   for (const directory of globalSkillDirectories({
-    agentDir: getPiAgentDir(), sharedAgentDir: getSharedPiAgentDir()
+    agentDir: getPiAgentDir(), sharedAgentDir
   })) {
     const source = resolve(directory) === agentSkillsDirectory ? 'product' : 'shared'
-    for (const id of skillDirectoryIds(directory)) pushSkill(id, source)
+    for (const id of skillDirectoryIds(directory, excludedSkillsForDirectory(directory, sharedAgentDir))) {
+      pushSkill(id, source)
+    }
   }
   const mcpServers: ExpertMcpCandidate[] = readConfiguredMcpServers()
     .map(server => ({ name: server.name, scope: 'global' as const, enabled: server.enabled }))

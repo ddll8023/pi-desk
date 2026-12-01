@@ -17,7 +17,7 @@
 | `src/main/sessions/session-manager.ts` | 列表、前后台新建／打开、重载、删除与 SDK 目标授权编排；解析会话专家绑定并随目标下发，新会话在打开成功时落盘绑定，回显与落盘共用同一次解析 |
 | `src/main/sessions/session-experts.ts` | 会话专家绑定解析：已有会话以持久绑定为准，新会话才用打开请求里的值；持久绑定与打开请求各用一个键查找 |
 | `src/main/sessions/expert-catalog.ts` | 合并随包与自定义专家目录（同标识的自定义定义覆盖内置，视图带`overridesBuiltin`），产出选择器视图（含派生来源、是否超长截断与能力范围）与加载诊断（含 MCP 服务器引用）；另提供能力候选（随包、产品目录与共享目录三类技能，全局 MCP 服务器，随包清单声明的工具，默认基线）与主会话可见技能／子代理专用技能上下文（项目技能不进候选）；不启动宿主 |
-| `src/shared-process/skill-sources.ts` | 技能来源目录清单：全局来源（产品 agent 目录与共享目录）与项目来源（`<cwd>/.pi/skills`、逐级 `.agents/skills` 到仓库根）由这里统一计算，装配、预读与设置页候选共用同一口径 |
+| `src/shared-process/skill-sources.ts` | 技能来源目录清单与共享目录排除名单：全局来源（产品 agent 目录与共享目录，按 `SHARED_EXCLUDED_SKILLS` 排除共享目录中的冲突技能）与项目来源（`<cwd>/.pi/skills`、逐级 `.agents/skills` 到仓库根）由这里统一计算，装配、预读与设置页候选共用同一口径 |
 | `src/main/sessions/expert-files.ts` | 专家定义的写操作：把内置专家派生为自定义副本（写 `derivedFrom`）、读取与保存专家定义（自定义优先、没有时回落到同标识的内置定义回填）、删除自定义专家与覆盖定义；保存内置标识时以随包声明段起稿、在 `<agentDir>/experts/<同标识>/` 写一份覆盖定义，随包文件不动；保存改写身份、能力范围、写入范围与正文，保留其余声明行，写入范围按三态写回（不写行＝不限制、空列表＝只读），先写临时文件再改名；写入面只到 `<agentDir>/experts/` |
 | `src/main/sessions/expert-ipc.ts` | 派生、读取、保存、删除、快速模式剔除清单、能力候选与默认基线保存七条通道；清单与诊断仍走 `desktop:session-experts` |
 | `src/shared-process/expert-capability-defaults.ts` | 默认能力基线的读取与原子写：文件缺失或损坏按不限制回退，技能、MCP 与工具三个维度各自独立归一 |
@@ -53,7 +53,7 @@
 | `src/sdk-host/team-runner.ts` | 成员轮的子进程载体：精确会话 id 新建或复用、专家角色段与写入守卫参数、JSONL 事件收敛成轮次记录、超时与取消收尾 |
 | `src/sdk-host/write-scope.ts` | 写入路径判定的共享实现：真实路径解析（取最近存在祖先）、目录前缀边界比较与绝对范围解析；子代理写入守卫与专家写入守卫共用，不各写一份 |
 | `src/sdk-host/present-card-extension.ts` | 会话内卡片工具 `present_card`：只接受枚举内的卡片类型与动作 ID，载荷经共享契约校验后随工具结果 `details.card` 下发；装配时把能力候选段与专家候选段随工具注册给模型；更新模式只带目标标识（`expert_id`／`team_id`），缺省的简介与正文由页面回填；只给模型一句结论，不写盘、不改清单；记忆候选是本轮已写入记录的展示面（先 `memory_save` 再按 `new_record_ids` 发卡片，缺替代目标的候选被拒），快速模式下该类型被拒绝（其余三类卡片不受影响） |
-| `src/sdk-host/product-resources.ts` | 产品资源解析、用户级 `AGENTS.md` 与 skills 的只读挂载、技能覆盖与同名技能诊断（含按专家许可集过滤可见技能，项目技能不受该许可集裁剪）、扩展加载结果分级与必要组件及配置注入的核验 |
+| `src/sdk-host/product-resources.ts` | 产品资源解析、用户级 `AGENTS.md` 与 skills 的只读挂载、技能覆盖与同名技能诊断（含按 `SHARED_EXCLUDED_SKILLS` 剔除共享目录冲突技能及按专家许可集过滤可见技能，项目技能不受该许可集裁剪）、扩展加载结果分级与必要组件及配置注入的核验 |
 | `src/sdk-host/conflicts.ts` | 扩展加载结果的冲突分级：按工具名与路径归属区分致命项与仅诊断项，不解析 SDK 错误文案 |
 | `src/sdk-host/memory-configuration.ts` | 宿主内记忆配置的唯一持有者；写进程环境并向已加载扩展推送变更 |
 | `src/sdk-host/image-annotations.ts` | 按提交的异步作用域附带本轮独立图片说明消息，不改写提示词或预先排入下一轮 |

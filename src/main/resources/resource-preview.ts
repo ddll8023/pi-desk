@@ -19,7 +19,7 @@ import {
   agentResourcesDirectory,
   readAgentResourceBundle
 } from '../../shared-process/agent-resources'
-import { collectSkillSources } from '../../shared-process/skill-sources'
+import { collectSkillSources, isExcludedSharedSkillPath } from '../../shared-process/skill-sources'
 import { terminateProcessTree } from '../../shared-process/process-tree-termination'
 import { toModelSummaries, toResources, toRuntimeInfo } from './pi-response-projection'
 
@@ -227,7 +227,16 @@ function runPreviewProbe(
     /** 每个固定响应独立解析，默认模型为空与读取失败保持区分。 */
     function applyResponse(command: string, data: unknown, error: string | null): void {
       if (command === 'get_commands') {
-        const entries = error === null ? toResources(data) : null
+        const rawEntries = error === null ? toResources(data) : null
+        const sharedAgentDir = getSharedPiAgentDir()
+        // 预读传整段共享技能目录给 CLI，因此投影后按共享排除名单剔除冲突技能，与会话装配保持同一口径。
+        const entries = rawEntries === null
+          ? null
+          : rawEntries.filter(entry => {
+            if (entry.kind !== 'skill') return true
+            return (entry.path === null || !isExcludedSharedSkillPath(entry.path, sharedAgentDir))
+              && (entry.baseDir === null || !isExcludedSharedSkillPath(entry.baseDir, sharedAgentDir))
+          })
         snapshot = { ...snapshot, entries: entries ?? [],
           entriesError: error ?? (entries === null ? 'get_commands 响应缺少约定的 commands 数组。' : null) }
       } else if (command === 'get_available_models') {

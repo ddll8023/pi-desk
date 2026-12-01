@@ -9,6 +9,7 @@
 import { join } from 'node:path'
 import { readAgentResourceBundle } from '../shared-process/agent-resources'
 import { builtinExperts, clipExpertBody, loadExpertCatalog, skillDirectoryIds } from '../shared-process/expert-definitions'
+import { SHARED_EXCLUDED_SKILLS } from '../shared-process/skill-sources'
 import { fastModeBlockedSkillsIn } from '../shared/execution-mode-skills'
 import type { ExecutionMode } from '../shared/preferences-api'
 import type { ExpertCapabilityScope, ExpertDefinition } from '../shared-process/expert-definitions'
@@ -94,7 +95,7 @@ export function readSelectedExpert(input: {
     userDirectory: join(input.agentDir, 'experts'),
     availableSkillIds: [
       ...bundle.skills.filter(item => !item.subAgentOnly).map(item => item.id),
-      ...skillDirectoryIds(join(input.sharedAgentDir, 'skills'))
+      ...skillDirectoryIds(join(input.sharedAgentDir, 'skills'), SHARED_EXCLUDED_SKILLS)
     ],
     subAgentOnlySkillIds: bundle.skills.filter(item => item.subAgentOnly).map(item => item.id)
   })
