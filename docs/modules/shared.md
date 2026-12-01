@@ -110,6 +110,7 @@
 | `src/renderer/src/ui/AppSelect.vue` | 自定义选择器入口与候选浮层（`inline` 时只渲染列表、不渲染触发键）；业务表单、设置页、编辑器与聊天卡片共用 |
 | `src/renderer/src/ui/AppSelectList.vue` | 候选列表本体：搜索行、分组选项、选中高亮、逐项禁用与键盘移动；选择器浮层与输入坞二级面板共用 |
 | `src/renderer/src/ui/AppSegmented.vue` | ≤4 项短标签的分段单选（单选组键位、roving tabindex）；阅读字号与记忆候选状态共用 |
+| `src/renderer/src/ui/AppRadioGroup.vue` | 卡片式单选组：`radiogroup` 与 `radio` 语义、roving tabindex、方向键移动即选中、`Home/End` 跳首尾；每项可带一行说明；认证流程的选项选择消费 |
 | `src/renderer/src/ui/AlertDialog.vue` | 不可逆操作前的二次确认：`role="alertdialog"`、默认焦点在取消侧、遮罩点击拦截并给抖动反馈、说明与详情经 `aria-describedby` 关联；应用外壳、任务工作区横幅、聊天输入坞、文件编辑、文件树、Git、供应商、资源、终端设置、局域网与快捷命令消费 |
 | `src/renderer/src/ui/use-dialog-focus.ts` | 弹窗焦点底座：`Tab` 在弹层内循环、初始聚焦、关闭归还触发元素与背景 `inert`；信任、更新提示、用量、扩展对话、记忆注入、成员与子代理、专家与团队编辑、供应商编辑与认证流程、记忆资产查看与画像／风格编辑、快捷命令弹窗消费 |
 | `src/renderer/src/ui/anchored-popup.ts` | 浮层定位与生命周期；标签、菜单、文件编辑、Git、侧栏与基础选择器消费 |

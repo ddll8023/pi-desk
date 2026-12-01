@@ -1,8 +1,8 @@
 <!-- 分段控制器：≤4 项短标签单选，平铺展示，不把少量选项藏进下拉。
      键盘按 WAI-ARIA 单选组：方向键在组内移动并即时提交，Tab 只落在当前项上，离开即离开整组。
-     尺寸对齐 .text-control 单行口径（36px、圆角 8px），状态集为 hover 提底色、选中用强调色、禁用降饱和。 -->
+     尺寸对齐 .text-control 单行口径（36px、圆角 8px）；选中由位移指示块表达位置，不用强调色填充。 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 /** 分段项：只有短标签，长文案或多列信息改用 AppSelect。 */
 export interface SegmentedOption {
@@ -29,6 +29,32 @@ const activeIndex = computed(() => {
   const index = props.options.findIndex((option) => option.value === props.modelValue)
   return index >= 0 ? index : 0
 })
+
+/** 指示块的位置与宽度：只跟随当前项，宽度变化不参与过渡，避免逐帧重排。 */
+const thumbLeft = ref(0)
+const thumbWidth = ref(0)
+
+function measureThumb(): void {
+  const el = group.value?.querySelectorAll<HTMLElement>('[role="radio"]')[activeIndex.value]
+  if (el === undefined) return
+  thumbLeft.value = el.offsetLeft
+  thumbWidth.value = el.offsetWidth
+}
+
+function scheduleMeasure(): void {
+  void nextTick(measureThumb)
+}
+
+onMounted(() => {
+  scheduleMeasure()
+  window.addEventListener('resize', scheduleMeasure)
+  // 字体加载会改变项宽，首屏测量会偏窄，加载完成后再测一次。
+  void document.fonts?.ready.then(scheduleMeasure)
+})
+
+onBeforeUnmount(() => window.removeEventListener('resize', scheduleMeasure))
+
+watch(() => [props.modelValue, props.options] as const, scheduleMeasure, { deep: true })
 
 function select(index: number): void {
   const option = props.options[index]
@@ -69,6 +95,11 @@ function onKeydown(event: KeyboardEvent): void {
     :aria-label="props.label"
     :aria-disabled="props.disabled || undefined"
   >
+    <span
+      class="segmented-thumb"
+      aria-hidden="true"
+      :style="{ transform: `translateX(${thumbLeft}px)`, width: `${thumbWidth}px` }"
+    />
     <button
       v-for="(option, index) in props.options"
       :key="option.value"
@@ -89,16 +120,32 @@ function onKeydown(event: KeyboardEvent): void {
 /* 轨道与分段项相加等于 36px：2px 描边 + 2px 内边距 + 28px 项高，与单行输入等高。 */
 .segmented {
   display: inline-flex;
+  position: relative;
   align-items: center;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--color-desk-line-strong);
   border-radius: var(--radius-desk-md);
+  background: var(--color-desk-surface-subtle);
+}
+
+/* 指示块：只过渡 transform，选中是位置指示而非强调色填充。 */
+.segmented-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  border-radius: calc(var(--radius-desk-md) - 2px);
   background: var(--color-desk-surface);
+  box-shadow: var(--shadow-desk-raise);
+  transition: transform var(--motion-duration-base) cubic-bezier(0.32, 0.72, 0, 1);
+  pointer-events: none;
 }
 
 .segmented-item {
   display: inline-flex;
+  position: relative;
+  z-index: 1;
   min-width: 0;
   min-height: 28px;
   flex: 1 1 auto;
@@ -107,25 +154,22 @@ function onKeydown(event: KeyboardEvent): void {
   border: 0;
   border-radius: calc(var(--radius-desk-md) - 2px);
   background: transparent;
-  padding: 0 0.5rem;
+  padding: 0 0.8125rem;
   color: var(--color-desk-muted);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   line-height: 1.5;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color var(--motion-duration-fast) cubic-bezier(0.32, 0.72, 0, 1),
-    color var(--motion-duration-fast) cubic-bezier(0.32, 0.72, 0, 1);
+  transition: color var(--motion-duration-fast) cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 .segmented-item:not(:disabled):hover {
-  background: var(--color-desk-surface-subtle);
   color: var(--color-desk-ink);
 }
 
 .segmented-item.is-active {
-  background: var(--color-desk-accent-soft);
-  color: var(--color-desk-accent);
+  color: var(--color-desk-ink);
   font-weight: 600;
 }
 
@@ -141,6 +185,7 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .segmented-thumb,
   .segmented-item {
     transition: none;
   }

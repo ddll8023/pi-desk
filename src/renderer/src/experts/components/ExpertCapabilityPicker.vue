@@ -6,7 +6,7 @@
   单元格是自绘勾选控件（role=checkbox 的按钮 + 方块与对勾），不用原生复选框：
   整块可点、键盘 Space/Enter 可切换、焦点环内缩不压容器边框。
   一格只有一行宽的落点，因此右槽优先显示调用方给出的状态（基线默认、已排除等差异信息），
-  状态为空时才显示来源标签；两者与完整标识一起放进 title，标识本身按需截断。
+  状态为空时才显示来源标签；两者与完整标识经 aria-describedby 关联给读屏，标识本身按需截断。
   状态文本只按内容决定用警示色还是次级灰。
   行可传 `locked`：受保护工具勾上后不再响应取消，保证界面与实际生效集合一致；最终仍以主进程保存校验为准。
 -->
@@ -65,7 +65,8 @@ const emit = defineEmits<{
   'toggle-collapse': []
 }>()
 
-const bodyId = `${useId()}-body`
+const pickerId = useId()
+const bodyId = `${pickerId}-body`
 
 const query = ref('')
 
@@ -113,10 +114,17 @@ function cellTextClass(row: CapabilityPickerRow): string {
   return row.state !== '' ? stateClass(row.state) : 'text-desk-muted'
 }
 
-/** 截断的标识与来源仍可从 title 读到；空项不拼多余分隔符，受保护项额外提示不得取消。 */
-function rowTitle(row: CapabilityPickerRow): string {
-  return [row.id, row.label, row.state, row.locked === true ? '必需项，不可取消' : '']
-    .filter(part => part !== '').join(' · ')
+/** 补充说明只装可见文本里没有的信息：状态占位时补回标签，受保护项补上不可取消约束。
+    不重复读屏已经读到的标识与状态，空串表示无需关联。 */
+function rowDescription(row: CapabilityPickerRow): string {
+  const parts: string[] = []
+  if (row.state !== '') parts.push(row.label)
+  if (row.locked === true) parts.push('必需项，不可取消')
+  return parts.join(' · ')
+}
+
+function rowDescId(row: CapabilityPickerRow): string {
+  return `${pickerId}-desc-${row.id}`
 }
 </script>
 
@@ -213,7 +221,7 @@ function rowTitle(row: CapabilityPickerRow): string {
             class="check-cell"
             :aria-checked="selected.includes(row.id)"
             :aria-disabled="row.locked === true && selected.includes(row.id)"
-            :title="rowTitle(row)"
+            :aria-describedby="rowDescription(row) === '' ? undefined : rowDescId(row)"
             :disabled="disabled"
             @click="toggle(row.id)"
           >
@@ -229,6 +237,7 @@ function rowTitle(row: CapabilityPickerRow): string {
             <span v-if="cellText(row) !== ''" class="ml-auto shrink-0 text-2xs" :class="cellTextClass(row)">
               {{ cellText(row) }}
             </span>
+            <span v-if="rowDescription(row) !== ''" :id="rowDescId(row)" class="sr-only">{{ rowDescription(row) }}</span>
           </button>
         </div>
         <p v-if="visibleRows.length === 0" class="text-xs text-desk-muted">{{ emptyText }}</p>

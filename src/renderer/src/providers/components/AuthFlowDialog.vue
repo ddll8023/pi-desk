@@ -9,6 +9,7 @@ import { useAuthStore } from '../stores/auth'
 import { useRuntimeStore } from '../../sessions/stores/runtime'
 import { copyText } from '../../ui/clipboard'
 import AppButton from '../../ui/AppButton.vue'
+import AppRadioGroup from '../../ui/AppRadioGroup.vue'
 import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
@@ -52,6 +53,12 @@ const snapshot = computed(() => {
   return current
 })
 const prompt = computed(() => snapshot.value?.prompt ?? null)
+/** 认证提示的选项映射成单选组契约；说明为空时不渲染第二行。 */
+const promptOptions = computed(() => (prompt.value?.options ?? []).map((option) => ({
+  id: option.id,
+  label: option.label,
+  description: option.description
+})))
 const active = computed(() => snapshot.value !== null && authStore.activeFlow?.flowId === snapshot.value.flowId)
 const sending = computed(() => props.starting || flowAction.value.phase === 'sending')
 const error = computed(() => flowAction.value.phase === 'error' ? flowAction.value.error : null)
@@ -246,16 +253,15 @@ onUnmounted(() => {
               </div>
 
               <form v-if="active && prompt !== null" :id="formId" class="auth-dialog__form" @submit.prevent="respond">
-                <fieldset v-if="prompt.kind === 'select'" :disabled="sending || snapshot?.phase === 'cancelling'" class="auth-dialog__options">
-                  <legend>{{ prompt.message }}</legend>
-                  <label v-for="option in prompt.options" :key="option.id" class="auth-dialog__option">
-                    <input v-model="selectInput" type="radio" :value="option.id" :name="`${formId}-choice`">
-                    <span>
-                      {{ option.label }}
-                      <span v-if="option.description !== null" class="auth-dialog__option-description">{{ option.description }}</span>
-                    </span>
-                  </label>
-                </fieldset>
+                <AppRadioGroup
+                  v-if="prompt.kind === 'select'"
+                  id="auth-flow-options"
+                  :label="prompt.message"
+                  :options="promptOptions"
+                  :model-value="selectInput"
+                  :disabled="sending || snapshot?.phase === 'cancelling'"
+                  @update:model-value="selectInput = $event"
+                />
                 <template v-else>
                   <label :for="promptId" class="field-label">{{ prompt.message }}</label>
                   <input
@@ -357,48 +363,6 @@ onUnmounted(() => {
 .auth-dialog__form {
   display: grid;
   gap: 0.5rem;
-}
-
-.auth-dialog__options {
-  display: grid;
-  min-width: 0;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.auth-dialog__options legend {
-  margin-bottom: 0.625rem;
-  font-size: 0.8125rem;
-}
-
-.auth-dialog__option {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  padding: 0.625rem 0.75rem;
-  font-size: 0.8125rem;
-  cursor: pointer;
-}
-
-.auth-dialog__option:has(input:checked) {
-  border-color: var(--color-desk-accent);
-  background: var(--color-desk-accent-soft);
-}
-
-.auth-dialog__option input {
-  margin-top: 0.25rem;
-  accent-color: var(--color-desk-accent);
-}
-
-.auth-dialog__option-description {
-  display: block;
-  margin-top: 0.125rem;
-  color: var(--color-desk-muted);
-  font-size: 0.75rem;
 }
 
 .auth-dialog__device {

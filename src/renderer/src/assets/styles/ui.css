@@ -972,7 +972,9 @@ details[open] > summary .disclosure {
     @apply bg-desk-surface-subtle;
   }
 .check-cell:disabled {
-    @apply cursor-not-allowed opacity-60;
+    @apply cursor-not-allowed;
+    /* 与按钮禁用档同值：同一页面里禁用浓度只有一档。 */
+    opacity: 0.42;
   }
 .check-cell:focus-visible {
     outline: 2px solid var(--color-desk-accent);
@@ -993,9 +995,9 @@ details[open] > summary .disclosure {
     border: 1px solid var(--color-desk-line-strong);
     background: var(--color-desk-surface);
     color: transparent;
-    transition: background-color var(--default-transition-duration) ease,
-      border-color var(--default-transition-duration) ease,
-      color var(--default-transition-duration) ease;
+    transition: background-color var(--motion-duration-fast) ease,
+      border-color var(--motion-duration-fast) ease,
+      color var(--motion-duration-fast) ease;
   }
 .check-mark.is-on {
     border-color: var(--color-desk-accent);
@@ -1014,6 +1016,48 @@ details[open] > summary .disclosure {
 /* 降低动态效果时不做颜色过渡，状态仍由填充与对勾表达。 */
 @media (prefers-reduced-motion: reduce) {
     .check-mark {
+      transition: none;
+    }
+  }
+
+/* 卡片式单选组：纵向 2px 间距，紧于 4px 网格——每项已有内边距形成呼吸。 */
+.radio-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+/* 单选标记：16px 圆环，选中由内点 scale 放大表达，形状与勾选块区分语义。 */
+.radio-mark {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--color-desk-line-strong);
+  background: var(--color-desk-surface);
+  transition: border-color var(--motion-duration-fast) cubic-bezier(0.32, 0.72, 0, 1);
+}
+.radio-mark::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-desk-accent);
+  transform: scale(0);
+  transition: transform var(--motion-duration-fast) cubic-bezier(0.32, 0.72, 0, 1);
+}
+.radio-mark.is-on {
+  border-color: var(--color-desk-accent);
+}
+.radio-mark.is-on::after {
+  transform: scale(1);
+}
+@media (prefers-reduced-motion: reduce) {
+    .radio-mark,
+    .radio-mark::after {
       transition: none;
     }
   }
