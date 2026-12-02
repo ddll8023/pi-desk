@@ -92,7 +92,8 @@ pi-desk 当前 SDK 为 `@earendil-works/pi-coding-agent` 1.2.0，上游声明适
 契约    shared/antigravity-api.ts（通道、视图、错误码、校验）
 
 渲染层  设置页 → 插件「Antigravity」→ AntigravitySettingsSection.vue
-        （状态行、登录入口、额度区）
+        （状态行、登录入口、额度区；额度列表与用量弹窗共用 AntigravityQuotaList.vue）
+        用量与额度弹窗 → UsageDetailDialog.vue（仅当前会话为 `antigravity-acp` 模型时展示额度区）
 ```
 
 数据流：页面调用 → preload → IPC → `antigravity` 插件注册的 handler → 管理器执行 CLI → 返回归一化快照。登录输出与结束事件经 `window-channel.ts` 向可信主窗口单向推送，不占用 invoke 响应。
@@ -263,9 +264,7 @@ export type AntigravityResult<T> =
 | R5 | 插件停用后扩展仍可能被已开会话持有 | 停用只在下次启动生效，与 `requiresRestart` 语义一致；面板明示"重启后生效" |
 | R6 | 多实例并发：扩展要求独占 `PI_AGY_HOME` | 同一 agent 目录下只应有一个 pi-desk 实例在跑 Antigravity 会话；多开时面板提示状态可能错乱，子代理／专家团亦因此不接入 |
 
-未决（需产品决策，不阻塞阶段 1–2）：
-
-- U1 额度区的落点：仅插件面板，还是同时在"用量与额度"弹窗里加一段（该弹窗现有 Codex／OpenCode 两段，数据来自 `auth-helper`，来源不同）。当前设计只放插件面板。
+未决（需产品决策，不阻塞阶段 1–2）：无。原 U1（额度区落点）已定：插件面板保留额度区，同时在「用量与额度」弹窗内增加一段，条件是当前会话模型为 `antigravity-acp`；两处共用 `AntigravityQuotaList.vue` 渲染与主进程 60s 缓存，不新增通道。
 
 ## 10. 验证清单
 

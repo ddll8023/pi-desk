@@ -1,12 +1,16 @@
-<!-- 用量与额度浮层：保留本会话统计，按需查询独立的 Codex 与 OpenCode Go 账户额度；缺失数据只显示占位，不推算额度或换算金额。
-     Codex 没有可用账户凭据（未登录、仅 API Key 或凭据缺账户信息）、OpenCode Go 没有可用 API Key 时整块不展示，加载中同样不占位。 -->
+<!-- 用量与额度浮层：保留本会话统计，按需查询独立的 Codex、OpenCode Go 与 Antigravity 账户额度；缺失数据只显示占位，不推算额度或换算金额。
+     Codex 没有可用账户凭据（未登录、仅 API Key 或凭据缺账户信息）、OpenCode Go 没有可用 API Key、Antigravity 未登录时整块不展示，加载中同样不占位。
+     Antigravity 区段与另两段不同源：只在当前会话使用 `antigravity-acp` 模型时出现，额度经 antigravity 服务直连本机 `agy` CLI，不经 `auth-helper`。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import type { OutputRate, SessionUsage } from '../../../../shared/runtime-api'
 import type { AuthError, CodexUsageSnapshot, OpencodeUsageSnapshot, OpencodeUsageWindowId } from '../../../../shared/auth-api'
+import type { AntigravityQuotaView } from '../../../../shared/antigravity-api'
 import { getAuthCodexUsage, getAuthOpencodeUsage } from '../../providers/services/auth'
+import { getAntigravityQuota } from '../../providers/services/antigravity'
 import { cacheHitRate, formatCost, formatTokens } from '../usage-format'
 import AppButton from '../../ui/AppButton.vue'
+import AntigravityQuotaList from '../../providers/components/AntigravityQuotaList.vue'
 import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
@@ -15,6 +19,8 @@ const props = defineProps<{
   /** 会话累计统计；主进程尚未取到或形状不符时为 null。 */
   readonly usage: SessionUsage | null
   readonly rate: OutputRate
+  /** 当前会话是否在跑 `antigravity-acp` 模型；为 true 时才请求 Antigravity 订阅额度。 */
+  readonly antigravityInUse: boolean
 }>()
 
 const emit = defineEmits<{ close: [] }>()
@@ -29,6 +35,10 @@ const opencodeQuota = ref<OpencodeUsageSnapshot | null>(null)
 const opencodeLoading = ref(false)
 const opencodeError = ref<AuthError | null>(null)
 let opencodeRequest = 0
+const antigravityQuota = ref<AntigravityQuotaView | null>(null)
+const antigravityLoading = ref(false)
+const antigravityError = ref<string | null>(null)
+let antigravityRequest = 0
 
 /** 关闭、重新打开与卸载均换代，迟到的桥接结果不能覆盖另一轮弹窗。 */
 async function loadQuota(refresh: boolean): Promise<void> {
@@ -66,6 +76,31 @@ async function loadOpencodeQuota(refresh: boolean): Promise<void> {
     opencodeError.value = result.error.code === 'AUTH_OPENCODE_NOT_CONFIGURED' ? null : result.error
   }
 }
+
+/** Antigravity 额度与另两段完全不同源：只在本会话正在跑 antigravity-acp 模型时读取。 */
+async function loadAntigravityQuota(refresh: boolean): Promise<void> {
+  if (!props.open || !props.antigravityInUse || antigravityLoading.value) return
+  const request = ++antigravityRequest
+  antigravityLoading.value = true
+  antigravityError.value = null
+  const result = await getAntigravityQuota(refresh)
+  if (request !== antigravityRequest || !props.open) return
+  antigravityLoading.value = false
+  if (result.ok) {
+    antigravityQuota.value = result.data
+    return
+  }
+  // 未登录是预期状态而不是故障：与另两段一致，不写错误也不占位。
+  antigravityQuota.value = null
+  antigravityError.value = result.error.code === 'ANTIGRAVITY_NOT_LOGGED_IN' ? null : result.error.message
+}
+
+/** 当前模型不是 antigravity-acp 时整段不存在，不向本机 agy CLI 发起查询。 */
+const antigravityVisible = computed(() => props.antigravityInUse
+  && (antigravityQuota.value !== null || antigravityError.value !== null))
+
+const antigravityUpdated = computed(() => antigravityQuota.value === null ? null
+  : new Date(antigravityQuota.value.fetchedAt).toLocaleTimeString('zh-CN', { hour12: false }))
 
 function windowLabel(seconds: number): string {
   if (seconds % 604800 === 0) return `${seconds / 604800} 周`
@@ -171,12 +206,12 @@ watch(
   () => props.open,
   (open) => {
     if (open) {
-      quota.value = null
       quotaError.value = null
-      opencodeQuota.value = null
       opencodeError.value = null
+      antigravityError.value = null
       void loadQuota(false)
       void loadOpencodeQuota(false)
+      void loadAntigravityQuota(false)
       window.addEventListener('keydown', onKeydown)
     } else {
       quotaRequest += 1
@@ -187,6 +222,10 @@ watch(
       opencodeLoading.value = false
       opencodeQuota.value = null
       opencodeError.value = null
+      antigravityRequest += 1
+      antigravityLoading.value = false
+      antigravityQuota.value = null
+      antigravityError.value = null
       window.removeEventListener('keydown', onKeydown)
     }
   },
@@ -196,6 +235,7 @@ watch(
 onUnmounted(() => {
   quotaRequest += 1
   opencodeRequest += 1
+  antigravityRequest += 1
   window.removeEventListener('keydown', onKeydown)
 })
 </script>
@@ -343,6 +383,30 @@ onUnmounted(() => {
                   <pre class="mt-2 whitespace-pre-wrap break-words font-mono">{{ opencodeError.detail }}</pre>
                 </details>
               </div>
+            </section>
+
+            <section
+              v-if="antigravityVisible"
+              class="space-y-3 border-t border-desk-line pt-4"
+              aria-label="Antigravity 订阅额度"
+              :aria-busy="antigravityLoading"
+            >
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <h3 class="text-xs font-semibold text-desk-ink">Antigravity 订阅额度</h3>
+                  <span v-if="antigravityQuota?.stale" class="chip">上次结果</span>
+                </div>
+                <AppButton variant="compact" :disabled="antigravityLoading" @click="loadAntigravityQuota(true)">
+                  {{ antigravityLoading ? '读取中…' : '刷新额度' }}
+                </AppButton>
+              </div>
+              <p class="usage-note">当前会话使用 Antigravity 模型；额度由本机 agy CLI 查询，不是本会话用量。</p>
+              <p v-if="antigravityLoading" role="status" class="usage-note">正在读取账户额度…</p>
+              <template v-if="antigravityQuota !== null">
+                <AntigravityQuotaList :groups="antigravityQuota.groups" />
+                <p class="usage-note">更新于 {{ antigravityUpdated }} · 缓存 60 秒</p>
+              </template>
+              <p v-else-if="antigravityError !== null" role="status" class="usage-note">{{ antigravityError }}</p>
             </section>
           </div>
           <div class="dialog-footer">

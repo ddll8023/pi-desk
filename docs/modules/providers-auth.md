@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责模型设置页里的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目，以及默认模型、当前会话模型选择、对话页模型可见性（含扩展注册 provider 的只读行）、Codex 账户额度与 OpenCode Go 订阅额度查询；另承载设置页“插件 → Google Antigravity”的本机 `agy` CLI 状态探测、登录引导与订阅额度查询（独立于 `auth-helper`，不读写 `auth.json`）。入口为设置页“模型”、设置页“插件 → Google Antigravity”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权、认证结果及会话重载由独立认证弹窗承载。
+负责模型设置页里的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目，以及默认模型、当前会话模型选择、对话页模型可见性（含扩展注册 provider 的只读行）、Codex 账户额度与 OpenCode Go 订阅额度查询；另承载设置页“插件 → Google Antigravity”的本机 `agy` CLI 状态探测、登录引导与订阅额度查询（独立于 `auth-helper`，不读写 `auth.json`）；订阅额度同时出现在“用量与额度”弹窗，仅当当前会话模型为 `antigravity-acp` 时展示。入口为设置页“模型”、设置页“插件 → Google Antigravity”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权、认证结果及会话重载由独立认证弹窗承载。
 
 凭据、供应商定义、默认模型和桌面展示偏好是四类数据，页面按供应商聚合展示不代表它们共享存储。SDK 会话执行及资源重载由会话模块处理，SDK 安装由更新模块处理。
 
@@ -68,7 +68,7 @@
 | 登录／退出 | 模型页／认证弹窗 → auth Store／服务 → IPC → AuthManager → 辅助进程 → 官方 SDK | agent 目录 `auth.json`；页面只接收状态与提示 |
 | 查询 Codex 额度 | 用量与额度弹窗 → auth 服务 → IPC → AuthManager → 辅助进程 → 官方额度接口 | 展示快照仅在内存短期缓存；OAuth 续期仍由 SDK 管理 |
 | 查询 OpenCode Go 额度 | 用量与额度弹窗 → auth 服务 → IPC → AuthManager → 辅助进程 → 官方额度接口 | 展示快照仅在内存短期缓存；API Key 只由辅助进程从 SDK 解析 |
-| Antigravity 状态／登录／额度 | 插件面板 → antigravity 服务 → IPC → AntigravityManager → 本机 `agy` CLI | 凭据由 `agy` 持有，状态与额度仅内存 60s 缓存 |
+| Antigravity 状态／登录／额度 | 插件面板／“用量与额度”弹窗（仅当前会话为 `antigravity-acp` 时）→ antigravity 服务 → IPC → AntigravityManager → 本机 `agy` CLI | 凭据由 `agy` 持有，状态与额度仅内存 60s 缓存 |
 | 定义供应商 | 条目弹层 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；按单个 provider 修改 |
 | 探测端点模型 | 条目编辑弹窗 → models-config 服务 → IPC → ModelsConfigManager → 端点 `/models` 探测 | 仅在表单草稿填充，保存后写入 models.json |
 | 删除供应商 | 展开区危险操作 → 确认对话框 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；只删该 provider 的条目 |

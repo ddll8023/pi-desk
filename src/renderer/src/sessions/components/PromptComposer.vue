@@ -476,6 +476,8 @@ const canStartRuntime = computed(() => (
 const runtimeInfo = computed(() => (
   runtimeReady.value && runtimeView.value.phase === 'ready' ? runtimeView.value.snapshot.info : null
 ))
+/** 会话当前是否在跑扩展提供的 antigravity 模型：「用量与额度」弹窗据此决定是否请求 Antigravity 订阅额度。 */
+const antigravityInUse = computed(() => runtimeInfo.value?.modelProvider === 'antigravity-acp')
 const streaming = computed(() => runtimeInfo.value?.isStreaming === true)
 const sending = computed(() => !workspaceTabsStore.isChatNewDraft && promptView.value.phase === 'sending')
 const stopVisible = computed(() => (
@@ -2191,6 +2193,7 @@ onMounted(() => {
         :open="usageOpen"
         :usage="usage"
         :rate="rate"
+        :antigravity-in-use="antigravityInUse"
         @close="usageOpen = false"
       />
       <MemoryInjectionDialog
