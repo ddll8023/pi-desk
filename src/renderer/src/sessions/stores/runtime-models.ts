@@ -214,10 +214,13 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
   }
 
   /**
-   * 只保存候选目录中的真实身份，成功后再更新选择。
+   * 只保存候选目录中的真实身份（排除外部插件提供的 `antigravity-acp`），成功后再更新选择。
    * Runtime 就绪时也能调用：此时候选来自 Runtime 能力，设置默认与当前会话模型互不影响。
    */
   async function setPiDefaultModel(model: ModelIdentity): Promise<PiDefaultModelSaveResult> {
+    if (model.provider === 'antigravity-acp') {
+      return { ok: false, message: 'antigravity-acp 仅支持在活动会话内切换，不支持设为 Pi 全局默认模型。' }
+    }
     if ((!canPreviewModels() && deps.view.value.phase !== 'ready') || !piDefaultModelLoaded.value
       || piDefaultModelView.value.phase === 'loading' || piDefaultModelView.value.phase === 'saving') {
       return { ok: false, message: 'Pi 默认模型尚未读取完成，请稍后再试。' }

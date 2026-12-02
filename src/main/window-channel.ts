@@ -16,6 +16,8 @@ import { EXTENSION_UI_EVENT } from '../shared/extension-ui-api'
 import type { ExtensionUiSnapshot } from '../shared/extension-ui-api'
 import { AUTH_FLOW_EVENT } from '../shared/auth-api'
 import type { AuthFlowSnapshot } from '../shared/auth-api'
+import { ANTIGRAVITY_LOGIN_DONE_EVENT, ANTIGRAVITY_LOGIN_OUTPUT_EVENT } from '../shared/antigravity-api'
+import type { AntigravityLoginDoneEvent, AntigravityLoginOutputEvent } from '../shared/antigravity-api'
 import { RUNTIME_PROJECTION_EVENT, RUNTIME_STATUS_EVENT } from '../shared/runtime-api'
 import type { ProjectionBatch, RuntimeStatus } from '../shared/runtime-api'
 import {
@@ -183,4 +185,14 @@ export function broadcastAgentInstallProgress(progress: AgentInstallProgress): v
   const contents = target.webContents
   if (contents.isDestroyed()) return
   contents.send(UPDATES_INSTALL_AGENT_PROGRESS_EVENT, progress)
+}
+
+/** Antigravity 登录输出行只发给当前唯一可信窗口；内容已截断且不含凭证。 */
+export function broadcastAntigravityLoginOutput(event: AntigravityLoginOutputEvent): void {
+  sendToRenderer(ANTIGRAVITY_LOGIN_OUTPUT_EVENT, event)
+}
+
+/** Antigravity 登录终态只发给当前唯一可信窗口。 */
+export function broadcastAntigravityLoginDone(event: AntigravityLoginDoneEvent): void {
+  sendToRenderer(ANTIGRAVITY_LOGIN_DONE_EVENT, event)
 }

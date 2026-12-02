@@ -1,5 +1,6 @@
 /**
- * 桌面产品资源装配：产品件来自随包产物，用户级 Agent 资产从终端 CLI 的目录只读加载。
+ * 桌面产品资源装配：产品件来自随包产物，用户级 Agent 资产从终端 CLI 的目录只读加载；
+ * 随应用内置的第三方插件扩展（如 `pi-agy-acp`）按启动期 `PI_DESK_DISABLED_PLUGINS` 条件装配，并过滤外部同名副本防重。
  *
  * 不修改用户 settings、不移除用户文件，也不用加载后的 extensionsOverride 掩盖重复注册。
  * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先，共享目录内声明排除的冲突技能（`SHARED_EXCLUDED_SKILLS`）按路径剔除；技能可见集随后按专家许可集收窄（`skillPermit`），
@@ -156,10 +157,27 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
     if (issues.length >= RESOURCE_ISSUE_LIMIT || !isResourceIssue(issue)) return
     issues.push(issue)
   }
+  const disabledPlugins = new Set(
+    (process.env.PI_DESK_DISABLED_PLUGINS ?? '')
+      .split(',')
+      .map(item => item.trim())
+      .filter(Boolean)
+  )
+  const antigravityDisabled = disabledPlugins.has('antigravity')
   for (const resource of resolved.extensions) {
     if (!resource.enabled) continue
+    // 内置扩展统一由应用随包提供；过滤外部同名安装副本，避免重复注册或绕过插件停用。
+    if (/(?:^|[\\/])pi-agy-acp(?:[\\/]|$)/i.test(resource.path)) continue
     // 产品件与内联例子不在发现结果里；其余都是用户自装的扩展与包，按原样显式加载。
     externalExtensions.push(resource.path)
+  }
+  const bundledPluginExtensions: string[] = []
+  if (antigravityDisabled) {
+    diagnostics.push('Google Antigravity 插件已停用，扩展未加载')
+  } else {
+    const agyEntry = resolveBundledPiExtensionEntry(input.directory, 'pi-agy-acp')
+    if (agyEntry !== null) bundledPluginExtensions.push(agyEntry)
+    else diagnostics.push('Google Antigravity 内置扩展入口缺失，未加载 pi-agy-acp')
   }
 
   const productSkills = bundle.skills.flatMap(item =>
@@ -240,7 +258,9 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
       // 技能只认产品给出的来源：随包、全局（agent 目录与共享目录）、项目（受信时的工作区技能目录）。
       noSkills: true,
       additionalExtensionPaths: [
-        ...bundle.extensions.map(item => agentResourcePath(bundle.root, item.entry)), ...externalExtensions
+        ...bundle.extensions.map(item => agentResourcePath(bundle.root, item.entry)),
+        ...bundledPluginExtensions,
+        ...externalExtensions
       ],
       // 显式给出总线：扩展从这里订阅，宿主推送也走同一实例，不依赖加载结果反取。
       eventBus: input.eventBus,
@@ -349,4 +369,29 @@ function samePath(left: string, right: string): boolean {
 /** 同名 Skill 内容比对；读不到就按不同处理，只多一条诊断。 */
 function sameFileContent(left: string, right: string): boolean {
   try { return readFileSync(left).equals(readFileSync(right)) } catch { return false }
+}
+
+/** 从应用随包 `node_modules` 解析内置插件扩展入口；不经过用户 agent 目录或 npm 包声明。 */
+function resolveBundledPiExtensionEntry(productResourcesDir: string, packageName: string): string | null {
+  const candidates = [
+    resolve(productResourcesDir, '..', '..', 'node_modules', packageName),
+    resolve(process.cwd(), 'node_modules', packageName)
+  ]
+  for (const dir of candidates) {
+    const manifestPath = join(dir, 'package.json')
+    if (!existsSync(manifestPath)) continue
+    try {
+      const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'))
+      if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) continue
+      const pi = (manifest as Record<string, unknown>).pi
+      if (typeof pi !== 'object' || pi === null || Array.isArray(pi)) continue
+      const extensions = (pi as Record<string, unknown>).extensions
+      if (!Array.isArray(extensions) || typeof extensions[0] !== 'string') continue
+      const entry = resolve(dir, extensions[0])
+      if (existsSync(entry)) return entry
+    } catch {
+      continue
+    }
+  }
+  return null
 }

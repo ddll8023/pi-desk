@@ -1,5 +1,5 @@
 <!-- 原位新建使用默认模型预读，不把旧实例的模型当作新会话模型；结束旧实例期间禁止模型操作。
-     输入坞模型选择器（坞内联胶囊或 ＋ 菜单二级面板内的候选列表两种使用位置）：未选项目时也读全局模型目录；选中只切换当前会话或草稿模型，候选项里的「设为默认」才写 Pi 自身默认模型（settings.json），会话切换与默认模型写入互不联动；候选项排除设置中隐藏的模型。 -->
+     输入坞模型选择器（坞内联胶囊或 ＋ 菜单二级面板内的候选列表两种使用位置）：未选项目时也读全局模型目录；选中只切换当前会话或草稿模型，候选项里的「设为默认」才写 Pi 自身默认模型（settings.json），会话切换与默认模型写入互不联动；候选项排除设置中隐藏的模型，且 `antigravity-acp` 不提供「设为默认」并在预读态豁免默认模型不可用告警。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -131,8 +131,8 @@ const groups = computed(() => {
         ? (context === undefined ? 'Pi 默认' : `${context} · Pi 默认`)
         : context,
       tag: model.imageInput === true ? '图片' : undefined,
-      // 就绪时改默认模型只能走这条次级动作；已经是默认的项不再重复给出入口。
-      action: canSetDefault.value && !isDefault
+      // 就绪时改默认模型只能走这条次级动作；已经是默认的项或由外部插件提供的 antigravity-acp 不提供设为默认。
+      action: canSetDefault.value && !isDefault && model.provider !== 'antigravity-acp'
         ? { label: '设为默认', shortcut: 'Alt+Enter' } : undefined
     })
     providers.set(model.provider, options)
@@ -146,6 +146,7 @@ const capabilitiesError = computed(() => {
 })
 const unavailableChoice = computed(() => canPrepare.value && preview.value !== null
   && preview.value.modelsError === null && piDefaultModel.value !== null
+  && piDefaultModel.value.provider !== 'antigravity-acp'
   && !models.value.some(model => (
     model.provider === piDefaultModel.value?.provider && model.id === piDefaultModel.value?.modelId
   ))

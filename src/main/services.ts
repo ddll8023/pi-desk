@@ -8,6 +8,7 @@ import { PROJECT_DIRECTORY_CHANGED_EVENT } from '../shared/project-file-api'
 import { TERMINAL_DATA_EVENT, TERMINAL_EXIT_EVENT } from '../shared/terminal-api'
 import { DesktopConfigStore } from './config/desktop-config-store'
 import { AuthManager } from './providers/auth-manager'
+import { AntigravityManager } from './providers/antigravity/manager'
 import { ModelsConfigManager } from './providers/models-config-manager'
 import { PiSettingsManager } from './providers/pi-settings-manager'
 import { PreferencesManager } from './preferences/preferences-manager'
@@ -40,6 +41,8 @@ import { MemoryManager } from './memory/memory-manager'
 import { WindowState } from './window-state'
 import { LanRemoteManager } from './lan-remote/manager'
 import {
+  broadcastAntigravityLoginDone,
+  broadcastAntigravityLoginOutput,
   broadcastTerminalDaemonStatus,
   chooseDirectoryWithDialog,
   mainWindow,
@@ -212,6 +215,12 @@ export const usageStatsService = new UsageStatsService({
 
 /** 认证执行端：管理认证辅助进程，凭据读写全在官方实现内完成。 */
 export const authManager = new AuthManager({ store: configStore, isPackaged: app.isPackaged })
+
+/** Antigravity 订阅能力管理器：独立于 auth-helper，由本机 agy CLI 探测登录与额度。 */
+export const antigravityManager = new AntigravityManager({
+  onLoginOutput: broadcastAntigravityLoginOutput,
+  onLoginDone: broadcastAntigravityLoginDone
+})
 
 export const preferencesManager = new PreferencesManager({ store: configStore })
 

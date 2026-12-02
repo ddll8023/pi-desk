@@ -4,12 +4,14 @@
  * 产品自己的运行时状态（凭据、设置、模型、MCP、会话与已装包）落在应用自有的 agent 目录，
  * 由 `app-lifecycle` 在 ready 前注入；终端 CLI 的目录只作为只读来源与首启导入的源，不再被产品写入。
  * `PI_CODING_AGENT_DIR` 保留为显式共享的逃生口（设成 CLI 目录即回到共用一份配置的行为），
- * `PI_DESK_SHARED_AGENT_DIR` 可指定另一处只读来源。只解析路径与当前运行时指针，不读取其余配置、不创建目录。
+ * `PI_DESK_SHARED_AGENT_DIR` 可指定另一处只读来源。只解析路径与当前运行时指针，不读取磁盘其余配置、不创建目录；
+ * 受管子进程环境变量额外注入启动期插件停用快照 `PI_DESK_DISABLED_PLUGINS` 与扩展隔离目录 `PI_AGY_HOME`。
  */
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getRuntimeSdkEnv } from '../updates/pi-runtime'
+import { startupDisabledPlugins } from '../plugins/plugin-gate'
 
 const startupCwd = process.cwd()
 const configuredAgentDir = process.env.PI_CODING_AGENT_DIR
@@ -72,10 +74,15 @@ export function getSharedPiAgentDir(): string {
 
 /** 保留现有环境与调用方覆盖，但 agent 目录与运行时入口必须来自应用的唯一解析结果。 */
 export function getPiProcessEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const agentDir = getPiAgentDir()
+  const disabledPlugins = [...startupDisabledPlugins()].join(',')
   return {
     ...process.env,
     ...overrides,
     ...getRuntimeSdkEnv(),
-    PI_CODING_AGENT_DIR: getPiAgentDir()
+    PI_CODING_AGENT_DIR: agentDir,
+    // 固定扩展隔离目录到产品 agent 目录内，避免与命令行 Pi 共用或从 `~/.gemini/antigravity-cli` 同步 token。
+    PI_AGY_HOME: join(agentDir, 'cache', 'antigravity-acp'),
+    PI_DESK_DISABLED_PLUGINS: disabledPlugins
   }
 }

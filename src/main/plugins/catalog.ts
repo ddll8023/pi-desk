@@ -21,6 +21,7 @@ import { registerExpertHandlers } from '../sessions/expert-ipc'
 import { registerTeamHandlers } from '../sessions/team-ipc'
 import { registerMemoryHandlers } from '../memory/ipc'
 import { registerUsageStatsHandlers } from '../usage/ipc'
+import { registerAntigravityHandlers } from '../providers/antigravity/ipc'
 import { configStore, projectManager } from '../services'
 import { markPluginAssembly, startupDisabledPlugins } from './plugin-gate'
 
@@ -123,6 +124,13 @@ export const BUILTIN_PLUGINS: readonly BuiltinPlugin[] = [
     summary: '新建会话的执行模式：快速或标准，决定加载哪些规范 Skill、是否要求先讨论方案。',
     dependencies: [],
     register: null
+  },
+  {
+    id: 'antigravity',
+    name: 'Google Antigravity',
+    summary: '用 Antigravity 订阅额度跑模型（经本机 agy CLI）；停用后不再加载该扩展。',
+    dependencies: [],
+    register: pageUrl => registerAntigravityHandlers(pageUrl)
   }
 ]
 

@@ -15,6 +15,7 @@ import { alignProjectIdentities } from './config/project-identity-migration'
 import { registerAgentHomeHandlers } from './agent-home/ipc'
 import { runSharedImport } from './agent-home/shared-import'
 import {
+  antigravityManager,
   authManager,
   configStore,
   lanRemote,
@@ -171,6 +172,8 @@ export function registerLifecycle(): void {
     // 终端不再随应用退出而终止：终端由独立守护进程持有，应用退出后继续运行；这里只断开连接，
     // 下次启动按同一端点接回。用户要结束终端时用「关闭全部终端」或关闭对应标签。
     terminals.shutdown()
+    // Antigravity 登录与额度探测子进程只随本次窗口存在，退出前统一回收。
+    antigravityManager.shutdown()
     // 文件监听没有待落盘的数据，先拆掉，避免关闭链期间继续产生事件。
     projectDirectoryWatcher.dispose()
     void (async () => {

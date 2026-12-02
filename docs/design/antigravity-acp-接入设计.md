@@ -1,6 +1,6 @@
 # Google Antigravity 订阅接入设计（扩展承载能力，插件承载界面）
 
-状态：设计稿，未实现。
+状态：已实现（阶段 1–3 已落地）。
 归属模块：[供应商与认证](../modules/providers-auth.md)（状态、登录、额度）＋ `plugins`（能力装配与设置页条目）。
 返回 [总览](../项目结构文档.md)。
 
@@ -21,6 +21,7 @@
 - 不新建 ACP 客户端，不改造 `agy` harness，不接管扩展的工具执行。
 - 不做账号池化、多账号轮换。
 - 不改 `auth-helper` 的认证管道，Antigravity 凭据不进 `auth.json`。
+- 不将 `antigravity-acp` 纳入无活动会话的模型预读（`--no-extensions`）与子代理／专家团子进程（`--no-extensions`），也不支持将其设为 Pi 全局默认模型（仅在活动会话就绪后切换使用）。
 
 ## 2. 合规边界
 
@@ -42,11 +43,13 @@
 | 认证辅助进程只装配内置 provider 与 `models.json`，不加载扩展 | `src/auth-helper/index.ts:159-164` |
 | 设置页供应商列表与登录入口取自认证辅助进程 | `src/auth-helper/index.ts:190-214` |
 | 内置插件清单是唯一装配声明 | `src/main/plugins/catalog.ts:40` |
-| 插件设置面板按 id 单点映射 | `src/renderer/src/shell/components/PluginConfigPane.vue:42-53` |
+| 插件设置面板按 id 单点映射；停用插件仍会挂载设置组件 | `src/renderer/src/shell/components/PluginConfigPane.vue:42-53,80` |
 | 停用快照只在启动期固定，运行期不热卸载 | `src/main/plugins/plugin-gate.ts:10-22`、`src/shared/plugin-api.ts:4-6` |
 | 插件通道按停用集合整段跳过注册 | `src/main/plugins/catalog.ts:132-139` |
 | 子进程环境由唯一函数注入 | `src/main/shared/pi-paths.ts:74-80` |
 | SDK 宿主协议版本 15，initialize 不带插件停用集合 | `src/sdk-host/protocol.ts:25,165-167` |
+| 启动前预读进程固定带 `--no-extensions`，不执行外部扩展 | `src/main/resources/resource-preview.ts:122` |
+| 子代理与专家团成员子进程固定带 `--no-extensions` 且读默认模型 | `src/sdk-host/sub-agent/delegation-extension.ts:128,1043`、`src/sdk-host/team-runner.ts:30-32,159` |
 
 外部事实（`pi-agy-acp` 0.2.5）：
 
@@ -72,12 +75,12 @@ pi-desk 当前 SDK 为 `@earendil-works/pi-coding-agent` 1.2.0，上游声明适
 ## 5. 架构
 
 ```
-扩展层  pi-agy-acp（用户自装，agentDir/npm）
+扩展层  pi-agy-acp（随应用内置，package.json 依赖）
         └─ ACP ─→ agy CLI ─→ Google（模型请求走这条，凭据在 agy 侧）
         └─ 向会话宿主注册 provider antigravity-acp
 
 宿主层  sdk-host 子进程（product-resources 装配扩展）
-        └─ 按 PI_DESK_DISABLED_PLUGINS 过滤：插件停用则不加载该扩展
+        └─ 按 PI_DESK_DISABLED_PLUGINS 过滤：未停用则加载随包 pi-agy-acp（并对外部同名包去重）；停用则跳过
 
 主进程  providers/antigravity/（新增）
         ├─ 探测：扩展是否安装、agy 版本、登录态
@@ -90,7 +93,7 @@ pi-desk 当前 SDK 为 `@earendil-works/pi-coding-agent` 1.2.0，上游声明适
         （状态行、登录入口、额度区）
 ```
 
-数据流：页面调用 → preload → IPC → `antigravity` 插件注册的 handler → 管理器执行 CLI → 返回归一化快照。登录输出经 `webContents.send` 逐行推送，不占用 invoke 响应。
+数据流：页面调用 → preload → IPC → `antigravity` 插件注册的 handler → 管理器执行 CLI → 返回归一化快照。登录输出与结束事件经 `window-channel.ts` 向可信主窗口单向推送，不占用 invoke 响应。
 
 与 `auth-helper` 完全解耦：模型页不会出现 `antigravity-acp` 行，设置页的入口只在插件面板内，文案标明"由 Antigravity 帐户与 agy CLI 提供，不经 Pi 认证存储"。
 
@@ -115,6 +118,7 @@ export type AntigravityIssueCode =
   | 'ANTIGRAVITY_QUOTA_FAILED'
   | 'ANTIGRAVITY_LOGIN_BUSY'
   | 'FORBIDDEN' | 'INVALID_REQUEST' | 'INTERNAL_ERROR'
+  | 'INVALID_RESPONSE' | 'BRIDGE_UNAVAILABLE' | 'BRIDGE_CALL_FAILED'
 
 /** 额度窗口：上游只给百分比与重置时间，不推算金额；缺值保留 null，不补零。 */
 export interface AntigravityQuotaWindow {
@@ -131,7 +135,7 @@ export interface AntigravityQuotaGroup {
 }
 
 export interface AntigravityStatusView {
-  /** 扩展是否已装进产品 agent 目录（读 settings.json 的 packages 与安装目录）。 */
+  /** 随应用内置的 pi-agy-acp 扩展包及入口文件是否就绪。 */
   readonly extension: 'installed' | 'missing'
   /** agy 可执行性与版本；outdated 指低于 1.5.18。 */
   readonly cli: { readonly state: 'ready' | 'missing' | 'outdated'; readonly version: string | null }
@@ -163,15 +167,15 @@ export type AntigravityResult<T> =
 | `startLogin()` | — | `{ sessionId: string }` | 已在登录中返回 `ANTIGRAVITY_LOGIN_BUSY` |
 | `cancelLogin(sessionId)` | 字符串 | `void` | 结束进程；已结束时幂等 |
 
-登录事件载荷：`{ sessionId, line }` 与 `{ sessionId, outcome: 'signed-in' | 'failed' | 'cancelled', message }`。
+登录事件载荷：`{ sessionId, line, authUrl: string | null }`（主进程从输出行提取 `https://` 授权地址，前端点击后经 `window.desktop.openExternalUrl` 打开系统浏览器）与 `{ sessionId, outcome: 'signed-in' | 'failed' | 'cancelled', message }`。
 
 ## 7. 分层实现清单
 
-### 阶段 0：可行性冒烟（不改产品代码）
+### 阶段 0：可行性冒烟
 
-在生产 agent 目录安装扩展并验证，任一项失败即停下重估方案：
+由随包依赖提供 `pi-agy-acp` 并验证，任一项失败即停下重估方案：
 
-1. `PI_CODING_AGENT_DIR=<产品 agent 目录> pi install npm:pi-agy-acp`（或直接写 `settings.json` 的 `packages`）。
+1. `package.json` 安装 `pi-agy-acp`（零生产依赖，随 `node_modules` 打包进便携版）。
 2. `agy` 登录后，pi-desk 新建会话 → `/model` 能否看到 `antigravity-acp` 模型。
 3. 跑一轮带工具调用的对话，确认工具由 Pi 执行、授权弹窗照常出现。
 4. `agy -p /usage --output-format json` 的**实际字段**——契约第 6 节的解析器据此定稿；同时确认退出码与未登录时的输出形态。
@@ -182,31 +186,33 @@ export type AntigravityResult<T> =
 | 文件 | 改动 |
 | --- | --- |
 | `src/shared/antigravity-api.ts` | 新增：通道、视图、错误码、`isAntigravity*` 校验函数（与 `plugin-api.ts` 同风格） |
-| `src/main/providers/antigravity/agy-cli.ts` | 新增：`agy` 定位（`PI_AGY_COMMAND` 优先，其次 PATH 与常见安装路径）、`--version` 解析、版本比较、`runUsage()` 执行与超时、进程树终止 |
-| `src/main/providers/antigravity/quota.ts` | 新增：`/usage` JSON → `AntigravityQuotaView`；字段缺失留 null、失败保留上一份快照并置 `stale`；60s 内存缓存与在途请求合并 |
-| `src/main/providers/antigravity/install-state.ts` | 新增：读 `<agentDir>/settings.json` 的 `packages` 与 `<agentDir>/npm/node_modules/pi-agy-acp` 判定 `extension` |
-| `src/main/providers/antigravity/manager.ts` | 新增：聚合 `getStatus`；串行化探测；不做页面缓存，只做进程内快照 |
-| `src/main/providers/antigravity/login.ts` | 新增：`startLogin`/`cancelLogin`，spawn `agy acp --login`，逐行转发 stdout/stderr，SIGTERM → 3s 后 SIGKILL |
+| `src/main/providers/antigravity/agy-cli.ts` | 新增：`agy` 定位（`PI_AGY_COMMAND` 优先，其次 PATH 与常见安装路径含 Windows `%LOCALAPPDATA%\agy\bin\agy.exe`）、`--version` 解析、版本比较、`runUsage()` 执行与超时；进程树终止复用 `src/shared-process/process-tree-termination.ts` |
+| `src/main/providers/antigravity/quota.ts` | 新增：`/usage` JSON（实测 `agy 1.5.21` 返回 `status` 与 `command.data.groups[].{name,description,buckets[].{id,name,description,window,remaining_fraction,reset_time}}`，无账号邮箱/套餐字段）→ `AntigravityQuotaView`；字段缺失留 null、失败保留上一份快照并置 `stale`；60s 内存缓存与在途请求合并，暴露缓存失效入口 |
+| `src/main/providers/antigravity/install-state.ts` | 新增：检测应用随包 `node_modules/pi-agy-acp/package.json` 及 `pi.extensions` 入口判定 `extension` |
+| `src/main/providers/antigravity/manager.ts` | 新增：聚合 `getStatus`；串行化探测；登录起止清零状态与额度缓存；提供应用退出时的进程收尾入口 |
+| `src/main/providers/antigravity/login.ts` | 新增：`startLogin`/`cancelLogin`，spawn `agy acp --login`，逐行转发 stdout/stderr 并提取 `https://` 授权链接，登录开始与结束触发缓存失效，SIGTERM → 3s 后 SIGKILL |
 | `src/main/providers/antigravity/ipc.ts` | 新增：`registerAntigravityHandlers(pageUrl)`，调用者校验、单参数校验、错误映射 |
+| `src/main/services.ts`、`src/main/app-lifecycle.ts` | 装配管理器实例；在 `before-quit` 阶段调用清理入口，终止在途登录与 `/usage` 子进程树 |
 
-登录完成判定：spawn 后每 2s 跑一次 `runUsage()`，成功即 `signed-in` 并结束进程；进程退出码非 0 或超时（5 分钟）即 `failed`。不以输出文本匹配作为完成依据（文本会变，退出码与探测结果稳定）。
+登录完成判定：spawn 后每 2s 跑一次 `runUsage()`，成功即 `signed-in`、清理缓存并结束进程；进程退出码非 0 或超时（5 分钟）即 `failed`。不以输出文本匹配作为完成依据（文本会变，退出码与探测结果稳定）。
 
 ### 阶段 2：插件条目与设置面板
 
 | 文件 | 改动 |
 | --- | --- |
 | `src/main/plugins/catalog.ts` | 在 `BUILTIN_PLUGINS` 增 `antigravity`：`name: 'Google Antigravity'`、`summary` 说明"用 Antigravity 订阅额度跑模型（经本机 agy CLI）；停用后不再加载该扩展"、`dependencies: []`、`register: pageUrl => registerAntigravityHandlers(pageUrl)` |
-| `src/preload/antigravity.ts` | 新增：四个 invoke 与两个事件订阅，响应按契约重建校验 |
-| `src/preload/index.ts` | 合并 `antigravityApi`，并登记事件转发 |
-| `src/renderer/src/providers/services/antigravity.ts` | 新增：桥接、事件订阅与错误文案 |
-| `src/renderer/src/providers/components/AntigravitySettingsSection.vue` | 新增：状态行（扩展／CLI／登录三项）、登录按钮与输出折叠区、额度分组条、刷新按钮与 `stale` 标注 |
+| `src/preload/antigravity.ts` | 新增：四个 invoke 与两个事件订阅，响应按契约重建校验，异常映射为 `BRIDGE_CALL_FAILED`／`INVALID_RESPONSE` |
+| `src/preload/index.ts` | 合并 `antigravityApi` |
+| `src/renderer/src/providers/services/antigravity.ts` | 新增：桥接、事件订阅与错误文案（含 `BRIDGE_UNAVAILABLE`／`BRIDGE_CALL_FAILED` 兜底） |
+| `src/renderer/src/providers/components/AntigravitySettingsSection.vue` | 新增：先读 `usePluginsStore().isDisabled('antigravity')`，停用态不发 IPC 只提示重启后生效；启用态渲染状态行（内置扩展／CLI／登录三项）、登录按钮与输出／可点击授权链接折叠区（经 `window.desktop.openExternalUrl` 打开）、额度分组条、刷新按钮与 `stale` 标注 |
 | `src/renderer/src/shell/components/PluginConfigPane.vue:42-53` | `PLUGIN_SETTINGS_VIEWS` 增 `antigravity: AntigravitySettingsSection` |
+| `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 对 `antigravity-acp` 模型隐藏「设为默认」次级动作；若 `settings.json` 已存有 `antigravity-acp` 默认模型，在无活动会话预读态豁免 `unavailableChoice` 不可用告警 |
 
 面板渲染约束（沿用既有实现，不另造）：
 
 - 弹层与表单只走 `dialog-*` 与 `field-label + text-control`；不可逆操作不弹二次确认（登录与刷新都可重来）。
 - 额度条用中性底 + 单一强调色，百分比等宽数字；`stale` 用 `.chip` 标状态，计数不用 `.chip`。
-- 未就绪时不留空表：扩展未装显示安装引导（可复制的安装命令），CLI 缺失显示安装指引，未登录显示登录按钮。
+- 未就绪时不留空表：CLI 缺失显示安装指引，未登录显示登录按钮，随包扩展缺失按异常提示。
 - 面板不含任何"模型"选择——模型切换仍在会话输入区的既有选择器，避免两处入口。
 
 ### 阶段 3：停用门控与状态隔离
@@ -215,15 +221,11 @@ export type AntigravityResult<T> =
 | --- | --- |
 | `src/main/shared/pi-paths.ts:74-80` | `getPiProcessEnvironment` 增 `PI_AGY_HOME: join(getPiAgentDir(), 'cache', 'antigravity-acp')`，让扩展状态随产品 agent 目录隔离，不与命令行 Pi 共用 |
 | 同上 | 增 `PI_DESK_DISABLED_PLUGINS`（读启动期停用快照，逗号分隔）——子进程无法导入主进程的 `plugin-gate`，只能以环境传递 |
-| `src/sdk-host/product-resources.ts:159-163` | 收集 `externalExtensions` 时跳过清单里声明停用的扩展：按 `PI_DESK_DISABLED_PLUGINS` 含 `antigravity` 时，过滤路径包含 `pi-agy-acp` 的条目，并推一条诊断说明"插件已停用，扩展未加载" |
+| `src/sdk-host/product-resources.ts` | 未停用时从随包 `node_modules/pi-agy-acp` 解析扩展入口加入 `additionalExtensionPaths`；始终过滤用户外部自装的 `pi-agy-acp` 防重；`PI_DESK_DISABLED_PLUGINS` 含 `antigravity` 时跳过加载并推一条诊断说明"Google Antigravity 插件已停用，扩展未加载" |
 
 不新增协议帧、不动 `SDK_HOST_PROTOCOL_VERSION`：停用只在启动期生效，环境变量语义与之一致。
 
 停用后的既有会话：下次启动扩展不加载，`antigravity-acp` 模型消失，会话模型选择按 SDK 既有可用性回退处理，产品不额外补偿也不提示重选（模型列表本身会变化）。
-
-### 阶段 4（可选）：产品内安装扩展
-
-默认不做。安装涉及 npm 网络与写入 agent 目录，首版给"复制命令 + 终端执行"的引导即可（终端是既有插件，产品内可直接打开）。若要做，路径是复用 `DefaultPackageManager.addSourceToSettings('npm:pi-agy-acp')` ＋ `install()`，安装到 `<agentDir>/npm/node_modules/`，并在插件面板给出进度与失败原因；安装成功后需重载会话。
 
 ## 8. 关键行为与取舍
 
@@ -236,7 +238,12 @@ export type AntigravityResult<T> =
 | 凭据位置 | 不进 `auth.json`，不进主进程内存 | `agy` 自持；产品只读 `/usage` 结果 |
 | 停用粒度 | 通道 + 扩展装配一起撤 | 只撤界面会留下"模型能用但设置页没有入口"的分裂状态 |
 | `PI_AGY_HOME` | 固定为 `<agentDir>/cache/antigravity-acp` | 隔离产品与命令行 Pi 的状态；同时避免默认路径下从 `~/.gemini/antigravity-cli` 同步 token |
-| 扩展加载失败 | 面板如实报"已安装但会话未加载"，不给自动修复 | 装配失败原因在宿主诊断里，产品不做二次推断 |
+| 扩展加载失败 | 随包扩展缺失时面板报错，装配失败原因在宿主诊断里，产品不做二次推断 | 内置包不依赖用户手动安装 |
+| 不进预读与全局默认 | `resource-preview` 保持 `--no-extensions`；`RuntimeModelSelect` 不给 `antigravity-acp` 设全局默认 | 预读不执行外部扩展且不依赖扩展私有缓存；仅活动会话就绪后可切换 `antigravity-acp` |
+| 不进子代理／专家团 | `delegation-extension` 与 `team-runner` 保持 `--no-extensions` | 避免子进程与主会话争用独占的 `PI_AGY_HOME`；子代理／专家团沿用内置供应商 |
+| 授权链接打开方式 | 主进程提取 `https://` 授权 URL，面板调 `openExternalUrl` | 沙箱窗口拦截直接外跳；复用已有受控外链通道不新增授权校验逻辑 |
+| 登录起止清缓存 | `startLogin` 与登录完成时立即失效状态／额度缓存 | 防止登录前 60s 内的 `signed-out` 缓存遮蔽刚完成的登录状态 |
+| 停用态面板门控 | 组件先判 `usePluginsStore().isDisabled('antigravity')` | `PluginConfigPane` 仍挂载停用插件视图，而主进程未注册对应 IPC 通道 |
 
 ## 9. 风险与未决
 
@@ -247,17 +254,16 @@ export type AntigravityResult<T> =
 | R3 | `agy acp --login` 的交互形态未知 | 登录完成以轮询探测判定，不依赖输出文本；若它需要 TTY，改用产品内终端执行并提供"完成后检测"按钮 |
 | R4 | 扩展会同步 `agy` 的 OAuth token 到隔离目录 | 由固定 `PI_AGY_HOME` 关闭该同步；文档与面板文案如实说明凭据在 `agy` 侧 |
 | R5 | 插件停用后扩展仍可能被已开会话持有 | 停用只在下次启动生效，与 `requiresRestart` 语义一致；面板明示"重启后生效" |
-| R6 | 多实例并发：扩展要求独占 `PI_AGY_HOME` | 同一 agent 目录下只应有一个 pi-desk 实例在跑 Antigravity 会话；多开时面板提示状态可能错乱 |
+| R6 | 多实例并发：扩展要求独占 `PI_AGY_HOME` | 同一 agent 目录下只应有一个 pi-desk 实例在跑 Antigravity 会话；多开时面板提示状态可能错乱，子代理／专家团亦因此不接入 |
 
 未决（需产品决策，不阻塞阶段 1–2）：
 
 - U1 额度区的落点：仅插件面板，还是同时在"用量与额度"弹窗里加一段（该弹窗现有 Codex／OpenCode 两段，数据来自 `auth-helper`，来源不同）。当前设计只放插件面板。
-- U2 是否把"扩展未安装"做成可点击安装（阶段 4）。
 
 ## 10. 验证清单
 
-1. 未装扩展：面板显示"扩展未安装"与安装命令，额度区不渲染，不报故障。
-2. 已装未登录：`getStatus` 返回 `signed-out` 且 CLI `ready`；点击登录后输出可见，浏览器授权完成后 2s 内自动转为 `signed-in`。
+1. 随包扩展就绪：全新运行目录无需手动安装，面板直接显示「已内置（pi-agy-acp）」，停用插件并重启后显示「Google Antigravity 插件已停用，扩展未加载」。
+2. 就绪未登录：`getStatus` 返回 `signed-out` 且 CLI `ready`；点击登录后输出可见，浏览器授权完成后 2s 内自动转为 `signed-in`。
 3. 已登录：额度分组与百分比与 `agy -p /usage` 文本输出一致；重置倒计时按 `resetsAt` 渲染。
 4. 上游失败：已有一份快照时返回 `stale: true` 并标"上次结果"；无快照时返回 `ANTIGRAVITY_QUOTA_FAILED`，面板给重试。
 5. 停用插件并重启：设置页 entry 显示停用，会话 `/model` 不再出现 `antigravity-acp`，宿主诊断含"插件已停用，扩展未加载"。
