@@ -115,9 +115,11 @@ export class WorkspaceManager {
       return this.authorize(project, workspace.id)
     })
   }
+  /** 按「显式工作区 ID → 会话持久绑定 → 项目默认工作区」顺序解析执行环境。 */
   async resolveWorkspace(request: WorkspaceResolveRequest): Promise<WorkspaceContext> {
-    return request.workspaceId ? this.get(request.projectPath, request.workspaceId)
-      : this.resolveForSession(request.projectPath, null)
+    if (request.workspaceId) return this.get(request.projectPath, request.workspaceId)
+    if (request.sessionId) return this.contextForSession(request.projectPath, request.sessionId)
+    return this.resolveForSession(request.projectPath, null)
   }
   async contextForSession(projectPath: string, sessionId: string): Promise<WorkspaceContext> {
     const project = await this.project(projectPath)

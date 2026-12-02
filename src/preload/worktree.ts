@@ -55,7 +55,9 @@ function invalidWorktreeStatusResponse(): WorktreeStatusResult {
 export const worktreeApi: WorktreeApi = {
   async resolveWorkspace(request: WorkspaceResolveRequest): Promise<WorkspaceResolveResult> {
     const response: unknown = await ipcRenderer.invoke(WORKSPACE_RESOLVE_CHANNEL, {
-      projectPath: request.projectPath, ...(request.workspaceId == null ? {} : { workspaceId: request.workspaceId })
+      projectPath: request.projectPath,
+      ...(request.workspaceId == null ? {} : { workspaceId: request.workspaceId }),
+      ...(request.sessionId == null ? {} : { sessionId: request.sessionId })
     })
     return isWorkspaceResolveResult(response) ? response : { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_WORKTREE_RESPONSE } }
   },

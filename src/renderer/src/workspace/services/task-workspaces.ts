@@ -2,9 +2,17 @@
 import type { WorkspaceResolveResult } from '../../../../shared/workspace-api'
 import type { CreateWorktreeResult } from '../../../../shared/worktree-api'
 
-export async function resolveTaskWorkspace(projectPath: string, workspaceId?: string | null): Promise<WorkspaceResolveResult> {
+export async function resolveTaskWorkspace(
+  projectPath: string, workspaceId?: string | null, sessionId?: string | null
+): Promise<WorkspaceResolveResult> {
   if (!window.desktop?.resolveWorkspace) return { ok: false, error: { code: 'BRIDGE_UNAVAILABLE', message: '桌面工作区接口不可用。' } }
-  try { return await window.desktop.resolveWorkspace({ projectPath, ...(workspaceId == null ? {} : { workspaceId }) }) }
+  try {
+    return await window.desktop.resolveWorkspace({
+      projectPath,
+      ...(workspaceId == null ? {} : { workspaceId }),
+      ...(sessionId == null ? {} : { sessionId })
+    })
+  }
   catch (error) { return { ok: false, error: { code: 'BRIDGE_CALL_FAILED', message: error instanceof Error ? error.message : '解析工作区失败。' } } }
 }
 export async function createParallelWorkspace(projectPath: string): Promise<CreateWorktreeResult> {

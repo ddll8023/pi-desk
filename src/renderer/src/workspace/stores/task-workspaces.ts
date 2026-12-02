@@ -37,20 +37,22 @@ export const useTaskWorkspacesStore = defineStore('task-workspaces', () => {
   function selectPending(projectPath: string): void {
     if (!pendingProjects.value.includes(projectPath)) pendingProjects.value = [...pendingProjects.value, projectPath]
   }
-  /** undefined 跟随调用时所选环境，null 明确请求项目主工作区；两者都不会改绑已打开的文件或会话。 */
-  async function ensure(projectPath: string, requestedId?: string | null): Promise<WorkspaceContext> {
+  /** undefined 跟随调用时所选环境，null 明确请求项目主工作区或按会话解析；两者都不会改绑已打开的文件或会话。 */
+  async function ensure(projectPath: string, requestedId?: string | null, sessionId?: string | null): Promise<WorkspaceContext> {
     if (requestedId === undefined && pendingProjects.value.includes(projectPath)) throw new Error('正在解析原标签工作区，未使用主目录代替。')
     const id = requestedId === undefined ? activeIds.value[projectPath] ?? null : requestedId
-    const cached = id === null ? Object.values(workspaces.value).find(item => item.projectPath === projectPath && item.kind === 'project') : of(id)
+    const normalizedSessionId = id === null ? (sessionId ?? null) : null
+    const cached = id !== null ? of(id)
+      : normalizedSessionId === null ? Object.values(workspaces.value).find(item => item.projectPath === projectPath && item.kind === 'project') : null
     if (cached) {
       if (cached.projectPath !== projectPath) throw new Error('工作区不属于目标项目。')
       return cached
     }
-    const key = JSON.stringify([projectPath, id])
+    const key = JSON.stringify([projectPath, id, normalizedSessionId])
     const existing = resolving.get(key)
     if (existing) return existing
     const work = (async () => {
-      const result = await resolveTaskWorkspace(projectPath, id)
+      const result = await resolveTaskWorkspace(projectPath, id, normalizedSessionId)
       if (!result.ok) throw new Error(result.error.message)
       if (result.workspace.projectPath !== projectPath || id !== null && result.workspace.id !== id) throw new Error('工作区响应归属不一致。')
       accept(result.workspace)

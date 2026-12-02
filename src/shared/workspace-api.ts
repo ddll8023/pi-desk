@@ -3,7 +3,12 @@ import type { DesktopError } from './desktop-api'
 
 export const WORKSPACE_RESOLVE_CHANNEL = 'desktop:workspace-resolve'
 export interface WorkspaceTarget { readonly projectPath: string; readonly workspaceId: string }
-export interface WorkspaceResolveRequest { readonly projectPath: string; readonly workspaceId?: string | null }
+/** 工作区解析请求：优先按 `workspaceId` 定位；未指定时可传 `sessionId` 按会话持久绑定解析，均为空则返回项目默认工作区。 */
+export interface WorkspaceResolveRequest {
+  readonly projectPath: string
+  readonly workspaceId?: string | null
+  readonly sessionId?: string | null
+}
 export type WorkspaceResolveResult = { readonly ok: true; readonly workspace: WorkspaceContext }
   | { readonly ok: false; readonly error: DesktopError }
 export interface WorkspaceApi {
@@ -21,9 +26,12 @@ export function isWorkspaceTarget(value: unknown): value is WorkspaceTarget {
 export function isWorkspaceResolveRequest(value: unknown): value is WorkspaceResolveRequest {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const item = value as Record<string, unknown>
+  const sessionValid = item.sessionId === undefined || item.sessionId === null
+    || (typeof item.sessionId === 'string' && item.sessionId.trim() !== '' && item.sessionId.length <= 255)
   return typeof item.projectPath === 'string' && item.projectPath.trim() !== '' && item.projectPath.length <= 4096
     && (item.workspaceId === undefined || item.workspaceId === null || isWorkspaceId(item.workspaceId))
-    && Object.keys(item).every(key => ['projectPath', 'workspaceId'].includes(key))
+    && sessionValid
+    && Object.keys(value).every(key => ['projectPath', 'workspaceId', 'sessionId'].includes(key))
 }
 export function isWorkspaceResolveResult(value: unknown): value is WorkspaceResolveResult {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false

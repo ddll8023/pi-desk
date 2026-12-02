@@ -141,6 +141,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   const activeWorkspace = computed(() => taskWorkspaces.selected(currentProjectPath.value))
   const activeWorktree = computed(() => activeWorkspace.value?.kind === 'task' ? activeWorkspace.value : null)
   let workspaceSelection = 0
+  const pendingWorkspaceSyncs = new Map<string, Promise<void>>()
   let stopWorkspaceWatch: WatchStopHandle | null = null
   /** 待确认关闭的文件或浏览器标签键；确认前保留未保存修改或未交付批注。 */
   const pendingCloseKey = ref<string | null>(null)
@@ -358,6 +359,8 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
       return null
     }
     const version = selectionVersion
+    if (taskWorkspaces.pendingProjects.includes(projectPath)) await awaitPendingWorkspaceSync(projectPath)
+    if (version !== selectionVersion || currentProjectPath.value !== projectPath) return null
     const workspaceId = taskWorkspaces.selected(projectPath)?.id
     if (taskWorkspaces.pendingProjects.includes(projectPath)) { taskWorkspaces.fail('原标签工作区尚未解析，未新建终端。'); return null }
     const terminalId = await terminalStore.createTerminal(projectPath, workspaceId)
@@ -426,6 +429,8 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   async function openNewChatTab(projectPath: string | null = currentProjectPath.value, requestedWorkspaceId?: string | null): Promise<ChatOpenIntent | null> {
     if (projectPath === null) return null
     const versionBeforeResolve = selectionVersion, initialProjectPath = currentProjectPath.value
+    if (requestedWorkspaceId === undefined) await awaitPendingWorkspaceSync(projectPath)
+    if (versionBeforeResolve !== selectionVersion || currentProjectPath.value !== initialProjectPath) return null
     let workspace
     try { workspace = await taskWorkspaces.ensure(projectPath, requestedWorkspaceId) }
     catch (error) { taskWorkspaces.fail(error instanceof Error ? error.message : '无法确定新对话工作区。'); return null }
@@ -483,24 +488,45 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     tabWorkspaceIds.value = { ...tabWorkspaceIds.value, [key]: workspaceId }
   }
 
+  /** 等待该项目在途的标签工作区解析收敛，避免并发点击新建时误报尚未解析。 */
+  async function awaitPendingWorkspaceSync(projectPath: string): Promise<void> {
+    while (taskWorkspaces.pendingProjects.includes(projectPath)) {
+      const pending = pendingWorkspaceSyncs.get(projectPath)
+      if (pending === undefined) break
+      await pending
+    }
+  }
+
+  /**
+   * 同步活动标签对应的工作区环境：已知会话身份但尚未绑定工作区时主动按 `sessionId` 解析，
+   * 避免打开失败后 `pendingProjects` 长期滞留；仅对尚未分配会话的在途运行实例与外部工作目录终端保留等待。
+   */
   async function syncSelectedWorkspace(): Promise<void> {
     const ticket = ++workspaceSelection
     const project = currentProjectPath.value, key = activeTab.value
     if (!project) return
     const id = key ? workspaceIdForTab(project, key) : taskWorkspaces.selected(project)?.id ?? null
     const record = key ? chatTabs.value[key] : undefined
-    if (id === null && record && (record.sessionId !== null || record.runId !== null)) { taskWorkspaces.selectPending(project); return }
+    const pendingSessionId = id === null && record ? (record.sessionId ?? sessionIdOfRun(record.runId)) : null
+    if (id === null && record && pendingSessionId === null && record.runId !== null) {
+      taskWorkspaces.selectPending(project)
+      return
+    }
     const terminal = key ? terminalOf(key) : null
     if (terminal && terminal.workspaceId === null && terminal.cwd !== terminal.projectPath) { taskWorkspaces.selectPending(project); return }
     const known = taskWorkspaces.of(id)
     if (known && known.projectPath === project) { taskWorkspaces.select(known); return }
     taskWorkspaces.selectPending(project)
-    try {
-      const workspace = await taskWorkspaces.ensure(project, id)
-      if (ticket !== workspaceSelection || currentProjectPath.value !== project || activeTab.value !== key) return
-      if (key && (isChatKey(key) || isBrowserKey(key)) && id === null) tabWorkspaceIds.value = { ...tabWorkspaceIds.value, [key]: workspace.id }
-      taskWorkspaces.select(workspace)
-    } catch (error) { if (ticket === workspaceSelection) taskWorkspaces.fail(error instanceof Error ? error.message : '解析标签工作区失败。') }
+    const work = (async () => {
+      try {
+        const workspace = await taskWorkspaces.ensure(project, id, pendingSessionId)
+        if (ticket !== workspaceSelection || currentProjectPath.value !== project || activeTab.value !== key) return
+        if (key && (isChatKey(key) || isBrowserKey(key)) && id === null) tabWorkspaceIds.value = { ...tabWorkspaceIds.value, [key]: workspace.id }
+        taskWorkspaces.select(workspace)
+      } catch (error) { if (ticket === workspaceSelection) taskWorkspaces.fail(error instanceof Error ? error.message : '解析标签工作区失败。') }
+    })()
+    pendingWorkspaceSyncs.set(project, work)
+    try { await work } finally { if (pendingWorkspaceSyncs.get(project) === work) pendingWorkspaceSyncs.delete(project) }
   }
 
   /**
