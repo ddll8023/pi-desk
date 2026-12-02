@@ -1,5 +1,6 @@
 <!-- 供应商清单行：展示当前状态、模型统计并承载展开区。
-     行头提供直接编辑或录入的快捷入口；展开区就地组织凭据、定义摘要与模型展示偏好。 -->
+     行头提供直接编辑或录入的快捷入口；展开区就地组织凭据、定义摘要与模型展示偏好。
+     由扩展注册的 provider 没有凭据与 models.json 条目，这类行隐藏凭据与端点区块，只保留可见性。 -->
 <script lang="ts">
 import type { AuthMethod, AuthProviderStatus } from '../../../../shared/auth-api'
 import type { ModelsConfigProvider } from '../../../../shared/models-config-api'
@@ -27,6 +28,8 @@ export interface ProviderRow {
   readonly models: readonly ModelSummary[]
   /** 它在对话页被隐藏的模型 id。 */
   readonly hiddenIds: ReadonlySet<string>
+  /** 由扩展注册的 provider：只在目录里出现，没有凭据与 models.json 条目可编辑。 */
+  readonly extensionProvided?: boolean
 }
 </script>
 
@@ -120,6 +123,7 @@ function setAllVisible(visible: boolean): void {
           <span class="provider-row-trigger__headline">
             <span class="provider-row-trigger__name" :title="row.name">{{ row.name }}</span>
             <span v-if="row.custom" class="provider-row-trigger__custom" :title="row.hasApiKey ? 'models.json 内已配置密钥' : 'models.json 自定义条目'">自定义</span>
+            <span v-else-if="row.extensionProvided" class="provider-row-trigger__custom" title="由已加载的扩展注册，凭据与模型目录由扩展维护">扩展提供</span>
           </span>
           <span class="provider-row-trigger__id" :title="row.id">{{ row.id }}</span>
         </span>
@@ -168,7 +172,7 @@ function setAllVisible(visible: boolean): void {
 
     <!-- 详情仍在供应商上下文内展开，各类操作用分隔与标题表达层级。 -->
     <div v-if="expanded" :id="detailId" :data-provider-detail="row.id" class="provider-detail">
-      <section class="provider-detail-section">
+      <section v-if="!row.extensionProvided" class="provider-detail-section">
         <div class="provider-detail-section__heading">
           <h3 class="provider-detail-section__title">凭据</h3>
         </div>
@@ -181,7 +185,7 @@ function setAllVisible(visible: boolean): void {
         />
       </section>
 
-      <section class="provider-detail-section">
+      <section v-if="!row.extensionProvided" class="provider-detail-section">
         <div class="provider-detail-section__heading">
           <h3 class="provider-detail-section__title">端点与模型</h3>
         </div>

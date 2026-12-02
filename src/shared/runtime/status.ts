@@ -149,6 +149,11 @@ export interface RuntimeStatus {
    * 与 `RuntimeDiagnostics` 不同：它在会话未绑定、建立失败时也可用。
    */
   readonly resourceIssues: readonly ResourceIssue[]
+  /**
+   * 插件模型目录的刷新代际：宿主每次把插件提供的目录刷新成功后自增。
+   * 页面只拿来判断「目录变了要重读能力清单」；旧主进程不带该字段时按 0 处理。
+   */
+  readonly modelCatalogVersion?: number
 }
 
 export type RuntimeErrorCode =

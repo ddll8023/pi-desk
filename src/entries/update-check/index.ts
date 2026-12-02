@@ -19,6 +19,7 @@ import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { compareVersions } from '../../shared/version-compare'
 import { loadSdkModule, majorVersion, readBundledSdkVersion, readCurrentVersion } from '../../shared-process/runtime'
 import type { SdkModule } from '../../shared-process/runtime'
 import type { ExtensionUpdateInfo, PiAgentUpdateInfo, PiAgentUpdateStatus, UpdateCheckReport } from '../../shared/updates-api'
@@ -56,23 +57,6 @@ async function fetchJson(url: string, agentVersion: string): Promise<unknown> {
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   return await response.json()
-}
-
-/** 只比较 `x.y.z`（可带预发布后缀）形式；解析不出时返回 null，由调用方按「无法比较」处理。 */
-function compareVersions(left: string, right: string): number | null {
-  const parse = (value: string): readonly number[] | null => {
-    const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(value.trim())
-    if (match === null) return null
-    return [Number(match[1]), Number(match[2]), Number(match[3])]
-  }
-  const a = parse(left)
-  const b = parse(right)
-  if (a === null || b === null) return null
-  for (let index = 0; index < 3; index += 1) {
-    const difference = (a[index] ?? 0) - (b[index] ?? 0)
-    if (difference !== 0) return difference > 0 ? 1 : -1
-  }
-  return 0
 }
 
 interface NpmSource {

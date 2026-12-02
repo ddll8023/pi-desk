@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责模型设置页里的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目，以及默认模型、当前会话模型选择、对话页模型可见性、Codex 账户额度与 OpenCode Go 订阅额度查询；另承载设置页“插件 → Google Antigravity”的本机 `agy` CLI 状态探测、登录引导与订阅额度查询（独立于 `auth-helper`，不读写 `auth.json`）。入口为设置页“模型”、设置页“插件 → Google Antigravity”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权、认证结果及会话重载由独立认证弹窗承载。
+负责模型设置页里的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目，以及默认模型、当前会话模型选择、对话页模型可见性（含扩展注册 provider 的只读行）、Codex 账户额度与 OpenCode Go 订阅额度查询；另承载设置页“插件 → Google Antigravity”的本机 `agy` CLI 状态探测、登录引导与订阅额度查询（独立于 `auth-helper`，不读写 `auth.json`）。入口为设置页“模型”、设置页“插件 → Google Antigravity”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权、认证结果及会话重载由独立认证弹窗承载。
 
 凭据、供应商定义、默认模型和桌面展示偏好是四类数据，页面按供应商聚合展示不代表它们共享存储。SDK 会话执行及资源重载由会话模块处理，SDK 安装由更新模块处理。
 
@@ -29,9 +29,9 @@
 | `src/renderer/src/providers/services/models-config.ts` | 供应商定义桥接 |
 | `src/renderer/src/providers/services/pi-settings.ts` | 默认模型桥接 |
 | `src/renderer/src/providers/provider-status.ts` | 供应商配置／认证状态文案 |
-| `src/renderer/src/providers/components/ModelSettingsView.vue` | 按供应商聚合清单、搜索、定义与可见性，编排认证弹窗及会话重载 |
+| `src/renderer/src/providers/components/ModelSettingsView.vue` | 按供应商聚合清单、搜索、定义与可见性，编排认证弹窗及会话重载；对扩展注册的 provider 补一行只读项（可开关对话页显示，无凭据与条目编辑） |
 | `src/renderer/src/providers/components/AuthFlowDialog.vue` | 密钥与验证码输入、设备授权、认证结果、错误与重试及弹窗焦点管理 |
-| `src/renderer/src/providers/components/ProviderListItem.vue` | 供应商清单行、快捷操作与展开区编排 |
+| `src/renderer/src/providers/components/ProviderListItem.vue` | 供应商清单行、快捷操作与展开区编排；扩展提供的行隐藏凭据与端点区块 |
 | `src/renderer/src/providers/components/ProviderEntrySummary.vue` | 自定义条目摘要与从云端刷新模型入口 |
 | `src/renderer/src/providers/components/ProviderCredentialSection.vue` | 凭据摘要、发起／继续认证与删除已保存凭据入口 |
 | `src/renderer/src/providers/components/ProviderDefinitionSection.vue` | 供应商定义与模型条目编辑，支持从端点拉取模型 |
@@ -39,7 +39,8 @@
 | `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑弹层 |
 | `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换与候选项独立设为默认（排除 `antigravity-acp`） |
 | `src/main/providers/antigravity/agy-cli.ts` | 本机 `agy` CLI 定位、版本检查与只读命令执行 |
-| `src/main/providers/antigravity/install-state.ts` | 随包内置 `pi-agy-acp` 扩展包与入口就绪判定 |
+| `src/main/providers/antigravity/install-state.ts` | `pi-agy-acp` 就绪判定：优先取 Pi 声明包的已装版本，没有声明时检测随包副本与入口，低于下限判 `outdated` |
+| `src/main/providers/antigravity/package-install.ts` | 启动时将 `pi-agy-acp` 装为 Pi 包（`npm:pi-agy-acp`）的一次性编排与完成标记 |
 | `src/main/providers/antigravity/quota.ts` | `/usage` JSON 归一化、60s 内存缓存与 `stale` 回退 |
 | `src/main/providers/antigravity/login.ts` | `agy acp --login` 进程控制、输出与授权 URL 提取及轮询完成判定 |
 | `src/main/providers/antigravity/manager.ts` | Antigravity 状态、登录与额度统一编排及退出收尾 |
@@ -75,6 +76,7 @@
 | 当前模型 | 选择器 → Runtime 命令 → 主进程 → 已绑定 SDK 会话 | 当前会话状态，不等同于写默认模型 |
 | 显示／隐藏 | 供应商展开区 → Runtime Store → preferences 服务／管理器 | Desktop 配置的隐藏模型列表 |
 | 刷新模型目录 | 供应商展开区 → auth Store／服务 → IPC → AuthManager → 辅助进程 → 官方 SDK | agent 目录 `models-store.json`；更新后清理主进程资源预读缓存 |
+| 刷新扩展提供的模型目录 | 会话绑定后 sdk-host 对该 provider 做一次带网络刷新 → 能力清单 → 页面重读 | 宿主内存快照与 agent 目录 `models-store.json`；预读只读缓存，不再联网 |
 
 ## 生命周期与安全边界
 

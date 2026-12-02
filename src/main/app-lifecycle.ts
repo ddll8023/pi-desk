@@ -14,6 +14,8 @@ import { configurePiAgentDirectories } from './shared/pi-paths'
 import { alignProjectIdentities } from './config/project-identity-migration'
 import { registerAgentHomeHandlers } from './agent-home/ipc'
 import { runSharedImport } from './agent-home/shared-import'
+import { isPluginDisabledAtStartup } from './plugins/plugin-gate'
+import { ensureAntigravityPackageInstalled } from './providers/antigravity/package-install'
 import {
   antigravityManager,
   authManager,
@@ -252,4 +254,15 @@ export async function startApplication(): Promise<void> {
   // 首次检查结束后按开关决定要不要自动更新一次扩展；这一次不阻塞窗口显示。
   const initialCheck = updateChecker.startInitialCheck()
   if (initialCheck !== null) void initialCheck.then(runStartupAutoUpdate)
+  // Antigravity 的 pi-agy-acp 装为 Pi 包：只为让它进入可检查、可更新的扩展清单，
+  // 装配仍会在未装好时回退随包副本，因此不必等它完成。
+  void ensureAntigravityPackageInstalled({
+    isEnabled: !isPluginDisabledAtStartup('antigravity'),
+    configStore,
+    updateChecker
+  }).then(result => {
+    if (result === 'failed') console.warn('[antigravity] pi-agy-acp 未完成包化安装，本次启动回退随包副本')
+  }).catch(error => {
+    console.warn('[antigravity] pi-agy-acp 包化安装未完成：', error)
+  })
 }

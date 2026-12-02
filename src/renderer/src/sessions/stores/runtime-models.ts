@@ -27,7 +27,7 @@ export type CapabilitiesViewState =
   | { phase: 'ready'; data: AgentCapabilities }
   | { phase: 'error'; error: RuntimeError }
 
-/** 预读与 Runtime 能力分开保存，不能把不执行扩展的预读列表混进运行中清单。 */
+/** 预读与 Runtime 能力分开保存，不能把启动前预读的清单混进运行中清单。 */
 export type ModelPreviewViewState =
   | { phase: 'idle' }
   | { phase: 'loading' }
@@ -57,6 +57,8 @@ export interface ModelStatusEffects {
   previousStreaming: boolean
   /** 本轮状态是否不带任何会话身份，用于判断能力清单要不要清空。 */
   sessionAbsent: boolean
+  /** 插件模型目录刷新代际变了：会话未变，但能力清单必须重读。 */
+  modelCatalogChanged: boolean
 }
 
 /** 预读判定所需的项目事实；项目列表未读完时先不探测，避免先做一次全局探测再为真实项目重做。 */
@@ -336,8 +338,10 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
       const status = view.snapshot
       const runId = status.runId
       const cached = runId === null ? undefined : capabilitiesCache.get(runId)
-      // 同一实例同一代际的清单仍然有效：普通切回直接用它，不再多发一次读取，也就不会闪一次空列表。
+      // 同一实例同一代际的清单仍然有效：普通切回直接用它，不再多发一次读取，也就不会闪一次空列表；
+      // 插件目录刚刷新过时不能复用旧缓存，否则会先顶上没有新模型的清单。
       const cachedUsable = cached !== undefined && cached.runtimeId === status.runtimeId
+        && !effects.modelCatalogChanged
       if (cachedUsable && cached !== undefined) {
         if (capabilitiesView.value.phase !== 'ready' || capabilitiesView.value.data !== cached) {
           capabilitiesView.value = { phase: 'ready', data: cached }
@@ -345,7 +349,7 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
         capabilitiesAttemptedRuntimeId = status.runtimeId
       }
       // 新实例、新会话、未命中的代际与一轮结束后刷新模型列表，维持 Provider、模型显示名与图片输入能力提示。
-      if ((effects.targetChanged && !cachedUsable) || effects.sessionChanged
+      if (effects.modelCatalogChanged || (effects.targetChanged && !cachedUsable) || effects.sessionChanged
         || status.runtimeId !== capabilitiesAttemptedRuntimeId
         || (effects.previousStreaming && status.info?.isStreaming !== true)) {
         void refreshCapabilities()

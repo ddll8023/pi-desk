@@ -1,6 +1,7 @@
 /**
  * 桌面产品资源装配：产品件来自随包产物，用户级 Agent 资产从终端 CLI 的目录只读加载；
- * 随应用内置的第三方插件扩展（如 `pi-agy-acp`）按启动期 `PI_DESK_DISABLED_PLUGINS` 条件装配，并过滤外部同名副本防重。
+ * 随应用携带的第三方插件扩展（如 `pi-agy-acp`）按「Pi 包声明优先、随包副本兜底」装配，
+ * 并受启动期 `PI_DESK_DISABLED_PLUGINS` 约束。
  *
  * 不修改用户 settings、不移除用户文件，也不用加载后的 extensionsOverride 掩盖重复注册。
  * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先，共享目录内声明排除的冲突技能（`SHARED_EXCLUDED_SKILLS`）按路径剔除；技能可见集随后按专家许可集收窄（`skillPermit`），
@@ -164,10 +165,18 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
       .filter(Boolean)
   )
   const antigravityDisabled = disabledPlugins.has('antigravity')
+  // Antigravity 扩展：声明同名的 Pi 包优先（用户可独立更新），否则回退应用随包副本。
+  // 停用时装两处都不加载，避免停用开关被另一条路径绕过。
+  let antigravityFromDeclaration = false
   for (const resource of resolved.extensions) {
     if (!resource.enabled) continue
-    // 内置扩展统一由应用随包提供；过滤外部同名安装副本，避免重复注册或绕过插件停用。
-    if (/(?:^|[\\/])pi-agy-acp(?:[\\/]|$)/i.test(resource.path)) continue
+    if (/(?:^|[\\/])pi-agy-acp(?:[\\/]|$)/i.test(resource.path)) {
+      if (!antigravityDisabled) {
+        externalExtensions.push(resource.path)
+        antigravityFromDeclaration = true
+      }
+      continue
+    }
     // 产品件与内联例子不在发现结果里；其余都是用户自装的扩展与包，按原样显式加载。
     externalExtensions.push(resource.path)
   }
@@ -175,8 +184,9 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
   if (antigravityDisabled) {
     diagnostics.push('Google Antigravity 插件已停用，扩展未加载')
   } else {
-    const agyEntry = resolveBundledPiExtensionEntry(input.directory, 'pi-agy-acp')
+    const agyEntry = antigravityFromDeclaration ? null : resolveBundledPiExtensionEntry(input.directory, 'pi-agy-acp')
     if (agyEntry !== null) bundledPluginExtensions.push(agyEntry)
+    else if (antigravityFromDeclaration) diagnostics.push('Google Antigravity 扩展来自 Pi 包声明')
     else diagnostics.push('Google Antigravity 内置扩展入口缺失，未加载 pi-agy-acp')
   }
 

@@ -65,9 +65,22 @@ export interface AntigravityQuotaGroup {
   readonly windows: readonly AntigravityQuotaWindow[]
 }
 
+/** 扩展来源：Pi 声明的包（可独立更新）或应用随包副本（离线与安装失败时的兜底）。 */
+export type AntigravityExtensionSource = 'declared' | 'bundled'
+
+/** 扩展版本下限：与 `package.json` 的生产依赖一致，低于它的 ACP 行为与本应用实现不匹配。 */
+export const ANTIGRAVITY_MIN_EXTENSION_VERSION = '0.2.5'
+
+/** 扩展就绪状态；`outdated` 表示已加载但版本低于应用要求的下限。 */
+export interface AntigravityExtensionView {
+  readonly state: 'installed' | 'outdated' | 'missing'
+  readonly source: AntigravityExtensionSource | null
+  readonly version: string | null
+}
+
 export interface AntigravityStatusView {
-  /** 随应用内置的 `pi-agy-acp` 扩展包及入口文件是否就绪。 */
-  readonly extension: 'installed' | 'missing'
+  /** `pi-agy-acp` 扩展的就绪状态、来源与已装版本；两个来源都不可用时为 `missing`。 */
+  readonly extension: AntigravityExtensionView
   /** `agy` 可执行性与版本；`outdated` 指低于 `1.5.18`。 */
   readonly cli: { readonly state: 'ready' | 'missing' | 'outdated'; readonly version: string | null }
   /** 登录态由一次 `/usage` 探测判定；`unknown` 表示探测失败且无法区分未登录与网络故障。 */
@@ -172,11 +185,19 @@ function isQuotaGroup(value: unknown): value is AntigravityQuotaGroup {
     && value.windows.every(isQuotaWindow)
 }
 
+/** 扩展视图：来源与版本允许缺失，状态必须在联合内。 */
+function isAntigravityExtensionView(value: unknown): value is AntigravityExtensionView {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['state', 'source', 'version'])) return false
+  if (value.state !== 'installed' && value.state !== 'outdated' && value.state !== 'missing') return false
+  if (value.source !== null && value.source !== 'declared' && value.source !== 'bundled') return false
+  return isNullableString(value.version)
+}
+
 export function isAntigravityStatusView(value: unknown): value is AntigravityStatusView {
   if (!isRecord(value) || !hasOnlyKeys(value, ['extension', 'cli', 'login', 'account', 'checkedAt'])) {
     return false
   }
-  if (value.extension !== 'installed' && value.extension !== 'missing') return false
+  if (!isAntigravityExtensionView(value.extension)) return false
   if (!isRecord(value.cli) || !hasOnlyKeys(value.cli, ['state', 'version'])) return false
   if (value.cli.state !== 'ready' && value.cli.state !== 'missing' && value.cli.state !== 'outdated') {
     return false

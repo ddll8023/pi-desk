@@ -391,6 +391,10 @@ export function isRuntimeStatus(value: unknown): value is RuntimeStatus {
   if (value.resourceIssues !== undefined
     && (!Array.isArray(value.resourceIssues) || value.resourceIssues.length > RESOURCE_ISSUE_LIMIT
       || !value.resourceIssues.every(isResourceIssue))) return false
+  // 同上：旧主进程不带模型目录代际时按 0 处理，不因缺字段整帧失效。
+  if (value.modelCatalogVersion !== undefined
+    && (typeof value.modelCatalogVersion !== 'number' || !Number.isSafeInteger(value.modelCatalogVersion)
+      || value.modelCatalogVersion < 0)) return false
   return value.info === null || isRuntimeInfo(value.info)
 }
 

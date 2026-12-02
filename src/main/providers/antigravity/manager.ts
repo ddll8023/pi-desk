@@ -1,6 +1,8 @@
 /**
  * Antigravity 能力主进程管理器：聚合安装态、CLI 状态、登录态探测（60s 缓存）、额度读取与登录编排。
  *
+ * 扩展安装态优先按 Pi 包声明报告（可独立更新），没有声明时退回随包副本；两者版本判断同一口径。
+ *
  * 登录与额度探测各自串行化并发请求；登录开始与完成时同步清零状态与额度缓存，
  * 避免登录前缓存的 `signed-out` 遮蔽新会话状态。应用退出时统一收敛全部在途子进程。
  */
@@ -23,6 +25,8 @@ const STATUS_LOGIN_CACHE_TTL_MS = 60_000
 export interface AntigravityManagerOptions {
   readonly onLoginOutput: (event: AntigravityLoginOutputEvent) => void
   readonly onLoginDone: (event: AntigravityLoginDoneEvent) => void
+  /** 已安装的 Pi 包副本版本：Pi 声明了 `npm:pi-agy-acp` 时非 null，由更新检查的结论给出。 */
+  readonly readDeclaredExtension: () => string | null
 }
 
 export class AntigravityManager {
@@ -35,8 +39,10 @@ export class AntigravityManager {
   } | null = null
   private statusInFlight: Promise<AntigravityResult<AntigravityStatusView>> | null = null
   private generation = 0
+  private readonly readDeclaredExtension: () => string | null
 
   constructor(options: AntigravityManagerOptions) {
+    this.readDeclaredExtension = options.readDeclaredExtension
     this.loginRunner = new AntigravityLoginRunner({
       onOutput: options.onLoginOutput,
       onDone: options.onLoginDone,
@@ -76,7 +82,7 @@ export class AntigravityManager {
     }
     const currentGeneration = this.generation
     const task = (async (): Promise<AntigravityResult<AntigravityStatusView>> => {
-      const extension = readAntigravityExtensionState()
+      const extension = readAntigravityExtensionState(this.readDeclaredExtension())
       const cli = await probeAgyCli()
       if (cli.state !== 'ready' || cli.command === null) {
         return {
@@ -142,13 +148,13 @@ export class AntigravityManager {
   }
 
   async getQuota(force: boolean): Promise<AntigravityResult<AntigravityQuotaView>> {
-    const extension = readAntigravityExtensionState()
-    if (extension === 'missing') {
+    const extension = readAntigravityExtensionState(this.readDeclaredExtension())
+    if (extension.state === 'missing') {
       return {
         ok: false,
         error: {
           code: 'ANTIGRAVITY_EXTENSION_MISSING',
-          message: '尚未在产品 agent 目录安装 pi-agy-acp 扩展。'
+          message: 'pi-agy-acp 扩展不可用，请在设置中检查扩展安装。'
         }
       }
     }

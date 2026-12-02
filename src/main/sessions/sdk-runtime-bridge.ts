@@ -224,6 +224,8 @@ function mapStatus(host: SdkHostStatus, session: SdkSessionStatus, runId: number
     // 资源装配诊断与会话绑定无关：建立失败时页面也必须能列出冲突来源与工具名。
     // 旧宿主可能不带该字段，归一为空数组，避免下游拿到 undefined。
     resourceIssues: session.resourceIssues ?? [],
+    // 宿主每次刷新插件模型目录都会自增该值：它是页面重读能力清单的触发点。
+    modelCatalogVersion: session.modelCatalogVersion ?? 0,
     lastError: failure === null
       ? null
       : `会话后端故障（${failure}）：请重新打开会话或重启应用。`
@@ -240,6 +242,7 @@ function sameStatus(left: RuntimeStatus, right: RuntimeStatus): boolean {
     && left.sdkVersion === right.sdkVersion
     && left.lastError === right.lastError
     && sameResourceIssues(left.resourceIssues, right.resourceIssues)
+    && (left.modelCatalogVersion ?? 0) === (right.modelCatalogVersion ?? 0)
     && left.info?.sessionId === right.info?.sessionId
     && left.info?.isStreaming === right.info?.isStreaming
     && left.info?.isCompacting === right.info?.isCompacting
@@ -1393,10 +1396,18 @@ export class SdkRuntimeBridge {
     try {
       if (host.getSessionStatus().needsHostRebuild) await host.resetSessionHost()
       const current = host.getSessionStatus()
+      // 宿主刚重建为空实例时无法执行只对已绑定会话成立的 reload，改按原目标重新建立或打开会话。
+      const rebuiltEmpty = action === 'reload' && current.sessionId === null && current.bindingId === null
+      const effectiveAction: SessionSwitchAction = rebuiltEmpty
+        ? (owner.sessionId !== null ? 'open' : 'new')
+        : action
+      const effectiveReference: SdkSessionReference = rebuiltEmpty
+        ? (owner.sessionId !== null ? { kind: 'id', sessionId: owner.sessionId } : { kind: 'new' })
+        : reference
       const interrupt: SdkInterruptConfirmation | null = allowInterrupt && current.bindingId !== null
         ? { bindingId: current.bindingId, activityVersion: current.activityVersion }
         : null
-      const result = await host.runSessionAction(action, reference, host.getSessionIdentity(), interrupt)
+      const result = await host.runSessionAction(effectiveAction, effectiveReference, host.getSessionIdentity(), interrupt)
       if (result.cancelled) this.options.runs.failOpen(run.runId)
       else {
         this.options.runs.settleOpen(run.runId, host.getSessionStatus().sessionId)

@@ -1,4 +1,5 @@
-/** 单活动 SDK 会话的生命周期所有者：负责绑定、运行请求、按分支读取历史与注入审计，页面级投影与 ready 由主进程映射。 */
+/** 单活动 SDK 会话的生命周期所有者：负责绑定、运行请求、按分支读取历史与注入审计，页面级投影与 ready 由主进程映射。
+ * 绑定完成后对插件提供的 provider 做一次带网络的模型目录刷新：扩展的模型只能由它自己探测得到。 */
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -268,6 +269,8 @@ const DIAGNOSTIC_VIEW_LINES = 20
 const EXTENSION_ERROR_LIMIT = 20
 /** 单条 Extension 错误文本上限：旧路径没有上限，这里收紧以免超长文本进入 IPC。 */
 const EXTENSION_ERROR_MESSAGE_LIMIT = 2_000
+/** 扩展注册的 provider 标识：它的模型目录只能由扩展自身探测得到。 */
+const ANTIGRAVITY_PROVIDER_ID = 'antigravity-acp'
 /** SDK 诊断级别到展示前缀；级别是穷尽联合。 */
 const DIAGNOSTIC_PREFIXES: Readonly<Record<'info' | 'warning' | 'error', string>> = {
   info: '提示', warning: '警告', error: '错误'
@@ -393,6 +396,8 @@ export class SdkSessionRuntime {
   private extensionErrors: ExtensionErrorEntry[] = []
   /** 本代际的资源装配诊断；建立失败时也保留，页面据此列出冲突来源。 */
   private resourceIssues: ResourceIssue[] = []
+  /** 插件模型目录的刷新代际：每成功刷新一次自增，页面据此重读能力清单。 */
+  private modelCatalogVersion = 0
   /** Prompt 提交与 MCP 调用互斥：同一时刻只允许一个 prompt 请求。 */
   private promptInFlight = false
   private readonly imageAnnotations = new ImageAnnotationContext()
@@ -412,7 +417,8 @@ export class SdkSessionRuntime {
       isBashRunning: session?.isBashRunning ?? false, waitingDialogs: this.bridge?.waitingCount ?? 0,
       needsHostRebuild: this.needsHostRebuild, lastError: this.lastError, lastErrorDetail: this.lastErrorDetail,
       modelProvider: model.provider, modelId: model.id, messageCount: this.projectedMessageCount,
-      usage: this.usage, rate: this.rateSnapshot, resourceIssues: this.resourceIssues.map(issue => ({ ...issue }))
+      usage: this.usage, rate: this.rateSnapshot, resourceIssues: this.resourceIssues.map(issue => ({ ...issue })),
+      modelCatalogVersion: this.modelCatalogVersion
     }
   }
 
@@ -1393,6 +1399,9 @@ export class SdkSessionRuntime {
       this.publish()
       // 绑定完成即补读一次会话统计：恢复历史时页面同样需要已有用量，不能等下一次输出。
       this.scheduleUsageRefresh()
+      // 插件提供的模型目录只有带网络刷新时才会探测，否则 provider 已注册而模型为空，
+      // 设置页与输入坞都列不出来；这一步不影响绑定结果，失败只少一批模型。
+      void this.refreshPluginModelCatalog(session, bindingId)
     } catch {
       this.valid = false
       this.needsHostRebuild = true
@@ -1534,6 +1543,30 @@ export class SdkSessionRuntime {
       if (usage.totalTokens !== null) totalTokens = (totalTokens ?? 0) + usage.totalTokens
     }
     return { calls: this.subAgentUsage.size, inputTokens, outputTokens, totalTokens }
+  }
+
+  /**
+   * 刷新插件提供的模型目录：只针对已启用的 antigravity 扩展，且只刷新它自己的 provider，
+   * 不牵动其他目录。没有网络、扩展停用或探测失败都只是少一批模型，不改绑定结论。
+   */
+  private async refreshPluginModelCatalog(session: AgentSession, bindingId: number): Promise<void> {
+    if (process.env.PI_OFFLINE !== undefined) return
+    const disabled = (process.env.PI_DESK_DISABLED_PLUGINS ?? '')
+      .split(',')
+      .map(item => item.trim())
+      .includes('antigravity')
+    if (disabled) return
+    try {
+      await session.modelRuntime.refresh({ allowNetwork: true, providers: [ANTIGRAVITY_PROVIDER_ID] })
+    } catch (error) {
+      // 扩展探测失败不影响会话可用性：原因只进宿主日志，页面仍按现有目录展示。
+      const message = error instanceof Error ? error.message : String(error)
+      console.warn(`[sdk-host] 插件模型目录刷新失败：${message.slice(0, 400)}`)
+      return
+    }
+    if (this.session !== session || this.bindingId !== bindingId) return
+    this.modelCatalogVersion += 1
+    this.publish()
   }
 
   /**

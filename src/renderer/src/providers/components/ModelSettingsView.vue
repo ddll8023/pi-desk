@@ -3,7 +3,9 @@
      页面只做编排：清单行就地展开凭据与可见性，models.json 条目在弹窗里编辑；
      登录输入与授权细节由页面级弹窗承载。
      三份数据各由各自的存储提供：凭据由 Pi 保存在 auth.json（内容不回读到页面），
-     条目写 Pi 的 models.json，展示偏好写桌面端配置。 -->
+     条目写 Pi 的 models.json，展示偏好写桌面端配置。
+     模型目录里出现的扩展 provider 不在前两份里，按只读行呈现：凭据与条目仍由扩展维护，
+     页面只提供对话页显示开关。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -88,6 +90,12 @@ const customProviderById = computed<ReadonlyMap<string, ModelsConfigProvider>>((
   for (const provider of customProviders.value) entries.set(provider.id, provider)
   return entries
 })
+
+/**
+ * 扩展 provider 的展示名：模型目录只带 provider 标识，auth 与 models.json 都不会给出名称。
+ * 只补已知项，不认识的标识直接显示标识本身。
+ */
+const EXTENSION_PROVIDER_NAMES: Readonly<Record<string, string>> = { 'antigravity-acp': 'Google Antigravity' }
 
 /**
  * 条目展示名：契约只投影 id 与原始 JSON；名称从 JSON 的 name 字段取，
@@ -191,8 +199,44 @@ const providerRows = computed<ProviderRow[]>(() => {
     })
   }
 
+  // 扩展注册的 provider 既不在 auth 清单也不在 models.json 里：目录里出现时补一行只读项，
+  // 让扩展提供的模型也能开关对话页显示；凭据与模型目录仍由扩展维护。
+  for (const [providerId, models] of modelsByProvider.value) {
+    if (knownIds.has(providerId) || customProviderById.value.has(providerId)) continue
+    const hiddenIds = hiddenIdsOf(providerId)
+    const displayName = EXTENSION_PROVIDER_NAMES[providerId] ?? providerId
+    rows.push({
+      id: providerId,
+      name: displayName,
+      status: '由扩展提供',
+      modelCount: models.length,
+      hiddenCount: hiddenCountFor(models, hiddenIds, catalogLoaded.value),
+      custom: false,
+      hasApiKey: false,
+      configured: true,
+      authStatus: {
+        providerId,
+        name: displayName,
+        authTypes: [],
+        subscription: false,
+        oauthLoginLabel: null,
+        configured: true,
+        source: null,
+        sourceLabel: '扩展',
+        storedType: null,
+        modelCount: models.length
+      },
+      entry: null,
+      models,
+      hiddenIds,
+      extensionProvided: true
+    })
+  }
+
   return rows
     .filter((row) => {
+      // 扩展提供的 provider 没有凭据也没有条目，但它带来的模型仍要有可见性开关。
+      if (row.extensionProvided) return row.modelCount > 0 || keyword !== ''
       // 既非自定义供应商、也未配置凭据，且官方不支持任何交互式认证方式的项属于失效残留，不予展示
       if (!row.custom && !row.configured && row.authStatus.authTypes.length === 0) {
         return false

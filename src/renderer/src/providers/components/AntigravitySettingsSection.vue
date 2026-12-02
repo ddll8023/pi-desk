@@ -3,9 +3,10 @@
      不提供模型选择器（模型切换仍在会话输入区的既有选择器完成）。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import type {
-  AntigravityQuotaView,
-  AntigravityStatusView
+import {
+  ANTIGRAVITY_MIN_EXTENSION_VERSION,
+  type AntigravityQuotaView,
+  type AntigravityStatusView
 } from '../../../../shared/antigravity-api'
 import { usePluginsStore } from '../../shell/stores/plugins'
 import { copyText } from '../../ui/clipboard'
@@ -54,7 +55,9 @@ let quotaSeq = 0
 let stopOutputSub: () => void = () => {}
 let stopDoneSub: () => void = () => {}
 
-const extensionReady = computed(() => status.value?.extension === 'installed')
+const extensionState = computed(() => status.value?.extension ?? null)
+/** `outdated` 也算就绪：扩展已经加载，只是版本低于应用要求的下限。 */
+const extensionReady = computed(() => extensionState.value !== null && extensionState.value.state !== 'missing')
 const cliReady = computed(() => status.value?.cli.state === 'ready')
 const signedIn = computed(() => status.value?.login === 'signed-in')
 const loginBusy = computed(() => loginPhase.value !== 'idle')
@@ -62,9 +65,27 @@ const showQuotaSection = computed(() => (
   !disabledAtStartup.value && extensionReady.value && cliReady.value && (signedIn.value || quota.value !== null)
 ))
 
+const EXTENSION_STATE_TEXT = {
+  installed: '已就绪',
+  outdated: '版本过低',
+  missing: '未安装'
+} as const
+
+const extensionSourceText = computed(() => {
+  const extension = extensionState.value
+  if (extension === null || extension.source === null) return ''
+  return extension.source === 'declared' ? 'Pi 包' : '随包内置'
+})
+
 const extensionStateText = computed(() => {
-  if (status.value === null) return '—'
-  return status.value.extension === 'installed' ? '已内置（pi-agy-acp）' : '随包扩展缺失'
+  const extension = extensionState.value
+  if (extension === null) return '—'
+  const state = EXTENSION_STATE_TEXT[extension.state]
+  const version = extension.version === null ? null : `v${extension.version}`
+  const head = [extensionSourceText.value, state].filter(Boolean).join('·')
+  if (version === null) return head
+  if (extension.state === 'outdated') return `${head}（${version}，需 ≥ ${ANTIGRAVITY_MIN_EXTENSION_VERSION}）`
+  return `${head}（${version}）`
 })
 
 const cliStateText = computed(() => {
@@ -157,7 +178,7 @@ async function loadStatus(withQuota = true): Promise<void> {
     return
   }
   status.value = result.data
-  if (withQuota && result.data.extension === 'installed' && result.data.cli.state === 'ready' && result.data.login === 'signed-in') {
+  if (withQuota && result.data.extension.state !== 'missing' && result.data.cli.state === 'ready' && result.data.login === 'signed-in') {
     void loadQuota(false)
   } else if (result.data.login === 'signed-out') {
     quota.value = null
@@ -304,7 +325,7 @@ onUnmounted(() => {
       </div>
 
       <p v-if="status !== null && !extensionReady" role="alert" class="status-notice status-notice-error">
-        随应用内置的 <code>pi-agy-acp</code> 扩展文件缺失，请重新安装或构建应用。
+        <code>pi-agy-acp</code> 扩展不可用：随包副本缺失且没有可用的 Pi 包声明，请重新安装或构建应用。
       </p>
 
       <div v-if="status !== null && !cliReady" class="status-notice status-notice-warn space-y-2">
