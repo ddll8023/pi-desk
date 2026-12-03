@@ -1,4 +1,5 @@
 <!-- 设置页的「版本与更新」区块：显示应用自身版本、内置 Pi agent 版本与 Pi 包（扩展）的已安装/最新版本，
+     清单按包名与包自带的用途描述展示条目，并可复制包声明原文；
      提供重新检查、在应用内更新扩展、把内置 Pi agent 更新到官方最新版本与复制官方更新命令。
      扩展更新只更新已声明的包，不改动包声明；内置 Pi agent 更新只写应用自有的运行时目录。 -->
 <script setup lang="ts">
@@ -210,6 +211,13 @@ function reinstallRuntime(): void {
 
 async function copyUpdateCommand(): Promise<void> {
   copied.value = await copyText(UPDATE_COMMAND)
+}
+
+/** 逐条复制包声明原文：成功后就把该条按钮切到「已复制」，与更新命令按钮一样不做超时复位。 */
+const copiedSource = ref<string | null>(null)
+
+async function copySource(source: string): Promise<void> {
+  if (await copyText(source)) copiedSource.value = source
 }
 
 /** 保存自动更新开关：保存失败时由 store 保留原值，页面按未变化展示并给出原因。 */
@@ -493,10 +501,13 @@ function toggleAutoUpdate(enabled: boolean): void {
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <p class="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium">
                   <span class="status-dot" :class="statusTone(entry)"></span>
-                  <span class="break-all font-mono">{{ entry.source }}</span>
+                  <span class="break-all">{{ entry.displayName }}</span>
                 </p>
                 <div class="flex flex-wrap items-center gap-1.5">
                   <span class="chip">{{ statusLabel(entry) }}</span>
+                  <AppButton variant="compact" @click="copySource(entry.source)">
+                    {{ copiedSource === entry.source ? '已复制' : '复制来源' }}
+                  </AppButton>
                   <AppButton
                     v-if="entry.status === 'update-available'"
                     variant="compact"
@@ -507,10 +518,18 @@ function toggleAutoUpdate(enabled: boolean): void {
                   </AppButton>
                 </div>
               </div>
+              <p
+                v-if="entry.summary !== null"
+                class="mt-1 line-clamp-2 break-words text-2xs text-desk-muted"
+                :title="entry.summary"
+              >
+                {{ entry.summary }}
+              </p>
               <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-desk-muted">
                 <span class="chip">{{ entry.scope === 'user' ? '用户级' : '项目级' }}</span>
                 <span class="chip">{{ sourceTypeLabel(entry) }}</span>
                 <span class="font-mono">{{ versionText(entry) }}</span>
+                <span class="break-all font-mono">{{ entry.source }}</span>
               </p>
               <p v-if="entry.error !== null" class="mt-1 break-words text-2xs text-desk-muted">
                 {{ entry.error }}

@@ -1,5 +1,5 @@
 <!-- 启动时发现可更新的只读提示：列出有更新的扩展，可以跳到设置页看详情或直接关闭。
-     只报告版本差异，不在这里执行安装或更新；Pi agent 随应用发布更新，不作为用户待办，因此不在这里提示。 -->
+     只报告版本差异与包自带的用途描述，不在这里执行安装或更新；Pi agent 随应用发布更新，不作为用户待办，因此不在这里提示。 -->
 <script setup lang="ts">
 import { onUnmounted, ref, useId, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -82,7 +82,14 @@ onUnmounted(() => {
                 :key="`${entry.scope}-${entry.source}`"
                 class="list-card"
               >
-                <p class="break-all font-mono text-xs font-medium">{{ entry.source }}</p>
+                <p class="break-all text-xs font-medium">{{ entry.displayName }}</p>
+                <p
+                  v-if="entry.summary !== null"
+                  class="mt-0.5 line-clamp-2 break-words text-2xs text-desk-muted"
+                  :title="entry.summary"
+                >
+                  {{ entry.summary }}
+                </p>
                 <p class="mt-0.5 font-mono text-2xs text-desk-muted">{{ changeText(entry) }}</p>
               </li>
             </ul>

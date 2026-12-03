@@ -98,17 +98,28 @@ function sourceType(source: string): 'npm' | 'git' | 'local' {
   return 'local'
 }
 
-/** 读已安装包的版本号；读不到不是失败，条目仍按「已安装但读不到版本」展示。 */
-function readInstalledVersion(installedPath: string | undefined): string | null {
+/** 读已安装包的 manifest；未安装、文件不合法或读不到时返回 null，不把失败当异常。 */
+function readInstalledManifest(installedPath: string | undefined): Record<string, unknown> | null {
   if (installedPath === undefined) return null
   try {
     const manifest: unknown = JSON.parse(readFileSync(join(installedPath, 'package.json'), 'utf8'))
     if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) return null
-    const version = (manifest as Record<string, unknown>).version
-    return typeof version === 'string' && version !== '' ? version : null
+    return manifest as Record<string, unknown>
   } catch {
     return null
   }
+}
+
+/** 读已安装包的版本号；读不到不是失败，条目仍按「已安装但读不到版本」展示。 */
+function readInstalledVersion(installedPath: string | undefined): string | null {
+  const version = readInstalledManifest(installedPath)?.version
+  return typeof version === 'string' && version !== '' ? version : null
+}
+
+/** 读已安装包自带的用途描述；缺描述或只有空白时返回 null，界面据此不渲染副标题行。 */
+function readInstalledSummary(installedPath: string | undefined): string | null {
+  const summary = readInstalledManifest(installedPath)?.description
+  return typeof summary === 'string' && summary.trim() !== '' ? summary.trim() : null
 }
 
 /** 读 git 输出；禁止交互式凭据提示，避免在无人值守的检查里挂住。 */
@@ -151,6 +162,7 @@ async function checkNpmEntry(
     scope: entry.scope,
     type: 'npm' as const,
     displayName: parsed?.name ?? entry.source,
+    summary: readInstalledSummary(entry.installedPath),
     installedVersion,
     latestVersion: null,
     error: null
@@ -196,6 +208,7 @@ async function checkGitEntry(
     scope: entry.scope,
     type: 'git' as const,
     displayName: parsed.displayName,
+    summary: readInstalledSummary(entry.installedPath),
     installedVersion: null,
     latestVersion: null,
     error: null
@@ -231,6 +244,7 @@ function localEntry(entry: {
     scope: entry.scope,
     type: 'local',
     displayName: entry.source,
+    summary: readInstalledSummary(entry.installedPath),
     installedVersion: readInstalledVersion(entry.installedPath),
     latestVersion: null,
     status: 'local',

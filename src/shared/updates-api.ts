@@ -95,7 +95,7 @@ export interface PiAgentUpdateInfo {
   readonly error: string | null
 }
 
-/** 一个 Pi 包条目的版本信息；缺失的取值一律为 null，不用默认值冒充。 */
+/** 一个 Pi 包条目的版本与展示信息；缺失的取值一律为 null，不用默认值冒充。 */
 export interface ExtensionUpdateInfo {
   /** 包声明原文（例如 `npm:pi-mcp-adapter`、`git:github.com/owner/repo`）。 */
   readonly source: string
@@ -103,6 +103,8 @@ export interface ExtensionUpdateInfo {
   readonly type: 'npm' | 'git' | 'local'
   /** 面向展示的名称：npm 用包名，git 用 `host/owner/repo`，local 用声明里的路径。 */
   readonly displayName: string
+  /** 已安装包自带的用途描述；包没有写描述时读不到，保持 null 而不是空串。 */
+  readonly summary: string | null
   /** 已安装版本：npm 为版本号，git 为已安装提交短哈希，未安装或读不到时为 null。 */
   readonly installedVersion: string | null
   /** 远端最新：npm 为 registry 最新版本号，git 为远端 HEAD 短哈希，取不到时为 null。 */
@@ -281,6 +283,7 @@ function isExtensionUpdateInfo(value: unknown): value is ExtensionUpdateInfo {
     && (value.scope === 'user' || value.scope === 'project')
     && (value.type === 'npm' || value.type === 'git' || value.type === 'local')
     && typeof value.displayName === 'string'
+    && isNullableText(value.summary)
     && isNullableText(value.installedVersion)
     && isNullableText(value.latestVersion)
     && typeof value.status === 'string' && EXTENSION_UPDATE_STATUSES.includes(value.status)
