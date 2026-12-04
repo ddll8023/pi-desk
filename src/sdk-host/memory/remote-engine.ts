@@ -161,12 +161,12 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
     throw new Error('远程记忆 API 的近况由 resident 端点统一结算')
   }
 
-  /** 服务器端已结算的常驻背景（约定块、索引行、近况与全套统计）；project 为 null 时只取通用记录。 */
+  /** 服务器端已结算的常驻背景（约定块、索引行、近况与全套统计）；project 为 null 表示未解析到项目，服务端返回空装配。 */
   async resident(project: string | null, signal?: AbortSignal): Promise<JsonObject> {
     const params = new URLSearchParams()
     if (project !== null) params.set('project', project)
-    else params.set('globalOnly', '1')
-    return this.get(`/api/memory/resident?${params.toString()}`, READ_TIMEOUT_MS, signal)
+    const query = params.toString()
+    return this.get(`/api/memory/resident${query ? `?${query}` : ''}`, READ_TIMEOUT_MS, signal)
   }
 
   /**
