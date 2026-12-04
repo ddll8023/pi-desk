@@ -409,7 +409,7 @@
         "constraints": [
           "一次会话只用一个专家；团队模式下专家即团长，身份徽标只渲染一个",
           "团队语义优先于专家工具范围：团长固定移出 write、edit、bash 与委派工具，写入范围置只读",
-          "工具范围只裁剪随包清单登记过的工具，门禁、待办清单、记忆组与团队工具始终保留",
+          "工具范围只裁剪随包清单登记过的工具，门禁、待办清单与团队工具始终保留；记忆工具不在清单内，不参与范围裁剪",
           "写入范围与工具范围正交：守卫只拦 write 与 edit 的目标路径，bash 重定向不受约束",
           "成员会话不进项目列表与标签，也不按时间过期；只有根会话不在时清理",
           "定义损坏或标识冲突只影响对应条目，不让整份清单消失；内置清单缺项按失败上抛"
@@ -807,6 +807,7 @@
           {"kind": "共享契约", "label": "记忆接口与校验", "path": "src/shared/memory-api.ts"},
           {"kind": "关键实现", "label": "宿主配置校验与序列化", "path": "src/shared-process/memory-runtime.ts"},
           {"kind": "关键实现", "label": "宿主内配置持有与推送", "path": "src/sdk-host/memory-configuration.ts"},
+          {"kind": "关键实现", "label": "记忆能力与背景注入（内联扩展）", "path": "src/sdk-host/memory/index.ts"},
           {"kind": "界面入口", "label": "设置页插件详情记忆", "path": "src/renderer/src/memory/components/MemorySettingsSection.vue"},
           {"kind": "界面入口", "label": "画像与风格小节（含编辑对话框）", "path": "src/renderer/src/memory/components/MemoryProfileSection.vue"},
           {"kind": "共享展示", "label": "画像领域与依据标签", "path": "src/renderer/src/memory/labels.ts"}

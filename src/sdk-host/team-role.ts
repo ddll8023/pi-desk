@@ -9,7 +9,6 @@
 import { join } from 'node:path'
 import { readAgentResourceBundle } from '../shared-process/agent-resources'
 import { builtinExperts, loadExpertCatalog, skillDirectoryIds } from '../shared-process/expert-definitions'
-import { SHARED_EXCLUDED_SKILLS } from '../shared-process/skill-sources'
 import { builtinTeams, loadTeamCatalog } from '../shared-process/team-definitions'
 import type { TeamDefinition } from '../shared-process/team-definitions'
 import { DELEGATION_TOOL_NAME } from './sub-agent/delegation-extension'
@@ -42,7 +41,7 @@ export function readSelectedTeam(input: {
       userDirectory: join(input.agentDir, 'experts'),
       availableSkillIds: [
         ...bundle.skills.filter(item => !item.subAgentOnly).map(item => item.id),
-        ...skillDirectoryIds(join(input.sharedAgentDir, 'skills'), SHARED_EXCLUDED_SKILLS)
+        ...skillDirectoryIds(join(input.sharedAgentDir, 'skills'))
       ],
       subAgentOnlySkillIds: bundle.skills.filter(item => item.subAgentOnly).map(item => item.id)
     }).experts.map(item => item.id)

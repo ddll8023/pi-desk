@@ -182,7 +182,7 @@
 - 会话、投影、用量统计、present_card、专家体系：`docs/modules/sessions-chat.md`；实现见 `src/main/sessions/session-manager.ts`、`src/main/usage/`、`src/shared/present-card-view.ts`
 - 子代理委派：`docs/modules/sub-agent.md`；实现见 `src/sdk-host/sub-agent/delegation-extension.ts`、`write-guard.ts`、`src/shared/sub-agent-view.ts`
 - 内置浏览器：`docs/modules/workspace-tabs.md`；实现见 `src/main/browser/ipc.ts`、`element-picker.ts`、`src/renderer/src/browser/`
-- 记忆：`docs/modules/memory.md`；实现见 `src/main/memory/memory-manager.ts`、`resources/agent/extensions/pi-memory/`、`resources/agent/skills/memory/`
+- 记忆：`docs/modules/memory.md`；实现见 `src/main/memory/memory-manager.ts`、`src/sdk-host/memory/`；使用规范由全局技能 `memory-store` 维护
 - 技能与 MCP：`docs/modules/skill-guard.md`、`docs/modules/resources-mcp.md`；实现见 `resources/agent/extensions/skill-guard/`、`src/main/resources/mcp-config-reader.ts`、`src/shared-process/mcp-session-config.ts`
 - Git 与任务工作区：`docs/modules/git.md`；实现见 `src/main/git/worktree-service.ts`、`turn-snapshot-service.ts`
 - 手机访问：`docs/modules/lan-remote.md`；实现见 `src/main/lan-remote/`、`src/lan-mobile/`

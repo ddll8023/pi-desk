@@ -38,6 +38,14 @@ const TOOL_SOURCE_DIRECTORIES = [
   join(projectRoot, 'src', 'sdk-host')
 ]
 
+/**
+ * 记忆能力的工具源码：随「记忆」插件整体装配或整体不装配，不进入专家工具范围候选，
+ * 因此不需要在清单 tools 段声明，也不受「漏声明即范围外」的约束。
+ */
+function isPluginOwnedToolSource(path) {
+  return relative(projectRoot, path).split(sep).join('/').startsWith('src/sdk-host/memory/')
+}
+
 /** 递归收集工具源码：只取 `.ts`，跳过测试文件与依赖目录。 */
 async function collectToolSources(directory, files = []) {
   let entries
@@ -112,6 +120,7 @@ async function assertToolDeclarations(bundle) {
   const missing = requiredTools.filter(name => !declaredNames.has(name))
   for (const directory of TOOL_SOURCE_DIRECTORIES) {
     for (const path of await collectToolSources(directory)) {
+      if (isPluginOwnedToolSource(path)) continue
       const text = await readFile(path, 'utf8')
       for (const name of registeredToolNamesOf(text)) {
         if (declaredNames.has(name)) continue

@@ -4,7 +4,7 @@
  * 全局来源由专家能力范围表达并收窄：产品自有 agent 目录下的 `skills`、只读共享目录下的 `skills`。
  * 项目来源随工作区变化，专家是全局定义因而无法表达，装配后不参与技能许可集裁剪：
  * 工作目录的 `.pi/skills`，以及工作目录及其祖先的 `.agents/skills`（祖先只向上找到含 `.git` 的目录为止）。
- * 只做存在性判断、路径去重与共享目录排除名单判定（`SHARED_EXCLUDED_SKILLS`），不读取技能内容、不创建目录、不写入。
+ * 只做存在性判断与路径去重，不读取技能内容、不创建目录、不写入。
  */
 import { existsSync, statSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
@@ -31,12 +31,6 @@ export interface SkillSourceDirectories {
   readonly project: readonly string[]
 }
 
-/**
- * 共享目录不进入桌面会话与专家候选的技能标识：
- * `memory-store` 面向外部 MCP 桥（`scope` 语义），与随包 `pi-memory` 扩展的 `memory` 技能（`mode` 语义）冲突。
- */
-export const SHARED_EXCLUDED_SKILLS: ReadonlySet<string> = new Set(['memory-store'])
-
 /** 全局来源目录：缺失的跳过，同路径只用一份（共享目录被指到 agent 目录时不重复装配）。 */
 export function globalSkillDirectories(input: GlobalSkillSourceInput): readonly string[] {
   const directories: string[] = []
@@ -45,23 +39,6 @@ export function globalSkillDirectories(input: GlobalSkillSourceInput): readonly 
     if (isDirectory(directory)) directories.push(directory)
   }
   return directories
-}
-
-/** 目录命中只读共享技能根时返回需排除的技能集合，其余目录不排除。 */
-export function excludedSkillsForDirectory(
-  directory: string,
-  sharedAgentDir: string
-): ReadonlySet<string> | undefined {
-  return samePath(directory, join(sharedAgentDir, 'skills')) ? SHARED_EXCLUDED_SKILLS : undefined
-}
-
-/** 判断技能入口或所在目录是否落于共享目录的被排除技能之下（仅排除共享来源，不影响其他目录同名项）。 */
-export function isExcludedSharedSkillPath(filePath: string, sharedAgentDir: string): boolean {
-  const sharedRoot = join(sharedAgentDir, 'skills')
-  for (const id of SHARED_EXCLUDED_SKILLS) {
-    if (isUnderSkillDirectory(filePath, [join(sharedRoot, id)])) return true
-  }
-  return false
 }
 
 /**

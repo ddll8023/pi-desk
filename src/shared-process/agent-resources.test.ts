@@ -39,14 +39,14 @@ function writeFile(root: string, name: string, text: string): void {
 
 const BUNDLE_FILES: Readonly<Record<string, string>> = {
   'extensions/skill-guard/index.ts': 'export const guard = 1\n',
-  'extensions/pi-memory/index.ts': 'export const memory = 1\n',
-  'skills/memory/SKILL.md': '# memory\n'
+  'extensions/demo-extension/index.ts': 'export const demo = 1\n',
+  'skills/demo-skill/SKILL.md': '# demo\n'
 }
 
 const BUNDLE_COMPONENTS = [
   { id: 'skill-guard', entry: 'extensions/skill-guard/index.ts', files: ['extensions/skill-guard/index.ts'], requiredTools: ['skill_guard_select'] },
-  { id: 'pi-memory', entry: 'extensions/pi-memory/index.ts', files: ['extensions/pi-memory/index.ts'], requiredTools: ['memory_read'] },
-  { id: 'memory', entry: 'skills/memory/SKILL.md', files: ['skills/memory/SKILL.md'] }
+  { id: 'demo-extension', entry: 'extensions/demo-extension/index.ts', files: ['extensions/demo-extension/index.ts'], requiredTools: ['demo_tool'] },
+  { id: 'demo-skill', entry: 'skills/demo-skill/SKILL.md', files: ['skills/demo-skill/SKILL.md'] }
 ] as const
 
 /** 写一份形状合法的产物清单；`mutate` 用来制造不一致。 */
@@ -80,14 +80,14 @@ test('清单必须自带可复核的组件摘要', () => {
   const temp = createTempRoot('pi-desk-bundle-')
   try {
     const fingerprints = writeProductBundle(temp.dir)
-    assert.equal(readAgentResourceBundle(temp.dir).componentDigests.memory,
-      componentDigestOf(fingerprints, ['skills/memory/SKILL.md']))
+    assert.equal(readAgentResourceBundle(temp.dir).componentDigests['demo-skill'],
+      componentDigestOf(fingerprints, ['skills/demo-skill/SKILL.md']))
 
     writeProductBundle(temp.dir, manifest => { delete manifest.componentDigests })
     assert.throws(() => readAgentResourceBundle(temp.dir), /组件摘要缺失/u)
 
     writeProductBundle(temp.dir, manifest => {
-      manifest.componentDigests = { 'skill-guard': 'a'.repeat(64), 'pi-memory': 'b'.repeat(64), memory: 'c'.repeat(64) }
+      manifest.componentDigests = { 'skill-guard': 'a'.repeat(64), 'demo-extension': 'b'.repeat(64), 'demo-skill': 'c'.repeat(64) }
     })
     assert.throws(() => readAgentResourceBundle(temp.dir), /组件摘要与内容不一致/u)
 
@@ -108,7 +108,7 @@ test('产物文件被改动后清单校验失败，混合版本不会进入身�
   const temp = createTempRoot('pi-desk-bundle-')
   try {
     writeProductBundle(temp.dir)
-    writeFile(temp.dir, 'extensions/pi-memory/index.ts', 'export const memory = 2\n')
+    writeFile(temp.dir, 'extensions/demo-extension/index.ts', 'export const demo = 2\n')
     assert.throws(() => readAgentResourceBundle(temp.dir), /内容与清单不一致/u)
   } finally {
     temp.cleanup()
@@ -144,7 +144,7 @@ test('专家与技能标识重复时清单无效', () => {
   const temp = createTempRoot('pi-desk-bundle-')
   try {
     writeProductBundle(temp.dir, manifest => {
-      manifest.experts = [{ id: 'memory', entry: 'skills/memory/SKILL.md', files: ['skills/memory/SKILL.md'] }]
+      manifest.experts = [{ id: 'demo-skill', entry: 'skills/demo-skill/SKILL.md', files: ['skills/demo-skill/SKILL.md'] }]
     })
     assert.throws(() => readAgentResourceBundle(temp.dir), /身份重复/u)
   } finally {
@@ -162,8 +162,8 @@ test('团队段与专家段同构：缺指纹或与专家标识重复均使清�
 
     // 团队与专家不仅在各自段内唯一，也在全组件空间内唯一：同名会让按 id 的查找出现两种含义。
     writeProductBundle(temp.dir, manifest => {
-      manifest.experts = [{ id: 'delivery', entry: 'skills/memory/SKILL.md', files: ['skills/memory/SKILL.md'] }]
-      manifest.teams = [{ id: 'delivery', entry: 'skills/memory/SKILL.md', files: ['skills/memory/SKILL.md'] }]
+      manifest.experts = [{ id: 'delivery', entry: 'skills/demo-skill/SKILL.md', files: ['skills/demo-skill/SKILL.md'] }]
+      manifest.teams = [{ id: 'delivery', entry: 'skills/demo-skill/SKILL.md', files: ['skills/demo-skill/SKILL.md'] }]
     })
     assert.throws(() => readAgentResourceBundle(temp.dir), /身份重复/u)
   } finally {

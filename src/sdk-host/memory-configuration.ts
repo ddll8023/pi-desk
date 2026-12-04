@@ -4,7 +4,7 @@
  * 首次配置进进程环境：扩展工厂在资源加载阶段同步执行，早于宿主拿到资源加载器。
  * 后续变更通过 SDK 事件总线推送；总线由宿主创建后显式交给资源加载器，
  * 因为 `ExtensionRuntime` 不对外暴露 `events`（由 `pi` 工厂参数提供），不能从加载结果反取。
- * 配置缺失时扩展自行退回独立 CLI 行为。
+ * 配置缺失时记忆能力按不可用处理，不回落本地库。
  */
 import type { EventBus } from '@earendil-works/pi-coding-agent'
 import { MEMORY_CONFIGURATION_ENV, serializeMemoryConfiguration } from '../shared-process/memory-runtime'

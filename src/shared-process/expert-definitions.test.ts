@@ -344,13 +344,12 @@ test('能力字段写法不合法时整份定义判为无效', () => {  const te
   }
 })
 
-test('skillDirectoryIds 支持按排除集合过滤指定技能目录', () => {
+test('skillDirectoryIds 只列符合标识规则的目录', () => {
   const temp = createTempRoot('pi-desk-skill-ids-')
   try {
-    writeFile(temp.dir, 'skills/memory-store/SKILL.md', '# excluded\n')
+    writeFile(temp.dir, 'skills/alpha-spec/SKILL.md', '# kept\n')
     writeFile(temp.dir, 'skills/python-spec/SKILL.md', '# kept\n')
-    assert.deepEqual(skillDirectoryIds(join(temp.dir, 'skills')).sort(), ['memory-store', 'python-spec'])
-    assert.deepEqual(skillDirectoryIds(join(temp.dir, 'skills'), new Set(['memory-store'])), ['python-spec'])
+    assert.deepEqual(skillDirectoryIds(join(temp.dir, 'skills')).sort(), ['alpha-spec', 'python-spec'])
   } finally {
     temp.cleanup()
   }

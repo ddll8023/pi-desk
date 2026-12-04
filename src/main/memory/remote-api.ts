@@ -1,6 +1,6 @@
 /**
  * 记忆服务器 API 的主进程客户端：状态探测、只读读取、三类写入与项目登记。
- * 与扩展侧 `remote-engine.ts` 同一信封约定（`{ok,data}` / `{ok:false,error:{code,message}}`），
+ * 与宿主侧 `src/sdk-host/memory/remote-engine.ts` 同一信封约定（`{ok,data}` / `{ok:false,error:{code,message}}`），
  * 只在本目录内引用，内核不感知远程细节；令牌由调用方从用户配置传入，不落日志。
  */
 

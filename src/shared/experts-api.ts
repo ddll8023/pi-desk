@@ -54,7 +54,8 @@ export interface ExpertMcpCandidate {
 
 /**
  * 工具候选：名称与用途来自随包清单的工具声明。
- * `required` 是受保护标记：技能门禁、待办清单与记忆组不能被专家范围排除，界面据它禁用取消。
+ * `required` 是受保护标记：技能门禁与待办清单不能被专家范围排除，界面据它禁用取消；
+ * 记忆工具不在随包工具清单内，不参与范围裁剪，故不在此列。
  */
 export interface ExpertToolCandidate {
   readonly name: string

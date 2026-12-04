@@ -10,11 +10,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import {
-  SHARED_EXCLUDED_SKILLS,
   collectSkillSources,
-  excludedSkillsForDirectory,
   globalSkillDirectories,
-  isExcludedSharedSkillPath,
   isUnderSkillDirectory,
   projectSkillDirectories
 } from './skill-sources.ts'
@@ -140,16 +137,12 @@ test('技能文件归属判断按路径前缀，不误认同名前缀的兄弟�
   }
 })
 
-test('共享目录仅对 memory-store 生效排除规则，不影响同根其他技能或自有目录', () => {
-  const root = createTempRoot('pi-desk-skill-sources-excluded-')
+test('共享目录与产品目录同路径时不重复装配', () => {
+  const root = createTempRoot('pi-desk-skill-sources-dedupe-')
   try {
-    const agentDir = join(root.dir, 'agent')
-    const sharedDir = join(root.dir, 'shared')
-    assert.equal(excludedSkillsForDirectory(join(sharedDir, 'skills'), sharedDir), SHARED_EXCLUDED_SKILLS)
-    assert.equal(excludedSkillsForDirectory(join(agentDir, 'skills'), sharedDir), undefined)
-    assert.equal(isExcludedSharedSkillPath(join(sharedDir, 'skills', 'memory-store', 'SKILL.md'), sharedDir), true)
-    assert.equal(isExcludedSharedSkillPath(join(sharedDir, 'skills', 'memory-store-extra', 'SKILL.md'), sharedDir), false)
-    assert.equal(isExcludedSharedSkillPath(join(agentDir, 'skills', 'memory-store', 'SKILL.md'), sharedDir), false)
+    const sharedDir = join(root.dir, 'agent')
+    mkdirSync(join(sharedDir, 'skills', 'demo'), { recursive: true })
+    assert.deepEqual(globalSkillDirectories({ agentDir: sharedDir, sharedAgentDir: sharedDir }), [join(sharedDir, 'skills')])
   } finally {
     root.cleanup()
   }

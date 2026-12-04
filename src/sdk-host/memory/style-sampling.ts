@@ -11,8 +11,8 @@ import { constants } from 'node:fs'
 import type { Dirent } from 'node:fs'
 import { open, readdir } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { JsonObject } from './engine.ts'
-import { missing } from './files.ts'
+import type { JsonObject } from './engine'
+import { missing } from './files'
 
 /** 单会话读取上限：超过即整份跳过并计入统计，避免一次取样把内存和上下文撑爆。 */
 const SESSION_FILE_MAX_BYTES = 8 * 1024 * 1024

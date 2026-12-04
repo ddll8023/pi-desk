@@ -14,8 +14,8 @@
  * new_record_ids 发卡片，候选把这些 ID 作为 supersede 目标，用户在卡片上改完保存就只是
  * 一条替代链，而不是第二次新增。缺少替代目标的候选在装配期即被拒绝，写入路径只有一条。
  *
- * 快速模式整组下线记忆工具，本工具也随之拒绝 memory.candidates：卡片按钮写记忆走的是
- * 主进程通道，放开它等于给模式裁剪留出第二条写入路径。
+ * 记忆工具整组下线时（插件停用或快速模式）本工具也随之拒绝 memory.candidates：卡片按钮写记忆
+ * 走的是主进程通道，放开它等于给裁剪留出第二条写入路径。
  */
 import { Type } from '@earendil-works/pi-ai'
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
@@ -87,14 +87,16 @@ interface CardParams {
  * 用户在卡片上改完保存即替代原记录，缺目标的候选等于走第二次新增，因此直接拒绝。
  * 团队草案要求团长与成员齐全：成员为空或包含团长的团队开不了团，主进程保存时同样会拒。
  */
-function buildCard(params: CardParams, mode: ExecutionMode): PresentCardView | string {
+function buildCard(params: CardParams, mode: ExecutionMode, memoryEnabled: boolean): PresentCardView | string {
   const subtitle = params.subtitle?.trim() === '' ? undefined : params.subtitle
   const body = params.body?.trim() === '' ? undefined : params.body
   const fileParamsGiven = params.changed_files !== undefined || params.deleted_files !== undefined
     || params.affected_files !== undefined
-  // 快速模式不写记忆：记忆工具已整组下线，卡片按钮不能再当成绕过裁剪的写入路径。
-  if (params.card_type === 'memory.candidates' && mode === 'fast') {
-    return '快速模式不写记忆：记忆工具整组下线，候选卡片同样被拒。需要保存时先切到标准模式，或直接用文本说明。'
+  // 记忆工具整组下线时（插件停用或快速模式），卡片按钮不能再当成绕过裁剪的写入路径。
+  if (params.card_type === 'memory.candidates' && (!memoryEnabled || mode === 'fast')) {
+    return memoryEnabled
+      ? '快速模式不写记忆：记忆工具整组下线，候选卡片同样被拒。需要保存时先切到标准模式，或直接用文本说明。'
+      : '「记忆」插件已停用：本会话没有记忆工具，也没有写入通道，不用提交记忆候选卡片。需要保存记忆时提示用户先在设置页启用插件。'
   }
   // 更新目标互斥且必须挂在对应类型上：一张卡片只落一个业务通道，挂错类型等于让页面猜落点。
   if (params.expert_id !== undefined && params.team_id !== undefined) {
@@ -236,32 +238,35 @@ function result(text: string, card: PresentCardView | null): {
  * `mode` 只用于记忆候选的类型级门控，其余三类卡片与执行模式无关。
  */
 export function createPresentCardExtension(
-  capabilityCandidates: string, expertCandidates: string, mode: ExecutionMode
+  capabilityCandidates: string, expertCandidates: string, mode: ExecutionMode, memoryEnabled: boolean
 ): ExtensionFactory {
   return pi => {
     pi.registerTool({
       name: TOOL_NAME,
       label: '会话内卡片',
       description: '把需要用户点一下才落地或需要一键操作的成果做成一张固定外壳卡片：只提交卡片类型、纯文本字段与动作 ID，界面按随包枚举渲染，不接受布局与样式描述。'
-        + '卡片上的按钮由产品已登记的动作执行：专家定义草案保存或更新专家定义（内置专家保存为覆盖定义），团队草案保存或更新自定义团队，交付汇总是只读文件清单（复制与逐行定位），记忆候选展示本轮已写入的记忆并允许就地修订。',
+        + '卡片上的按钮由产品已登记的动作执行：专家定义草案保存或更新专家定义（内置专家保存为覆盖定义），团队草案保存或更新自定义团队，交付汇总是只读文件清单（复制与逐行定位）'
+        + (memoryEnabled ? '，记忆候选展示本轮已写入的记忆并允许就地修订。' : '。'),
       promptSnippet: '把成果做成带按钮的卡片（保存、复制或定位）',
       promptGuidelines: [
         '只在成果需要用户点一下才落地或需要一键操作时使用（专家定义草案、团队草案、会话交付汇总、记忆候选）：普通说明、进度汇报与追问继续用文本。',
-        'card_type 目前有 expert.draft（专家定义草案）、team.draft（团队草案）、session.summary（会话交付汇总）与 memory.candidates（记忆候选）。专家草案必须有 title、subtitle 与 body；fields 只放需要展示的说明行，不放正文。',
+        `card_type 目前有 expert.draft（专家定义草案）、team.draft（团队草案）、session.summary（会话交付汇总）${memoryEnabled ? '与 memory.candidates（记忆候选）' : ''}。专家草案必须有 title、subtitle 与 body；fields 只放需要展示的说明行，不放正文。`,
         '更新已有专家时仍在 expert.draft 里带 expert_id（取专家候选段里的标识）：卡片会回填当前定义，你只给要改的字段，缺省的 subtitle／body 由回填补齐；内置专家也可以作为更新目标——保存会生成一份同标识的覆盖定义，随包文件不变，用户要退回内置版本时提示他在设置页点「恢复默认」。新建时不要带 expert_id。',
         'team.draft 用在用户要把几位专家组成一个团时：title 为团队显示名称、subtitle 为一句话简介、body 为协作约定正文（不进入系统提示，只供查看与编辑）；lead_expert_id 与 member_expert_ids 只能引用专家候选段里的标识，成员至少一名且不得包含团长——团长不生产，开团后只验收与派活；更新团队带 team_id，主按钮只能 team.save。',
         expertCandidates,
         'session.summary 用在一轮有文件产出之后：changed_files／deleted_files／affected_files 只给项目内相对路径（用 / 分隔，不用绝对路径，不写目录），三组至少一个文件；删除的文件照实提交，定位时会提示已不存在。',
         '交付汇总卡片是只读的：主次按钮只能用 copy.text；文件三组合计上限 40 条，超限整张卡片会被拒绝而不是截断。',
-        'memory.candidates 是已写入记录的展示面，不用做事前确认：本轮产出后续仍会用的结论、约束或未决状态时，先直接用 memory_save 提交（纯流水用 archived；用户明确认可的非显然做法与取舍同样保存，认可的理由写进 content），拿到回执里的 new_record_ids 之后，再用卡片把这些记录逐条展示给用户事后修改。candidates 每条给 type、topic（单行标题）与 content，规则类（decision／constraint）必须带 rule_key，progress 必须显式 status（active 只表示仍待推进的未决状态）；每条还必须带 supersede_record_ids＝回执里对应的 new_record_id 与 supersession_reason（如「用户在卡片上修订本轮保存的记录」），缺替代目标的候选会被整张拒绝。',
-        '卡片的 title 写成「已保存的记忆」这类陈述，主按钮文案写「保存修改」：用户什么都不做也不影响已写入的内容，只有改了才点。与库内完全重复的候选会被引擎拒绝、部分重复被跳过，所以保存前先确认这批内容确实值得留，不要把流水为凑卡片保存一遍。',
+        ...(memoryEnabled ? [
+          'memory.candidates 是已写入记录的展示面，不用做事前确认：本轮产出后续仍会用的结论、约束或未决状态时，先直接用 memory_save 提交（纯流水用 archived；用户明确认可的非显然做法与取舍同样保存，认可的理由写进 content），拿到回执里的 new_record_ids 之后，再用卡片把这些记录逐条展示给用户事后修改。candidates 每条给 type、topic（单行标题）与 content，规则类（decision／constraint）必须带 rule_key，progress 必须显式 status（active 只表示仍待推进的未决状态）；每条还必须带 supersede_record_ids＝回执里对应的 new_record_id 与 supersession_reason（如「用户在卡片上修订本轮保存的记录」），缺替代目标的候选会被整张拒绝。',
+          '卡片的 title 写成「已保存的记忆」这类陈述，主按钮文案写「保存修改」：用户什么都不做也不影响已写入的内容，只有改了才点。与库内完全重复的候选会被引擎拒绝、部分重复被跳过，所以保存前先确认这批内容确实值得留，不要把流水为凑卡片保存一遍。'
+        ] : []),
         ...(mode === 'fast'
           ? ['本轮是快速模式：记忆工具整组下线，memory.candidates 卡片会被拒绝；需要保存记忆时说明要先切到标准模式。']
           : []),
         '技能、MCP 与工具范围由你给出建议：skills_mode／mcp_mode／tools_mode 省略即继承默认基线，对应名单是建议启用的项；收窄时说明理由。',
         capabilityCandidates,
         '只能引用当前候选里存在的技能，不得引用 sub-agent- 开头的子代理专用技能；仅用选中时技能名单不能为空。',
-        '工具范围里技能门禁、待办清单与记忆工具属于必需项，不得建议排除；要授予委派能力就勾上 delegate_subagent。',
+        '工具范围里技能门禁与待办清单属于必需项，不得建议减少；记忆工具不参与专家工具范围，不需要也不应写进名单；要授予委派能力就勾上 delegate_subagent。',
         '动作只能取白名单 ID：expert.save 保存或更新专家定义（内置专家保存为覆盖定义），team.save 保存或更新自定义团队，copy.text 复制正文到剪贴板，memory.save 把卡片上改过的记录保存为对原记录的替代；不要按文案自行发明动作，也不要声称按钮会执行未登记的操作。',
         'body 不进入工具结果文本，长正文不受上下文成本影响，但仍受长度上限约束；超过上限整张卡片会被拒绝而不是截断。',
         '不要用它提交代码、命令、凭据或链接：卡片只承载纯文本与已登记动作。',
@@ -345,7 +350,7 @@ export function createPresentCardExtension(
           description: '次按钮文案；给了次按钮动作 ID 时必填' }))
       }, { additionalProperties: false }),
       async execute(_toolCallId, params) {
-        const card = buildCard(params, mode)
+        const card = buildCard(params, mode, memoryEnabled)
         if (typeof card === 'string') return result(`卡片未生成：${card}`, null)
         return result(`已在对话中放置卡片「${card.title}」；等用户点击卡片上的按钮，不要重复输出卡片正文。`, card)
       }

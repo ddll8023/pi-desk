@@ -35,9 +35,10 @@ const SUBAGENT_SECTION = `委派工具 delegate_subagent 用于结构化批量�
  */
 export function productToolsSection(
   mode: ExecutionMode,
-  options: { readonly subAgent: boolean } = { subAgent: true }
+  options: { readonly subAgent: boolean; readonly memory?: boolean } = { subAgent: true }
 ): string {
-  const memory = mode === 'fast' ? '' : MEMORY_SECTION
+  // 插件停用时记忆工具整组不存在，提示里也不能出现本会话调不到的赋名。
+  const memory = mode === 'fast' || options.memory === false ? '' : MEMORY_SECTION
   const subAgent = options.subAgent ? SUBAGENT_SECTION : ''
   return [memory, subAgent].filter(part => part !== '').join('\n\n')
 }

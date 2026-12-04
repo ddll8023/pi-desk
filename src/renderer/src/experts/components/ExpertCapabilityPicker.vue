@@ -24,7 +24,7 @@ interface CapabilityPickerRow {
   readonly unavailable: boolean
   /** 行尾状态文本；空串表示不显示（例如「仅用选中」模式下勾选已说明状态）。 */
   readonly state: string
-  /** 勾上后不允许再取消（技能门禁、待办清单与记忆组属受保护工具）。 */
+  /** 勾上后不允许再取消（技能门禁与待办清单属受保护工具）。 */
   readonly locked?: boolean
 }
 

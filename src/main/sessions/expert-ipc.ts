@@ -186,7 +186,7 @@ export function registerExpertHandlers(pageUrl: string): void {
           }
         })
       }
-      // 受保护工具由技能门禁、执行模式与记忆组依赖；基线是继承源，缺项等于默认排除它们。
+      // 受保护工具由技能门禁与执行模式依赖；基线是继承源，缺项等于默认排除它们。
       const defaultsRequest = args[0]
       const missingProtected = defaultsRequest.tools === null
         ? []

@@ -4,7 +4,7 @@
  * 并受启动期 `PI_DESK_DISABLED_PLUGINS` 约束。
  *
  * 不修改用户 settings、不移除用户文件，也不用加载后的 extensionsOverride 掩盖重复注册。
- * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先，共享目录内声明排除的冲突技能（`SHARED_EXCLUDED_SKILLS`）按路径剔除；技能可见集随后按专家许可集收窄（`skillPermit`），
+ * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先；技能可见集随后按专家许可集收窄（`skillPermit`），
  * 核验只针对本次会装载的那部分，不把被排除的技能当成加载失败。
  * 技能来源全部显式给出（`noSkills` 关掉 SDK 自身的目录发现）：全局来源受专家许可集约束，项目来源属于工作区、
  * 专家无法表达，因此始终装配。
@@ -22,7 +22,8 @@ import { RESOURCE_ISSUE_LIMIT, isResourceIssue } from '../shared/runtime-api'
 import type { ResourceIssue } from '../shared/runtime-api'
 // 快速模式剔除名单与设置页解释同源，避免两处各写一份技能名。
 import { FAST_MODE_BLOCKED_SKILLS } from '../shared/execution-mode-skills'
-import { collectSkillSources, isExcludedSharedSkillPath, isUnderSkillDirectory } from '../shared-process/skill-sources'
+import { collectSkillSources, isUnderSkillDirectory } from '../shared-process/skill-sources'
+import { MEMORY_TOOL_NAMES } from './memory/tool-names'
 import {
   agentResourcePath, readAgentResourceBundle
 } from '../shared-process/agent-resources'
@@ -234,8 +235,7 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
       }
     }
     const reserved = new Set(bundle.skills.map(item => item.id))
-    const userSkills = base.skills.filter(item =>
-      !reserved.has(item.name) && !isExcludedSharedSkillPath(item.filePath, input.sharedAgentDir))
+    const userSkills = base.skills.filter(item => !reserved.has(item.name))
     const blocked = new Set(input.mode === 'fast' ? FAST_MODE_BLOCKED_SKILLS : [])
     // 专家许可集只减不增：先按模式剔一遍，再按许可集把范围外的技能拿掉。
     const permitted = input.skillPermit === null ? null : new Set(input.skillPermit)
@@ -319,6 +319,17 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
         if (!loaded || item.requiredTools.some(name => !loaded.tools.has(name))) {
           console.error(`[product-resources] 产品必要扩展或工具未加载：${item.id}`)
           throw new Error(`产品必要扩展或工具未加载：${item.id}`)
+        }
+      }
+      // 记忆是内联扩展（不是随包扩展），失败时 loader 只记一条 warning；这里按组件级校验补回 fatal 语义：
+      // 插件启用却没有整组工具，会话会在「提示词教模型调用、工具却不存在」的半残状态里继续。
+      if (!disabledPlugins.has('memory')) {
+        const loaded = extensions.extensions.find(entry =>
+          entry.resolvedPath === 'builtin:memory' || entry.resolvedPath.endsWith('/memory/index.ts'))
+        const missing = MEMORY_TOOL_NAMES.filter(name => !loaded?.tools.has(name))
+        if (loaded === undefined || missing.length > 0) {
+          console.error(`[product-resources] 记忆工具未加载：${missing.join('、') || '扩展缺失'}`)
+          throw new Error(`记忆工具未加载：${missing.join('、') || '扩展缺失'}`)
         }
       }
       // 桌面传了记忆配置却没能注入扩展进程时，扩展无法按桌面受管模式接入服务器；此处保守拒绝建立会话。

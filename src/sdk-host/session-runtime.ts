@@ -17,6 +17,8 @@ import { PRODUCT_TOOLS_SECTION_KEY, productToolsSection } from './product-tools-
 import { SubAgentControlRegistry } from './sub-agent/control'
 import { createSubAgentDelegationExtension } from './sub-agent/delegation-extension'
 import { createPresentCardExtension } from './present-card-extension'
+// 记忆归「记忆」插件：工具、每轮背景注入与 /memory 命令随插件停用快照整体装载或整体不注册。
+import { createMemoryExtension, MEMORY_EXTENSION_NAME } from './memory'
 // 延续判定只用确定性信号；结论进请求级 context 与活动投影。
 import { judgeContinuation } from './continuation-signal'
 // 标准模式的待办清单与写操作门禁；快速会话不注册。
@@ -97,7 +99,7 @@ const INTENT_SUMMARY_SECTION = '需求理解（本条优先于系统提示中「
 const FAST_MODE_SECTION = '快速模式：需求理解之后直接给出逐文件执行清单并等待确认，不讨论方案与取舍；清单审批、运行与测试授权照常，判断与核查、任务范围边界不豁免。适合本模式：目标与写法都明确的单点修改、文案与样式微调、按既有模式重复的小改动。以下情况先说明并建议改用标准模式：存在多种实质取舍、接口或数据结构变更、涉及权限或安全语义、不可逆或高风险操作、预计跨多个文件联动；用户本次要求先出方案或写文档时按标准模式处理。'
 const STANDARD_MODE_SECTION = '标准模式：需求理解之后先给出方案与关键取舍，再给出逐文件执行清单；不跳过方案直接改动。'
 /**
- * 快速模式下整组下线的记忆工具，与 `resources/agent/bundle.json` 中 `pi-memory` 的 requiredTools 一致。
+ * 快速模式下整组下线的记忆工具，与 `memory/tools.ts` 注册的工具面一致（来源在代码里，不读清单）。
  * 只关注入不够：工具仍在时模型会调用并据此要求用户去恢复记忆，而实际情况是模式裁剪。
  */
 const FAST_MODE_DROPPED_TOOLS: ReadonlySet<string> = new Set([
@@ -105,6 +107,14 @@ const FAST_MODE_DROPPED_TOOLS: ReadonlySet<string> = new Set([
   'memory_read', 'memory_reinforce', 'memory_save', 'memory_profile_save', 'memory_delete',
   'style_sample', 'style_list', 'style_read', 'style_save'
 ])
+
+/** 启动期插件停用快照：主进程注入的环境变量是唯一来源，与主进程 plugin-gate 同口径。 */
+function isPluginDisabled(id: string): boolean {
+  return (process.env.PI_DESK_DISABLED_PLUGINS ?? '')
+    .split(',')
+    .map(item => item.trim())
+    .includes(id)
+}
 /**
  * 团队根会话注入的工具：只由宿主的团队扩展注册，不是专家的能力选择。
  * 它们已进随包清单（清单是设置页候选与可裁剪集合的唯一口径），因此在装配期要单独兜住：
@@ -278,7 +288,7 @@ const DIAGNOSTIC_PREFIXES: Readonly<Record<'info' | 'warning' | 'error', string>
 
 /** `/mcp` 是读取 MCP 状态的唯一固定命令；命令文本不接受页面传入。 */
 const MCP_STATUS_PROMPT = '/mcp'
-/** 扩展写入的注入审计条目类型；与 pi-memory 的 INJECTION_TYPE 一致。 */
+/** 记忆能力写入的注入审计条目类型；与 memory/context 的 INJECTION_TYPE 一致。 */
 const MEMORY_INJECTION_CUSTOM_TYPE = 'pi-memory.injection.v1'
 
 /** MCP 命令文本由宿主拼出；动作与服务器名都已由主进程校验。 */
@@ -1135,7 +1145,8 @@ export class SdkSessionRuntime {
               // 记忆与委派工具随应用提供，其他宿主没有；使用时机写进分段，不写全局 AGENTS.md。
               // 委派被专家工具范围排除时不写它的时机段，避免模型对着不存在的工具做规划。
               const productSection = productToolsSection(target.mode, {
-                subAgent: capability.tools === null || capability.tools.includes(DELEGATION_TOOL_NAME)
+                subAgent: capability.tools === null || capability.tools.includes(DELEGATION_TOOL_NAME),
+                memory: !isPluginDisabled(MEMORY_EXTENSION_NAME)
               })
               if (productSection !== '') {
                 event.systemPromptOptions.sections[PRODUCT_TOOLS_SECTION_KEY] = productSection
@@ -1175,7 +1186,12 @@ export class SdkSessionRuntime {
           { name: 'tool-search', factory: this.sdk.createToolSearchExtension(), builtin: true, replaceable: true },
           // 会话内卡片：模型只能提交枚举内的卡片类型与动作，按钮落点由渲染层转发到既有通道。
           { name: 'present-card', builtin: true, replaceable: true,
-            factory: createPresentCardExtension(capabilityCandidates, expertCandidates, target.mode) },
+            factory: createPresentCardExtension(capabilityCandidates, expertCandidates, target.mode,
+              !isPluginDisabled(MEMORY_EXTENSION_NAME)) },
+          // 记忆：工具、每轮背景注入与 /memory 命令同属一个插件，停用时整组不注册。
+          ...(isPluginDisabled(MEMORY_EXTENSION_NAME) ? [] : [{
+            name: MEMORY_EXTENSION_NAME, builtin: true, replaceable: true, factory: createMemoryExtension()
+          } as InlineExtension]),
           // 委派工具由宿主注入子进程入口与取消控制端：页面只能按任务标识取消，不能指定路径或进程。
           { name: 'sub-agent-delegation', builtin: true, replaceable: true,
             factory: createSubAgentDelegationExtension({
@@ -1601,11 +1617,7 @@ export class SdkSessionRuntime {
    */
   private async refreshPluginModelCatalog(session: AgentSession, bindingId: number): Promise<void> {
     if (process.env.PI_OFFLINE !== undefined) return
-    const disabled = (process.env.PI_DESK_DISABLED_PLUGINS ?? '')
-      .split(',')
-      .map(item => item.trim())
-      .includes('antigravity')
-    if (disabled) return
+    if (isPluginDisabled('antigravity')) return
     try {
       await session.modelRuntime.refresh({ allowNetwork: true, providers: [ANTIGRAVITY_PROVIDER_ID] })
     } catch (error) {

@@ -14,7 +14,6 @@ import { join } from 'node:path'
 import type { ExtensionAPI, ExtensionFactory, SessionEntry } from '@earendil-works/pi-coding-agent'
 import { readAgentResourceBundle } from '../shared-process/agent-resources'
 import { builtinExperts, loadExpertCatalog, skillDirectoryIds } from '../shared-process/expert-definitions'
-import { SHARED_EXCLUDED_SKILLS } from '../shared-process/skill-sources'
 import type { ExpertDefinition } from '../shared-process/expert-definitions'
 import type { TeamDefinition } from '../shared-process/team-definitions'
 import { resolveSessionCapabilityScope } from './expert-capability'
@@ -96,7 +95,7 @@ function loadMemberExpert(options: TeamDispatchOptions, memberExpertId: string):
     userDirectory: join(options.agentDir, 'experts'),
     availableSkillIds: [
       ...bundle.skills.filter(item => !item.subAgentOnly).map(item => item.id),
-      ...skillDirectoryIds(join(options.sharedAgentDir, 'skills'), SHARED_EXCLUDED_SKILLS)
+      ...skillDirectoryIds(join(options.sharedAgentDir, 'skills'))
     ],
     subAgentOnlySkillIds: bundle.skills.filter(item => item.subAgentOnly).map(item => item.id)
   })

@@ -2,9 +2,10 @@
 import { spawn } from 'node:child_process'
 import { lstat, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fingerprint, missing, readText } from './files.ts'
+import type { MemoryHostConfiguration } from '../../shared-process/memory-runtime'
+import { fingerprint, missing, readText } from './files'
 
 export const DOMAINS = ['communication', 'coding', 'learning', 'workflow'] as const
 export type Domain = typeof DOMAINS[number]
@@ -41,21 +42,8 @@ export interface MemoryConfig {
   /** 宿主注入的会话根（本产品会话 JSONL 的父目录）；独立 CLI 没有该值，风格取样明确报错不回退。 */
   sessions: string | null
 }
-/** 桌面显式配置；结构由 host.ts 校验，这里只声明引擎需要的最小字段。 */
-export interface ManagedHostConfig {
-  revision: number
-  enabled: boolean
-  /** 宿主按执行模式关闭，而不是用户关掉了开关。 */
-  disabledByMode: boolean
-  available: boolean
-  /** 服务器记忆 API 连接；桌面宿主必填，远程模式是唯一权威路径。 */
-  api: MemoryApiConfig
-  projects: readonly { id: string; name: string; path: string }[]
-  projectsUnavailable: boolean
-  /** 会话根绝对路径；风格取样只读这一处，不探测宿主 cwd 或工作目录。 */
-  sessions: string
-  error: string | null
-}
+/** 引擎需要的最小配置面：字段直接派生自共享契约，结构校验在 `config.ts`，不在此另抄一份。 */
+export type ManagedHostConfig = Omit<MemoryHostConfiguration, 'version'>
 export interface GeneratedPlan {
   readonly id: string
   readonly operation: 'save' | 'profile' | 'style'
@@ -105,61 +93,9 @@ export function errorText(error: unknown): string {
 }
 
 /**
- * Python 解释器动态探测链：
- * 1. 显式环境变量 PYTHON 或 PI_PYTHON；
- * 2. 传入目录（缺省为宿主 cwd）下的虚拟环境，不代表业务项目身份；
- * 3. 系统 PATH 中的全局解释器（POSIX 优先 python3，Windows 优先 python）。
- */
-export async function detectPython(hostDirectory?: string): Promise<string> {
-  const envPython = process.env.PI_PYTHON || process.env.PYTHON
-  if (envPython && envPython.trim()) return envPython.trim()
-
-  if (hostDirectory) {
-    const isWin = process.platform === 'win32'
-    const venvCandidate = isWin
-      ? join(hostDirectory, '.venv', 'Scripts', 'python.exe')
-      : join(hostDirectory, '.venv', 'bin', 'python')
-    try {
-      const info = await lstat(venvCandidate)
-      if (info.isFile()) return venvCandidate
-    } catch {}
-  }
-
-  return process.platform === 'win32' ? 'python' : 'python3'
-}
-
-/**
- * 引擎脚本动态定位链（仅独立 CLI 本地路径使用）：
- * 1. 显式配置路径；
- * 2. 全局用户技能路径：~/.agents/skills/...
- */
-export async function detectEngine(configured?: string): Promise<string> {
-  if (configured && configured.trim()) {
-    try {
-      const abs = resolve(configured.trim())
-      if ((await lstat(abs)).isFile()) return abs
-    } catch {}
-  }
-
-  const candidates = [
-    join(homedir(), '.agents', 'skills', 'memory', 'scripts', 'memory_store.py'),
-    join(homedir(), '.agents', 'skills', 'memory-skill', 'memory', 'scripts', 'memory_store.py')
-  ]
-
-  for (const candidate of candidates) {
-    try {
-      const info = await lstat(candidate)
-      if (info.isFile()) return candidate
-    } catch {}
-  }
-
-  return candidates[0]!
-}
-
-/**
  * 加载记忆配置。
- * 桌面传入受管配置时只采纳它，不做任何解释器与脚本探测；
- * 无桌面通道时保留独立 CLI 的探测行为。两边都只从入口旁 config.json 取画像领域。
+ * 桌面传入受管配置时只采纳它，不做解释器与脚本探测；
+ * 没有受管配置时按不可用报告，不回落本地库、不猜测解释器路径。
  */
 export async function loadConfig(host?: ManagedHostConfig): Promise<MemoryConfig> {
   let data: JsonObject = {}
@@ -187,14 +123,10 @@ export async function loadConfig(host?: ManagedHostConfig): Promise<MemoryConfig
       projectsUnavailable: host.projectsUnavailable, sessions: host.sessions }
   }
 
-  const rawPython = typeof data.python === 'string' && data.python.trim() ? data.python.trim() : undefined
-  const rawEngine = typeof data.engine === 'string' && data.engine.trim() ? data.engine.trim() : undefined
-  const python = rawPython || await detectPython(process.cwd())
-  const engine = await detectEngine(rawEngine)
-  return { python, engine, store: join(homedir(), '.agents', 'memory-store'), profileDomains,
-    revision: 0, managed: false, hostEnabled: true, hostDisabledByMode: false, available: true, unavailableReason: null,
-    api: null, tzdata: null, pythonVersion: null, timezoneVersion: null, projects: [], projectsUnavailable: false,
-    sessions: null }
+  return { python: '', engine: '', store: '', profileDomains,
+    revision: 0, managed: false, hostEnabled: true, hostDisabledByMode: false, available: false,
+    unavailableReason: '记忆连接未配置', api: null, tzdata: null, pythonVersion: null,
+    timezoneVersion: null, projects: [], projectsUnavailable: false, sessions: null }
 }
 
 /**

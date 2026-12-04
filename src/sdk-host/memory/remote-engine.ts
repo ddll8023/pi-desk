@@ -1,10 +1,10 @@
 /** 服务器记忆 API 的远程引擎实现：读走 GET 端点、写走服务端执行引擎的 POST 端点。
  * 方法面与本地 MemoryEngine 对齐（engine.ts 的 MemoryEngineLike）；响应在客户端补齐
  * 本地形状字段（memory_scope／mode／kind 等），检索、常驻预算与排除口径只在服务器，不在此复制。 */
-import { array, object, text } from './engine.ts'
-import { MemoryEngine } from './engine.ts'
-import type { Domain, GeneratedPlan, JsonObject, MemoryApiConfig, MemoryConfig, MemoryEngineLike, SearchMode } from './engine.ts'
-import { fingerprint } from './files.ts'
+import { array, object, text } from './engine'
+import { MemoryEngine } from './engine'
+import type { Domain, GeneratedPlan, JsonObject, MemoryApiConfig, MemoryConfig, MemoryEngineLike, SearchMode } from './engine'
+import { fingerprint } from './files'
 
 /** 读请求预算：与本地引擎的短片预算同级；服务器结算失败按段降级，不拖住整次装配。 */
 const READ_TIMEOUT_MS = 30_000

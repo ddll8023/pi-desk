@@ -3,12 +3,12 @@ import { createHash } from 'node:crypto'
 import { Type } from '@earendil-works/pi-ai'
 import type { JsonValue } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionToolContext } from '@earendil-works/pi-coding-agent'
-import { CONTROL_TYPE, applicableProfiles, resolveProjectId, resolveProjectTarget } from './context.ts'
-import type { Lease, MemoryRuntime } from './context.ts'
-import { DOMAINS, array, domain, errorText, object, text } from './engine.ts'
-import type { JsonObject } from './engine.ts'
-import { collectStyleSamples, sampleKey } from './style-sampling.ts'
-import { assertWritableHost } from './write-gate.ts'
+import { CONTROL_TYPE, applicableProfiles, resolveProjectId, resolveProjectTarget } from './context'
+import type { Lease, MemoryRuntime } from './context'
+import { DOMAINS, array, domain, errorText, object, text } from './engine'
+import type { JsonObject } from './engine'
+import { collectStyleSamples, sampleKey } from './style-sampling'
+import { assertWritableHost } from './write-gate'
 
 const DomainSchema = Type.Union(DOMAINS.map(value => Type.Literal(value)))
 const Ids = Type.Array(Type.String({ pattern: '^m_[0-9A-HJKMNP-TV-Z]{26}$' }), { maxItems: 50 })

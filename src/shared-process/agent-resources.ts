@@ -159,9 +159,9 @@ export function readAgentResourceBundle(directory: string): AgentResourceBundle 
       throw new Error('产品工具声明与扩展必需工具不一致')
     }
   }
+  // 必要能力只覆盖随包扩展：记忆由产品内联实现随「记忆」插件装配，不是随包资源。
   if (new Set(ids).size !== ids.length || extensions.some(item => item.requiredTools.length === 0)
-    || !extensions.some(item => item.id === 'skill-guard')
-    || !extensions.some(item => item.id === 'pi-memory') || !skills.some(item => item.id === 'memory')) {
+    || !extensions.some(item => item.id === 'skill-guard')) {
     throw new Error('产品必要能力缺失或身份重复')
   }
   const fingerprints: Record<string, string> = {}

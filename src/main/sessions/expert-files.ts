@@ -365,7 +365,7 @@ export function saveUserExpertDefinition(input: ExpertCapabilityFields & {
   if (![...toolIds, ...toolAddIds, ...toolRemoveIds].every(isSkillReferenceId)) {
     return failure('INVALID_DEFINITION', '工具名里有写法不合法的名称。')
   }
-  // 受保护工具由技能门禁、执行模式与记忆组共同依赖，排除会让会话在功能上断裂而不是少一个能力。
+  // 受保护工具由技能门禁与执行模式共同依赖，排除会让会话在功能上断裂而不是少一个能力。
   const blockedTools = [...toolRemoveIds, ...(input.toolsMode === 'only'
     ? PROTECTED_EXPERT_TOOLS.filter(name => !toolIds.includes(name))
     : [])].filter(isProtectedExpertTool)

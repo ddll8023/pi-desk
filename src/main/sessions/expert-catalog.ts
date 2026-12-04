@@ -13,7 +13,7 @@ import type { AgentResourceBundle } from '../../shared-process/agent-resources'
 import { builtinExperts, loadExpertCatalog, skillDirectoryIds } from '../../shared-process/expert-definitions'
 import type { ExpertDefinition } from '../../shared-process/expert-definitions'
 import { readExpertCapabilityDefaults } from '../../shared-process/expert-capability-defaults'
-import { excludedSkillsForDirectory, globalSkillDirectories } from '../../shared-process/skill-sources'
+import { globalSkillDirectories } from '../../shared-process/skill-sources'
 import { fastModeBlockedSkillsIn } from '../../shared/execution-mode-skills'
 import type {
   ExpertCapabilities, ExpertMcpCandidate, ExpertSkillCandidate, ExpertToolCandidate
@@ -74,7 +74,7 @@ function availableSkillIdsOf(bundle: AgentResourceBundle): string[] {
   for (const directory of globalSkillDirectories({
     agentDir: getPiAgentDir(), sharedAgentDir
   })) {
-    for (const id of skillDirectoryIds(directory, excludedSkillsForDirectory(directory, sharedAgentDir))) ids.add(id)
+    for (const id of skillDirectoryIds(directory)) ids.add(id)
   }
   return [...ids]
 }
@@ -131,7 +131,7 @@ export function readExpertCapabilities(): ExpertCapabilities {
     agentDir: getPiAgentDir(), sharedAgentDir
   })) {
     const source = resolve(directory) === agentSkillsDirectory ? 'product' : 'shared'
-    for (const id of skillDirectoryIds(directory, excludedSkillsForDirectory(directory, sharedAgentDir))) {
+    for (const id of skillDirectoryIds(directory)) {
       pushSkill(id, source)
     }
   }
