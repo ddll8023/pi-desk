@@ -2,7 +2,7 @@
  * 本机官方 `agy` CLI 定位、版本检查与受控子进程执行器。
  *
  * 定位顺序为 `PI_AGY_COMMAND` → `PATH` → 常见平台安装路径（Windows 含 `%LOCALAPPDATA%\agy\bin\agy.exe`）。
- * 所有启动的在途子进程均登记在活跃集合中，超时或应用退出时经公共进程树终止器收敛，不留孤儿进程。
+ * 活跃集合只登记一次性命令的在途子进程；登录和 ACP 握手各自管理进程生命周期，共用进程树终止函数。
  */
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'

@@ -39,6 +39,7 @@
 | `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑弹层 |
 | `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换与候选项独立设为默认（排除 `antigravity-acp`） |
 | `src/main/providers/antigravity/agy-cli.ts` | 本机 `agy` CLI 定位、版本检查与只读命令执行 |
+| `src/main/providers/antigravity/acp-client.ts` | 官方 `agy` 的一次性 ACP 握手与能力协商；未接入产品调用链 |
 | `src/main/providers/antigravity/install-state.ts` | `pi-agy-acp` 就绪判定：优先取 Pi 声明包的已装版本，没有声明时检测随包副本与入口，低于下限判 `outdated` |
 | `src/main/providers/antigravity/package-install.ts` | 启动时将 `pi-agy-acp` 装为 Pi 包（`npm:pi-agy-acp`）的一次性编排与完成标记 |
 | `src/main/providers/antigravity/quota.ts` | `/usage` JSON 归一化、60s 内存缓存与 `stale` 回退 |
@@ -48,6 +49,7 @@
 | `src/shared/antigravity-api.ts` | Antigravity 状态、登录、额度与事件跨进程契约及校验 |
 | `src/renderer/src/providers/services/antigravity.ts` | Antigravity 渲染端桥接与外链打开封装 |
 | `src/renderer/src/providers/components/AntigravitySettingsSection.vue` | 设置页「插件 → Google Antigravity」状态、登录与额度面板 |
+| `src/renderer/src/providers/components/AntigravityQuotaList.vue` | 设置页与会话「用量与额度」弹窗共用的 Antigravity 额度列表 |
 
 认证 Store、模型页编排、服务及辅助入口已读；子组件和配置管理的关联按调用与契约定位。登录方法和供应商支持范围来自运行期 SDK，不在本文固定枚举。
 
