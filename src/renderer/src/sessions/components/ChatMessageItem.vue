@@ -1,6 +1,7 @@
 <!-- 单条消息：按块展示正文、思考、工具卡、技能卡、压缩卡与计时（单条生成耗时与本轮响应耗时）与本次调用的 token 花销。
      纯过程消息（仅含工具调用或思考且无正文，且不含交付卡片）自动绑定 .chat-message-process，消除多余外层边框与空旷间距，融入一体化执行流；
      含交付卡片的响应即使没有正文也不按过程处理：卡片是成果，头部要保留时间、用量与缓存命中。
+     过程块同样保留用量与缓存命中（只省掉时间与生成耗时）：工具循环里每次模型调用都要能逐块比对，否则很难看出哪次调用拉低了会话累计缓存。
      过程块逐项展示：每段 Thinking 折叠成带思维图标与状态胶囊的轻量抽屉（生成中展开微光流动并跟随最新思考，结束后收起），正文按原位置展示并支持流式呼吸打字光标。
      工具调用按块相邻关系归组：连续出现的工具调用合成一个「执行记录」面板，面板内每条仍是一张独立折叠的 ToolCard；
      单条工具不套面板，Thinking 与正文都是分组分界，不会被归进工具面板。
@@ -372,11 +373,12 @@ const usageText = computed(() => {
 
 /**
  * 单轮缓存命中率：本次调用的缓存读 /（输入 + 缓存读 + 缓存写）。
- * 没有任何缓存活动时不显示，与 Pi footer 的口径一致。
+ * 只要本次调用有 prompt token 就显示；纯 0 命中按 0.0% 呈现，不因没有缓存活动而隐藏，
+ * 否则低缓存的调用反而看不到任何标记，无法定位是哪一次拉低了会话累计。
  */
 const cacheHitText = computed(() => {
   const current = props.message.usage
-  if (current === null || (current.cacheRead === 0 && current.cacheWrite === 0)) return null
+  if (current === null) return null
   const hit = cacheHitRate(current)
   return hit === null ? null : `缓存 ${(hit * 100).toFixed(1)}%`
 })
@@ -480,14 +482,14 @@ function onEditKeydown(event: KeyboardEvent): void {
           title="从提交到本轮结束（含工具执行与等待），按客户端事件计时；历史轮次无记录。"
         >{{ turnText }}</span>
         <span
-          v-if="usageText !== null && (!compactHeader || !isProcessOnly)"
+          v-if="usageText !== null"
           class="font-mono"
           title="本次模型调用的输入 / 输出 tokens；由模型上报，未上报或全零不显示。"
         >{{ usageText }}</span>
         <span
-          v-if="cacheHitText !== null && (!compactHeader || !isProcessOnly)"
+          v-if="cacheHitText !== null"
           class="font-mono"
-          title="单轮缓存命中率：缓存读 /（输入 + 缓存读 + 缓存写），本次模型调用。"
+          title="单轮缓存命中率：缓存读 /（输入 + 缓存读 + 缓存写），本次模型调用；没有缓存活动按 0.0% 呈现。"
         >{{ cacheHitText }}</span>
       </span>
     </header>

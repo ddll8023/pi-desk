@@ -1652,14 +1652,10 @@
     gap: 0.625rem;
     margin-bottom: 0.375rem;
   }
-/* 同一轮内的后续 AI 消息：不重复 π 标记与角色名，表头只留时间与用量并弱化。 */
+/* 同一轮内的后续 AI 消息：不重复 π 标记与角色名，表头只留时间、用量与缓存命中并弱化；过程块省掉时间与生成耗时。 */
 .chat-message-assistant > .chat-meta.chat-meta-continued {
     margin-bottom: 0.125rem;
     opacity: 0.9;
-  }
-/* 中间过程且非首条时，隐藏多余冗余的表头高度。 */
-.chat-message-assistant > .chat-meta.chat-meta-continued.chat-meta-process {
-    display: none;
   }
 .chat-message-assistant .chat-time {
     margin-left: auto;
