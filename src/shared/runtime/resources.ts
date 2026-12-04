@@ -1,7 +1,8 @@
 /** Pi 资源与 MCP 契约，以及 Runtime、消息／工具投影与历史载荷的集中跨进程校验。 */
 
 import { COMPACT_INSTRUCTIONS_MAX_CHARS } from './status'
-import type { PromptDisposition, PromptResult, ResourceIssue, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeError, RuntimeInfo, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeState, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
+import type { PromptDisposition, PromptResult, ResourceIssue, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeError, RuntimeInfo, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeState, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
+import { isThinkingLevel } from './models'
 import type { AgentCapabilities, CapabilitiesResult, ModelIdentity, ModelSummary } from './models'
 import type { ContextUsage, ExtensionErrorEntry, HistoryChunk, HistoryData, HistoryQuery, MessageGeneration, MessageUsage, OutputRate, ProjectionBatch, ProjectionBlock, ProjectionBlockKind, ProjectionCompaction, ProjectionMessage, ProjectionResult, ProjectionSnapshot, ProjectionUpdate, SessionActivity, SessionUsage, ToolArgSummaryEntry, ToolDiff, ToolDiffLine, ToolDiffLineKind, ToolExecution, ToolExecutionPhase, ToolExecutionTextKind, ToolNonTextPart, ToolPresentation, ToolPresentationFact, ToolRequestPresentation, ToolResultPresentation, ToolPresentationItem } from './projection'
 import { TOOL_PRESENTATION_LIMITS as PRESENTATION_LIMITS } from './projection'
@@ -253,6 +254,19 @@ export function isRuntimeSetModelRequest(value: unknown): value is RuntimeSetMod
     && value.modelId.trim() !== ''
     && value.modelId.length <= 1024
     && Object.keys(value).every(key => key === 'runId' || key === 'runtimeId' || key === 'provider' || key === 'modelId')
+}
+
+/** 思考程度切换只放行运行实例、代际与契约内档位；不接受模型身份或持久化开关。 */
+export function isRuntimeSetThinkingLevelRequest(value: unknown): value is RuntimeSetThinkingLevelRequest {
+  if (!isRecord(value)) return false
+  return typeof value.runId === 'number'
+    && Number.isSafeInteger(value.runId)
+    && value.runId > 0
+    && typeof value.runtimeId === 'number'
+    && Number.isSafeInteger(value.runtimeId)
+    && value.runtimeId > 0
+    && isThinkingLevel(value.level)
+    && Object.keys(value).every(key => key === 'runId' || key === 'runtimeId' || key === 'level')
 }
 
 /** 回退只接受明确的运行实例、Runtime、会话和投影消息身份。 */
@@ -831,6 +845,9 @@ function isAgentCapabilities(value: unknown): value is AgentCapabilities {
     && Array.isArray(value.models)
     && value.models.every(isModelSummary)
     && (value.modelsError === null || typeof value.modelsError === 'string')
+    && (value.thinkingLevel === null || isThinkingLevel(value.thinkingLevel))
+    && Array.isArray(value.availableThinkingLevels)
+    && value.availableThinkingLevels.every(isThinkingLevel)
 }
 
 /** 模型能力读取只校验可用模型列表与固定错误码。 */

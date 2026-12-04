@@ -92,7 +92,16 @@
     align-items: flex-end;
     gap: 0.375rem;
   }
-/* ＋ 菜单：单列四段（图片 / 模型 / 执行模式 / 常用消息），整块不滚动，只有常用消息区内部滚动。
+/* 模型与思考程度胶囊：贴在发送键左侧，与发送键同组、同一基线；整体不参与输入框伸缩，
+   窄坞下优先让输入框收缩，胶囊自身宽度由组件上限（模型 16rem）约束。 */
+.prompt-composer-runtime-capsules {
+    display: flex;
+    flex: none;
+    align-items: flex-end;
+    gap: 0.375rem;
+    min-width: 0;
+  }
+/* ＋ 菜单：一级分类行 + 二级面板（执行模式 / 专家团队 / 技能 / 常用消息），整块不滚动，只有面板内列表自己滚动。
      浮层以触发键为基准展开；选择器带上坞前缀，才盖住 ui.css 里后引入的 .dialog-popover（方向与宽度都从那里接管）。 */
 .prompt-composer-plus {
     position: relative;

@@ -36,7 +36,7 @@
 | `src/main/sessions/extension-ui-manager.ts` | 扩展 UI 投影、等待与回应管理 |
 | `src/main/sessions/prompt-input.ts` | Prompt、图片及绑定标注的校验与受限载荷重建 |
 | `src/main/sessions/ipc.ts` | 会话列表、打开、重载、删除、按会话读取历史，以及运行清单查询、释放与结束的通道注册 |
-| `src/main/sessions/runtime-ipc.ts` | 执行主链通道注册：状态、中止、回退、模型、压缩、Prompt、投影快照与确认 |
+| `src/main/sessions/runtime-ipc.ts` | 执行主链通道注册：状态、中止、回退、模型、思考程度、压缩、Prompt、投影快照与确认 |
 | `src/main/sessions/extension-ui-ipc.ts` | 扩展交互通道注册：对话、通知与 widget 快照读取及应答提交 |
 | `src/main/usage/usage-stats-service.ts` | 跨项目遍历会话目录，并另扫 `<agentDir>/team-sessions/` 下成员会话目录；按文件 stamp 增量扫描后完成项目名映射与团队归属标记，输出「会话明细数组 + 扫描时间」的单一数据源，自身不做视图聚合 |
 | `src/main/usage/usage-stats-index.ts` | 会话用量索引缓存与原子落盘，按文件 stamp 增量复用 |
@@ -99,7 +99,7 @@
 | `src/renderer/src/sessions/stores/extension-ui.ts` | 运行目标的扩展对话、通知、widget 展示副本 |
 | `src/renderer/src/sessions/services/session.ts` | 会话与专家请求桥接 |
 | `src/renderer/src/sessions/services/session-runs.ts` | 运行清单与生命周期桥接 |
-| `src/renderer/src/sessions/services/runtime.ts` | Runtime 状态、Prompt、回退、压缩、模型命令与投影桥接 |
+| `src/renderer/src/sessions/services/runtime.ts` | Runtime 状态、Prompt、回退、压缩、模型与思考程度命令、投影桥接 |
 | `src/renderer/src/sessions/services/extension-ui.ts` | 扩展快照订阅与对话回应桥接 |
 | `src/renderer/src/sessions/chat-view.ts` | 将消息与工具投影组织为聊天展示模型，保留图片与标注关系并还原可重发输入 |
 | `src/renderer/src/sessions/clock.ts` | 聊天生成／工具计时与显示时钟 |
@@ -124,8 +124,9 @@
 | `src/renderer/src/sessions/components/UsageCompositionBar.vue` | 用量构成条：四段堆叠、段间 1px 分隔与非零段 2px 保底，供概览与模型／项目／团队分布行复用 |
 | `src/renderer/src/sessions/components/TeamPanel.vue` | 输入坞上方的团队面板：账本条目与状态、成员会话状态与最近一轮、写区重叠提示、成员数与累计用量；只读，不派活、不改账本 |
 | `src/renderer/src/sessions/components/TeamMemberDialog.vue` | 成员只读弹窗：最近一轮结论、写入文件、待决项、用量与近期对话；无输入入口 |
-| `src/renderer/src/sessions/components/PromptComposer.vue` | 提示词与独立图片资料编排、视窗全局粘贴与剪贴板截图提取、对话期间草稿与标注编辑、文件树拖入引用、命令与补全；＋ 菜单为一级分类行 + 二级面板的双级结构（模型、执行模式、专家 / 团队、技能、常用消息常驻面板内，专家与团队共用一个面板、选中团队即把专家改成团长；技能取与斜杠补全同源的清单，点击在光标处插入 `/skill:<名称>` 命令胶囊而不发送；同一消息可插多条，宿主只展开开头那条；输入行是富文本，`@` 文件引用与 `/` 命令以胶囊包裹，提交内容仍是纯文本；专家绑定失效时给出提示）；坞内身份徽标只渲染一个，团队优先、否则显示当前专家，失效时转警示色）；浏览器批注草稿合并；固定提示词、图片及标注快照、后台提交与失败恢复；显式同步及确认结束原运行后的输入恢复；团队会话下在输入坞上方额外挂团队面板与成员只读弹窗 |
+| `src/renderer/src/sessions/components/PromptComposer.vue` | 提示词与独立图片资料编排、视窗全局粘贴与剪贴板截图提取、对话期间草稿与标注编辑、文件树拖入引用、命令与补全；模型与思考程度是输入行右侧、发送键之前的常驻胶囊，不在 ＋ 菜单里；＋ 菜单为一级分类行 + 二级面板的双级结构（执行模式、专家 / 团队、技能、常用消息常驻面板内，专家与团队共用一个面板、选中团队即把专家改成团长；技能取与斜杠补全同源的清单，点击在光标处插入 `/skill:<名称>` 命令胶囊而不发送；同一消息可插多条，宿主只展开开头那条；输入行是富文本，`@` 文件引用与 `/` 命令以胶囊包裹，提交内容仍是纯文本；专家绑定失效时给出提示）；坞内身份徽标只渲染一个，团队优先、否则显示当前专家，失效时转警示色）；浏览器批注草稿合并；固定提示词、图片及标注快照、后台提交与失败恢复；显式同步及确认结束原运行后的输入恢复；团队会话下在输入坞上方额外挂团队面板与成员只读弹窗 |
 | `src/renderer/src/sessions/components/PromptRichEditor.vue` | 输入坞的富文本输入：纯文本与引用胶囊混排、序列化与草稿恢复、`@` 与 `/` 的光标上下文、输入法组合态与纯文本粘贴 |
+| `src/renderer/src/sessions/components/RuntimeThinkingSelect.vue` | 输入行右侧的思考程度胶囊：档位候选取自能力清单的实际返回值（由模型目录的 reasoning 与 thinkingLevelMap 决定），只有 off 一档时整块不渲染；切换只改当前会话，不写全局默认档位，实际生效值以返回的能力清单为准 |
 | `src/renderer/src/sessions/components/PromptImageMaterials.vue` | 输入坞内图片附件行：导入、移除、缩略图与独立标注按钮双入口、标注数量展示 |
 | `src/renderer/src/sessions/components/ImageAnnotationPanel.vue` | 左图右说明的独立标注面板、编号双向定位、同步删除与键盘调整入口 |
 | `src/renderer/src/sessions/components/ImageAnnotationCanvas.vue` | 共用原图坐标系的编号与点框叠加层，支持编辑及桌面／手机只读展示，不修改图片像素 |
@@ -163,7 +164,7 @@
 - [记忆](memory.md)：宿主初始化时携带受管记忆配置并在资源加载前写入，内部会话按开关与资源状态装配扩展。
 - [F-ui](shared.md#f-ui前端共享展示共享)、[F-style](shared.md#f-style全局主题与业务样式混合)：Markdown、数学、复制、浮层和聊天样式。
 - [项目与信任](projects-trust.md)：登记项目与目标授权；[工作区](workspace-tabs.md)：原标签绑定、选择与关闭，以及浏览器批注的来源固定和目标切换编排。输入坞的 `mergeBrowserAnnotation` 在目标就绪后复核身份并合并草稿，两模块不拥有 SDK 分配权。
-- [供应商](providers-auth.md)：`RuntimeModelSelect.vue` 提供模型选择，持久默认模型不等于当前会话模型；`UsageDetailDialog.vue` 经认证服务读取 Codex 与 OpenCode Go 账户额度、经 antigravity 服务读取 Antigravity 订阅额度，查询机制与凭据边界由供应商模块维护。
+- [供应商](providers-auth.md)：`RuntimeModelSelect.vue` 提供输入行内的模型胶囊，持久默认模型不等于当前会话模型；`UsageDetailDialog.vue` 经认证服务读取 Codex 与 OpenCode Go 账户额度、经 antigravity 服务读取 Antigravity 订阅额度，查询机制与凭据边界由供应商模块维护。
 - [文件](files-editor.md)：`project-file` Store 提供 `@` 文件候选；[资源](resources-mcp.md) 提供技能和命令补全；[偏好](preferences.md) 提供快捷输入。
 
 ## 关键调用链

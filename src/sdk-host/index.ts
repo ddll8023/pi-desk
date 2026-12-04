@@ -202,6 +202,11 @@ async function dispatch(request: SdkHostRequest): Promise<void> {
       await runtime.setModel(request.bindingId, request.provider, request.modelId)
       send({ ...envelope, type: 'session-result', seq, status: runtime.getStatus(), cancelled: false })
       return
+    case 'set-thinking-level':
+      // 结果回能力清单：实际生效档位可能被模型能力 clamp，调用方据此确认。
+      await runtime.setThinkingLevel(request.bindingId, request.level)
+      send({ ...envelope, type: 'capabilities-result', capabilities: runtime.capabilities(request.bindingId) })
+      return
     case 'rewind': {
       const result = await runtime.rewind(request.bindingId, request.messageId)
       send({ ...envelope, type: 'rewind-result', ...result })

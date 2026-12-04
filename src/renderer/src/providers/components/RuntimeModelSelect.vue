@@ -1,5 +1,5 @@
 <!-- 原位新建使用默认模型预读，不把旧实例的模型当作新会话模型；结束旧实例期间禁止模型操作。
-     输入坞模型选择器（坞内联胶囊或 ＋ 菜单二级面板内的候选列表两种使用位置）：未选项目时也读全局模型目录；选中只切换当前会话或草稿模型，候选项里的「设为默认」才写 Pi 自身默认模型（settings.json），会话切换与默认模型写入互不联动；候选项排除设置中隐藏的模型，且 `antigravity-acp` 不提供「设为默认」并在预读态豁免默认模型不可用告警。 -->
+     输入坞内的模型胶囊：未选项目时也读全局模型目录；选中只切换当前会话或草稿模型，候选项里的「设为默认」才写 Pi 自身默认模型（settings.json），会话切换与默认模型写入互不联动；候选项排除设置中隐藏的模型，且 `antigravity-acp` 不提供「设为默认」并在预读态豁免默认模型不可用告警。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -16,11 +16,7 @@ const props = withDefaults(defineProps<{
   readonly newConversation?: boolean
   /** 旧实例结束或新绑定确认期间，禁止改选与手动刷新。 */
   readonly resetting?: boolean
-  /** 使用位置：输入坞内联胶囊（inline）或 ＋ 菜单二级面板内的常驻候选列表（menu）。 */
-  readonly variant?: 'inline' | 'menu'
-}>(), { newConversation: false, resetting: false, variant: 'inline' })
-
-const isPanel = computed(() => props.variant === 'menu')
+}>(), { newConversation: false, resetting: false })
 
 const runtimeStore = useRuntimeStore()
 const sessionStore = useSessionStore()
@@ -286,44 +282,8 @@ function refreshModels(): void {
 </script>
 
 <template>
-  <div class="app-runtime-model" :class="{ 'is-error': error !== null, 'is-panel': isPanel }" :aria-busy="busy">
-    <!-- 面板内嵌：没有触发键，当前值由列表的选中项表达，状态与刷新入口独占一行。 -->
-    <div v-if="isPanel" class="runtime-model-head">
-      <p
-        v-if="error || progress"
-        :id="error ? 'runtime-model-error' : 'runtime-model-progress'"
-        class="runtime-model-state"
-        :role="error ? 'alert' : 'status'"
-      >{{ error ?? progress }}</p>
-      <span v-else class="runtime-model-state">{{ currentLabel }}</span>
-      <AppButton
-        v-if="canPrepare || canRetry"
-        variant="icon"
-        class="runtime-model-refresh"
-        :disabled="refreshDisabled"
-        :aria-label="canPrepare ? '刷新模型列表' : '重试读取模型列表'"
-        @click="refreshModels"
-      >
-        <span aria-hidden="true">↻</span>
-        <template #tooltip>{{ canPrepare ? '刷新模型列表' : '重试读取模型列表' }}</template>
-      </AppButton>
-    </div>
-    <!-- 二级面板里的常驻候选：不占一次点击去展开，列表自己滚动，选完不收面板。 -->
-    <AppSelect
-      v-if="isPanel"
-      id="runtime-model-select"
-      inline
-      :label="ready ? '当前会话模型' : '新会话模型'"
-      :groups="groups"
-      :model-value="currentKey"
-      :disabled="disabledReason !== null"
-      searchable
-      search-placeholder="搜索供应商或模型…"
-      empty-results-label="没有匹配的模型"
-      @update:model-value="chooseModel"
-      @option-action="chooseDefaultModel"
-    />
-    <div v-else class="runtime-model-control">
+  <div class="app-runtime-model" :class="{ 'is-error': error !== null }" :aria-busy="busy">
+    <div class="runtime-model-control">
       <AppSelect
         id="runtime-model-select"
         :label="ready ? '当前会话模型' : '新会话模型'"
@@ -355,10 +315,9 @@ function refreshModels(): void {
         <template #tooltip>{{ canPrepare ? '刷新模型列表' : '重试读取模型列表' }}</template>
       </AppButton>
     </div>
-    <!-- 坞内胶囊把进度与错误并入触发键文案与 title，此处仅保留读屏用的隐藏区域，输入坞高度保持恒定。
-         面板内已由上方状态行表达，不重复渲染。 -->
+    <!-- 进度与错误并入触发键文案与 title，此处仅保留读屏用的隐藏区域，输入坞高度保持恒定。 -->
     <p
-      v-if="!isPanel && (error || progress)"
+      v-if="error || progress"
       :id="error ? 'runtime-model-error' : 'runtime-model-progress'"
       class="sr-only"
       :role="error ? 'alert' : 'status'"
@@ -374,59 +333,12 @@ function refreshModels(): void {
 </template>
 
 <style scoped>
-/* 两种使用位置：坞内胶囊宽度随模型名自适应、上限防止长名撑开输入坞；二级面板内占满整块面板。 */
+/* 输入坞里的胶囊：宽度随模型名自适应、上限防止长名撑开输入坞。 */
 .app-runtime-model {
   position: relative;
   min-width: 0;
   max-width: 16rem;
   flex: none;
-}
-.app-runtime-model.is-panel {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  max-width: none;
-  min-height: 0;
-}
-/* 面板内的状态行：当前值、读取进度与错误共用一行，右侧跟刷新键；长文案折行而不撑出面板。 */
-.runtime-model-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0 0.25rem 0.15rem;
-}
-.runtime-model-state {
-  min-width: 0;
-  flex: 1 1 auto;
-  margin: 0;
-  overflow-wrap: anywhere;
-  color: var(--color-desk-muted);
-  font-size: var(--text-2xs);
-  line-height: 1.4;
-}
-.app-runtime-model.is-error .runtime-model-state {
-  color: var(--color-desk-danger);
-}
-/* 面板内的刷新键降成行内小图标：24px、无边框，不与列表行争视觉重量。 */
-.app-runtime-model.is-panel .runtime-model-refresh {
-  flex: none;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: var(--radius-desk-sm);
-  background: transparent;
-  color: var(--color-desk-muted);
-}
-.app-runtime-model.is-panel .runtime-model-refresh:not(:disabled):hover {
-  background: var(--color-desk-surface-subtle);
-  color: var(--color-desk-ink);
-}
-/* 面板内的设置默认反馈改回块级：向下展开会被面板的滚动区裁掉。 */
-.app-runtime-model.is-panel .runtime-model-notice {
-  position: static;
-  flex: none;
-  margin: 0.25rem 0.25rem 0;
 }
 .runtime-model-control {
   display: flex;

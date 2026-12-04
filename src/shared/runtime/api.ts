@@ -7,7 +7,7 @@ import type { CapabilitiesResult } from './models'
 import type { MemoryInjectionResult } from './memory'
 import type { McpCommandAction, McpCommandResult, McpConfigResult, McpInspectAbortResult, McpInspectionResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
 import type { ProjectionBatch, ProjectionResult } from './projection'
-import type { PromptImageInput, PromptResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
+import type { PromptImageInput, PromptResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
 
 
 export interface RuntimeApi {
@@ -29,6 +29,11 @@ export interface RuntimeApi {
    * 失败或超时不保证模型未改变，不自动重发；实际模型以 Runtime 状态为准。
    */
   readonly setRuntimeModel: (request: RuntimeSetModelRequest) => Promise<RuntimeResult>
+  /**
+   * 只改当前会话的思考程度；成功返回刷新后的能力清单（含实际生效档位与可用档位），不写全局默认档位。
+   * 档位不在模型能力内时由 SDK clamp，实际结果以返回的清单为准。
+   */
+  readonly setRuntimeThinkingLevel: (request: RuntimeSetThinkingLevelRequest) => Promise<CapabilitiesResult>
   /**
    * 手动压缩当前会话上下文；说明可选，成功返回 Pi 刷新后的实际状态。
    * 压缩是整段操作（含一次摘要 LLM 调用），完成后才返回；过程与结果由投影中的压缩记录表达。

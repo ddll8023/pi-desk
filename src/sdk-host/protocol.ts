@@ -11,18 +11,20 @@ import type { ExecutionMode } from '../shared/preferences-api'
 import {
   COMPACT_INSTRUCTIONS_MAX_CHARS, RESOURCE_ISSUE_LIMIT,
   isCapabilitiesResult, isMcpCommandResult, isMcpStatusResult, isMemoryInjectionResult, isOutputRate, isProjectionBatch,
-  isProjectionResult, isResourceIssue, isResourcesResult, isRuntimeDiagnosticsResult, isSessionUsage, isHistoryQuery, isHistoryData
+  isProjectionResult, isResourceIssue, isResourcesResult, isRuntimeDiagnosticsResult, isSessionUsage, isHistoryQuery, isHistoryData,
+  isThinkingLevel
 } from '../shared/runtime-api'
 import type { ExtensionDialogResponseInput } from '../shared/extension-ui-api'
 import type {
   AgentCapabilities, McpStatus, MemoryInjectionSnapshot, OutputRate, PiResources, ProjectionBatch, ProjectionSnapshot,
-  ResourceIssue, RuntimeDiagnostics, SessionUsage, HistoryQuery, HistoryData
+  ResourceIssue, RuntimeDiagnostics, SessionUsage, HistoryQuery, HistoryData, ThinkingLevel
 } from '../shared/runtime-api'
 
 /**
  * 目标结构新增 `expertId`，旧宿主读到不带它的目标会拒收；`memory-injection` 请求同理，因此升版本而不做兼容。
+ * 版本 16 新增 `set-thinking-level` 请求，并给能力清单补上思考档位字段。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 15
+export const SDK_HOST_PROTOCOL_VERSION = 16
 /** 桌面记忆配置推送通道：与扩展侧 host.ts 的常量一致，只传受限配置对象。 */
 export const MEMORY_CONFIGURATION_CHANGED = 'pi-desk:memory-configuration-changed:v1'
 
@@ -183,6 +185,8 @@ export type SdkHostRequest =
         readonly annotations?: ImageAnnotationDocument }[] })
   | (RequestEnvelope & { readonly type: 'set-model'; readonly bindingId: number; readonly provider: string;
       readonly modelId: string })
+  /** 只改当前会话的思考程度；档位取值由契约白名单限定，实际生效值由 SDK 按模型能力 clamp。 */
+  | (RequestEnvelope & { readonly type: 'set-thinking-level'; readonly bindingId: number; readonly level: ThinkingLevel })
   /** 回退只回退对话分支；目标由官方条目 ID 定位，不接受任意条目或会话路径。 */
   | (RequestEnvelope & { readonly type: 'rewind'; readonly bindingId: number; readonly messageId: string })
   /** 手动压缩当前会话上下文；说明可选，结果由投影中的压缩记录表达。 */
@@ -396,6 +400,8 @@ export function isSdkHostRequest(value: unknown): value is SdkHostRequest {
       && requestKeys(value, ['bindingId', 'message', 'images'])
     case 'set-model': return isIdentity(value.bindingId) && isIdentifier(value.provider)
       && isIdentifier(value.modelId) && requestKeys(value, ['bindingId', 'provider', 'modelId'])
+    case 'set-thinking-level': return isIdentity(value.bindingId) && isThinkingLevel(value.level)
+      && requestKeys(value, ['bindingId', 'level'])
     case 'rewind': return isIdentity(value.bindingId) && isIdentifier(value.messageId)
       && requestKeys(value, ['bindingId', 'messageId'])
     case 'compact': return isIdentity(value.bindingId) && (value.instructions === null

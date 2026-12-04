@@ -1,6 +1,7 @@
 /** Runtime 的状态、目标、错误与命令契约：运行状态快照、Prompt、回退、压缩、切换模型，以及这些命令的请求与结果校验。 */
 
 import type { ExtensionErrorEntry, OutputRate, ProjectionBatch, SessionUsage } from './projection'
+import type { ThinkingLevel } from './models'
 import type { DesktopErrorCode } from '../desktop-api'
 import type { ImageAnnotationDocument } from '../image-annotation'
 
@@ -15,6 +16,8 @@ export const RUNTIME_PROJECTION_CHANNEL = 'desktop:runtime-projection'
 export const RUNTIME_PROJECTION_ACK_CHANNEL = 'desktop:runtime-projection-ack'
 export const RUNTIME_CAPABILITIES_CHANNEL = 'desktop:runtime-capabilities'
 export const RUNTIME_SET_MODEL_CHANNEL = 'desktop:runtime-set-model'
+/** 只改当前会话的思考程度；不写全局默认档位。 */
+export const RUNTIME_SET_THINKING_LEVEL_CHANNEL = 'desktop:runtime-set-thinking-level'
 /** 手动压缩当前会话上下文；说明文本可选，压缩过程与结果由投影事件表达。 */
 export const RUNTIME_COMPACT_CHANNEL = 'desktop:runtime-compact'
 /** 只读：读取当前代际已加载的 Pi 资源清单（扩展命令、提示词与技能）。 */
@@ -66,6 +69,16 @@ export interface RuntimeSetModelRequest {
   readonly runtimeId: number
   readonly provider: string
   readonly modelId: string
+}
+
+/**
+ * 思考程度切换同样固定运行实例与绑定代际；档位取值由契约白名单限定，
+ * 是否被模型接受由 SDK 按模型能力 clamp，实际结果以刷新后的能力清单为准。
+ */
+export interface RuntimeSetThinkingLevelRequest {
+  readonly runId: number
+  readonly runtimeId: number
+  readonly level: ThinkingLevel
 }
 
 /**

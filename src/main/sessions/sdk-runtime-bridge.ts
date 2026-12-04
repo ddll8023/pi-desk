@@ -54,6 +54,7 @@ import type {
   RuntimeSubAgentCancelRequest,
   RuntimeRewindResult,
   RuntimeSetModelRequest,
+  RuntimeSetThinkingLevelRequest,
   ResourceIssue,
   RuntimeState,
   RuntimeStatus,
@@ -1182,6 +1183,22 @@ export class SdkRuntimeBridge {
     try {
       const status = await host.setSessionModel(request.provider, request.modelId)
       return { ok: true, data: mapStatus(host.getStatus(), status, matched.run.runId) }
+    } catch (error) {
+      return { ok: false, error: runtimeErrorOf(error) }
+    }
+  }
+
+  /**
+   * 思考程度切换只针对请求所固定的运行实例与绑定代际；身份不符时不发宿主请求。
+   * 成功返回切换后重新读到的能力清单：实际生效档位可能因模型能力被 clamp，页面以清单为准。
+   */
+  async setThinkingLevel(request: RuntimeSetThinkingLevelRequest): Promise<CapabilitiesResult> {
+    const matched = this.matchedRun({ runId: request.runId, runtimeId: request.runtimeId })
+    if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }
+    this.keepAlive(matched.run.runId)
+    try {
+      await matched.run.owner.setSessionThinkingLevel(request.level)
+      return { ok: true, data: await matched.run.owner.readCapabilities() }
     } catch (error) {
       return { ok: false, error: runtimeErrorOf(error) }
     }

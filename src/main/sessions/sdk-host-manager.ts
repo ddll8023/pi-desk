@@ -20,7 +20,7 @@ import type {
 } from '../../sdk-host/protocol'
 import type {
   AgentCapabilities, McpStatus, MemoryInjectionSnapshot, PiResources, ProjectionBatch, ProjectionSnapshot, PromptImageInput,
-  RuntimeDiagnostics, HistoryData, HistoryQuery, HostStartupStage
+  RuntimeDiagnostics, HistoryData, HistoryQuery, HostStartupStage, ThinkingLevel
 } from '../../shared/runtime-api'
 import { turnSnapshotService } from '../services'
 import { ExtensionUiManager } from './extension-ui-manager'
@@ -426,6 +426,19 @@ export class SdkHostManager {
       requestId: randomUUID(), type: 'set-model', bindingId, provider, modelId }, SESSION_TIMEOUT_MS)
     if (frame.type !== 'session-result') throw new SdkHostError('HOST_PROTOCOL_ERROR', 'SDK 模型切换结果不符合契约。')
     return this.getSessionStatus()
+  }
+
+  /**
+   * 会话内思考程度切换：只改当前会话，不写全局默认档位；
+   * 实际生效档位由 SDK 按模型能力 clamp，调用方需重新读取能力清单确认。
+   */
+  async setSessionThinkingLevel(level: ThinkingLevel): Promise<void> {
+    const record = this.requireHost(true)
+    const bindingId = this.sessionSnapshot.bindingId
+    if (bindingId === null) throw new SdkHostError('STALE_SESSION', FAILURE_MESSAGES.STALE_SESSION)
+    const frame = await this.request(record, { version: SDK_HOST_PROTOCOL_VERSION, hostId: record.hostId,
+      requestId: randomUUID(), type: 'set-thinking-level', bindingId, level }, SESSION_TIMEOUT_MS)
+    if (frame.type !== 'capabilities-result') throw new SdkHostError('HOST_PROTOCOL_ERROR', 'SDK 思考程度切换结果不符合契约。')
   }
 
   /**

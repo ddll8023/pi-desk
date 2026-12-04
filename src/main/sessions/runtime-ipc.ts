@@ -1,4 +1,4 @@
-/** 会话执行主链的 IPC：状态查询、中止、回退、可用模型与切换、手动压缩、Prompt 提交、投影快照与确认。目标身份、绑定代际与会话归属全部由主进程核对，页面不能指定任意会话文件或 Pi 条目；历史读取走会话通道。 */
+/** 会话执行主链的 IPC：状态查询、中止、回退、可用模型与切换、思考程度切换、手动压缩、Prompt 提交、投影快照与确认。目标身份、绑定代际与会话归属全部由主进程核对，页面不能指定任意会话文件或 Pi 条目；历史读取走会话通道。 */
 
 import type { IpcMainInvokeEvent } from 'electron'
 import { parseImageAnnotations } from '../../shared/image-annotation'
@@ -9,6 +9,7 @@ import {
   RUNTIME_CAPABILITIES_CHANNEL,
   RUNTIME_COMPACT_CHANNEL,
   RUNTIME_SET_MODEL_CHANNEL,
+  RUNTIME_SET_THINKING_LEVEL_CHANNEL,
   RUNTIME_PROMPT_CHANNEL,
   RUNTIME_REWIND_CHANNEL,
   RUNTIME_PROJECTION_ACK_CHANNEL,
@@ -16,6 +17,7 @@ import {
   RUNTIME_STATUS_CHANNEL,
   isRuntimeCompactRequest,
   isRuntimeSetModelRequest,
+  isRuntimeSetThinkingLevelRequest,
   isRuntimeRewindRequest,
   isSubAgentCancelRequest,
   isRuntimeTarget
@@ -127,6 +129,20 @@ export function registerRuntimeHandlers(pageUrl: string): void {
         return runtimeFailure('INVALID_REQUEST', '模型切换只接受运行实例、Runtime 代际、供应商和模型 ID。')
       }
       return sdkRuntime.setModel(args[0])
+    }
+  )
+
+  /** 思考程度只接受明确运行实例、代际与契约内档位；是否被模型接受由 Runtime 所有者按模型能力判定。 */
+  handle(
+    RUNTIME_SET_THINKING_LEVEL_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<CapabilitiesResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return capabilitiesFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isRuntimeSetThinkingLevelRequest(args[0])) {
+        return capabilitiesFailure('INVALID_REQUEST', '思考程度切换只接受运行实例、Runtime 代际与档位。')
+      }
+      return sdkRuntime.setThinkingLevel(args[0])
     }
   )
 

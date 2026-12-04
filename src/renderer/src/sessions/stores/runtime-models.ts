@@ -1,5 +1,5 @@
 /**
- * 模型能力、候选预读与切换：可用模型清单、Runtime 未启动时的预读、Pi 默认模型、当前会话换模型。
+ * 模型能力、候选预读与切换：可用模型清单、Runtime 未启动时的预读、Pi 默认模型、当前会话换模型与思考程度。
  * 会话运行状态由 `runtime-core` 持有，本切片只单向读取它并经注入的写入函数提交动作结果，
  * 因此会话切片不反向依赖这里；模型展示偏好与写回另见 `runtime-model-display`。
  */
@@ -13,11 +13,12 @@ import type {
   PiResourcePreview,
   RuntimeError,
   RuntimeStatus,
-  RuntimeTarget
+  RuntimeTarget,
+  ThinkingLevel
 } from '../../../../shared/runtime-api'
 import { getPiDefaultModel, setPiDefaultModel as savePiDefaultModel } from '../../providers/services/pi-settings'
 import { getResourcePreview } from '../../resources/services/resource'
-import { getRuntimeCapabilities, setRuntimeModel } from '../services/runtime'
+import { getRuntimeCapabilities, setRuntimeModel, setRuntimeThinkingLevel } from '../services/runtime'
 import type { ModelSwitchViewState, PromptViewState, RuntimeLifecycle, RuntimeViewState } from './runtime-core'
 
 /** 可用模型列表的读取状态。 */
@@ -46,6 +47,12 @@ export type PiDefaultModelViewState =
 export type PiDefaultModelSaveResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly message: string }
+
+/** 思考程度切换的读取状态；与模型切换分开，避免共用一份互斥标记。 */
+export type ThinkingLevelViewState =
+  | { phase: 'idle' }
+  | { phase: 'switching' }
+  | { phase: 'error'; error: RuntimeError }
 
 /** 一轮状态收敛给模型侧带来的影响；由 `runtime-core` 在状态应用后同步转交。 */
 export interface ModelStatusEffects {
@@ -91,6 +98,12 @@ export interface RuntimeModels {
   piDefaultModel: Ref<ModelIdentity | null>
   piDefaultModelLoaded: Ref<boolean>
   availableModels: ComputedRef<readonly ModelSummary[]>
+  /** 思考程度切换的写入状态。 */
+  thinkingLevelView: Ref<ThinkingLevelViewState>
+  /** 当前会话的思考程度；能力清单未读到或会话未就绪时为 null。 */
+  thinkingLevel: ComputedRef<ThinkingLevel | null>
+  /** 当前模型实际可用的档位；无推理模型只有 `off`，页面据此决定是否渲染控件。 */
+  availableThinkingLevels: ComputedRef<readonly ThinkingLevel[]>
   refreshCapabilities(): Promise<void>
   refreshModelPreview(force?: boolean): Promise<void>
   refreshModelPreviewIfNeeded(): void
@@ -98,6 +111,8 @@ export interface RuntimeModels {
   loadPiDefaultModel(force?: boolean): Promise<void>
   setPiDefaultModel(model: ModelIdentity): Promise<PiDefaultModelSaveResult>
   switchModel(provider: string, modelId: string): Promise<void>
+  /** 只改当前会话的思考程度；成功后以返回的能力清单为准，不写全局默认档位。 */
+  switchThinkingLevel(level: ThinkingLevel): Promise<void>
   /** 一轮状态收敛后的模型侧动作：作废迟到结果并按需重读。 */
   applyStatusEffects(effects: ModelStatusEffects): void
   pruneSlices(active: ReadonlySet<number>): void
@@ -110,6 +125,7 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
   const piDefaultModelView = ref<PiDefaultModelViewState>({ phase: 'idle' })
   const piDefaultModel = ref<ModelIdentity | null>(null)
   const piDefaultModelLoaded = ref(false)
+  const thinkingLevelView = ref<ThinkingLevelViewState>({ phase: 'idle' })
   let piDefaultModelRequest = 0
   let piDefaultModelPromise: Promise<void> | null = null
   let piDefaultModelSavePromise: Promise<void> | null = null
@@ -117,6 +133,7 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
   /** 已发起过预读的范围；undefined 表示尚未发起。 */
   let modelPreviewAttemptedScope: string | undefined
   let modelSwitchRequest = 0
+  let thinkingLevelRequest = 0
   let capabilitiesRequest = 0
   /** 各实例上次读到的模型清单：切回前台时先顶上，避免闪一次空列表；命中后仍会重新读取，因此不会把过期清单当权威。 */
   const capabilitiesCache = new Map<number, AgentCapabilities>()
@@ -147,6 +164,23 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     return modelPreviewView.value.phase === 'ready'
       && modelPreviewView.value.data.projectPath === deps.previewContext().projectPath
       ? modelPreviewView.value.data.models : []
+  })
+
+  /**
+   * 思考档位只来自运行中实例的能力清单：会话未就绪时没有绑定会话，读不到档位，也不沿用上一实例的值。
+   * 预读清单不含思考能力，因此草稿态一律为空，由界面按「不支持」不渲染控件。
+   */
+  const thinkingLevel = computed<ThinkingLevel | null>(() => {
+    if (deps.view.value.phase !== 'ready') return null
+    return capabilitiesView.value.phase === 'ready'
+      && capabilitiesView.value.data.runtimeId === deps.view.value.snapshot.runtimeId
+      ? capabilitiesView.value.data.thinkingLevel : null
+  })
+  const availableThinkingLevels = computed<readonly ThinkingLevel[]>(() => {
+    if (deps.view.value.phase !== 'ready') return []
+    return capabilitiesView.value.phase === 'ready'
+      && capabilitiesView.value.data.runtimeId === deps.view.value.snapshot.runtimeId
+      ? capabilitiesView.value.data.availableThinkingLevels : []
   })
 
   /** 离开预读阶段或切换项目时使迟到结果失效。 */
@@ -285,6 +319,43 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     void refreshCapabilities()
   }
 
+  /**
+   * 思考程度切换：互斥条件与换模型一致（流式、提交中、切换中、回退写入期都拒绝），
+   * 不乐观更新档位，也不自动重试；实际生效值以返回的能力清单为准，可能被模型能力 clamp。
+   */
+  async function switchThinkingLevel(level: ThinkingLevel): Promise<void> {
+    const view = deps.view.value
+    if (view.phase !== 'ready' || view.snapshot.info?.isStreaming === true
+      || deps.promptView.value.phase === 'sending' || deps.preparingPrompt.value
+      || deps.modelSwitchState().phase === 'switching' || deps.rewindBlocksWrites()) return
+    const status = view.snapshot
+    const runtimeId = status.runtimeId
+    if (runtimeId === null || status.runId === null) return
+    if (thinkingLevel.value === level) return
+
+    const request = ++thinkingLevelRequest
+    const runId = status.runId
+    thinkingLevelView.value = { phase: 'switching' }
+    const result = await setRuntimeThinkingLevel({ runId, runtimeId, level })
+    const current = deps.view.value
+    if (request !== thinkingLevelRequest || current.phase !== 'ready'
+      || current.snapshot.runId !== runId || current.snapshot.runtimeId !== runtimeId) return
+    if (!result.ok) {
+      thinkingLevelView.value = { phase: 'error', error: result.error }
+      return
+    }
+    if (result.data.runtimeId !== runtimeId) {
+      thinkingLevelView.value = {
+        phase: 'error',
+        error: { code: 'INVALID_RESPONSE', message: '思考程度切换返回了其他会话的能力清单，未应用该结果。' }
+      }
+      return
+    }
+    capabilitiesView.value = { phase: 'ready', data: result.data }
+    capabilitiesCache.set(runId, result.data)
+    thinkingLevelView.value = { phase: 'idle' }
+  }
+
   /** 读取当前前台实例的可用模型；只接收同一实例同一代际中最新请求的结果，其余结果丢弃。 */
   async function refreshCapabilities(): Promise<void> {
     const target = deps.currentTarget()
@@ -323,8 +394,10 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     }
     if (effects.targetChanged || effects.sessionChanged) {
       modelSwitchRequest += 1
+      thinkingLevelRequest += 1
       capabilitiesRequest += 1
       deps.setModelSwitchState({ phase: 'idle' })
+      thinkingLevelView.value = { phase: 'idle' }
     }
     if (view.phase !== 'ready' && effects.sessionAbsent) {
       capabilitiesView.value = { phase: 'idle' }
@@ -375,8 +448,10 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     piDefaultModelPromise = null
     piDefaultModelSavePromise = null
     modelSwitchRequest += 1
+    thinkingLevelRequest += 1
     capabilitiesRequest += 1
     deps.setModelSwitchState({ phase: 'idle' })
+    thinkingLevelView.value = { phase: 'idle' }
     capabilitiesCache.clear()
   }
 
@@ -387,6 +462,9 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     piDefaultModel,
     piDefaultModelLoaded,
     availableModels,
+    thinkingLevelView,
+    thinkingLevel,
+    availableThinkingLevels,
     refreshCapabilities,
     refreshModelPreview,
     refreshModelPreviewIfNeeded,
@@ -394,6 +472,7 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     loadPiDefaultModel,
     setPiDefaultModel,
     switchModel,
+    switchThinkingLevel,
     applyStatusEffects,
     pruneSlices,
     reset

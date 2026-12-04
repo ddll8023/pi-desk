@@ -43,7 +43,8 @@ import type {
 } from './protocol'
 import type {
   AgentCapabilities, ExtensionErrorEntry, McpStatus, MemoryInjectionSnapshot, ModelSummary, OutputRate, PiResourceEntry, PiResources,
-  ProjectionBatch, ProjectionSnapshot, PromptDisposition, ResourceIssue, RuntimeDiagnostics, SessionActivity, SessionUsage, SubAgentUsageTotals, HistoryData, HistoryPage, HistoryQuery
+  ProjectionBatch, ProjectionSnapshot, PromptDisposition, ResourceIssue, RuntimeDiagnostics, SessionActivity, SessionUsage, SubAgentUsageTotals, HistoryData, HistoryPage, HistoryQuery,
+  ThinkingLevel
 } from '../shared/runtime-api'
 import { isMemoryInjectionSnapshot } from '../shared/runtime-api'
 import { parseSubAgentView } from '../shared/sub-agent-view'
@@ -672,6 +673,26 @@ export class SdkSessionRuntime {
   }
 
   /**
+   * 思考程度切换：只写当前会话，不传 `persist`，因此不改全局默认档位。
+   * 官方会按模型能力 clamp 到实际可用档位；宿主不旁路校验，实际值由调用方重读能力清单确认。
+   */
+  async setThinkingLevel(bindingId: number, level: ThinkingLevel): Promise<void> {
+    const session = this.requireBoundSession(bindingId)
+    if (this.operationId !== null || this.isBusy()) throw new SdkSessionFailure('SESSION_BUSY')
+    if (this.needsHostRebuild) throw new SdkSessionFailure('SESSION_RECOVERY_REQUIRED')
+    this.operationId = randomUUID()
+    this.publish()
+    try {
+      session.setThinkingLevel(level)
+    } catch {
+      throw new SdkSessionFailure('SESSION_OPERATION_CONFLICT')
+    } finally {
+      this.operationId = null
+      this.publish()
+    }
+  }
+
+  /**
    * 回退对话分支：只接受已映射且确为官方用户消息条目的目标；
    * 回退由官方生命周期收敛（中止、失效、重绑与基准重建），失败保持真实状态且不自动重复。
    */
@@ -728,6 +749,7 @@ export class SdkSessionRuntime {
   /**
    * 当前绑定的可用模型清单：只读该会话的模型目录，失败以 `modelsError` 表达，
    * 不返回伪造的空清单。展示名、上下文窗口与图片输入能力缺失时保持 null。
+   * 同时返回当前思考档位与该模型实际可用的档位；读取失败时两者为空，不伪造档位。
    */
   capabilities(bindingId: number): AgentCapabilities {
     const session = this.requireBoundSession(bindingId)
@@ -747,7 +769,18 @@ export class SdkSessionRuntime {
     } catch {
       modelsError = '无法读取当前会话的模型目录。'
     }
-    return { runtimeId: bindingId, models, modelsError }
+    // 思考档位与模型绑定：可用档位由模型目录的 reasoning 与 thinkingLevelMap 决定，
+    // 无推理模型只有 off；读取失败时退回空清单，页面按「不支持」不渲染控件，不伪造档位。
+    let thinkingLevel: ThinkingLevel | null = null
+    let availableThinkingLevels: ThinkingLevel[] = []
+    try {
+      thinkingLevel = session.thinkingLevel
+      availableThinkingLevels = session.getAvailableThinkingLevels()
+    } catch {
+      thinkingLevel = null
+      availableThinkingLevels = []
+    }
+    return { runtimeId: bindingId, models, modelsError, thinkingLevel, availableThinkingLevels }
   }
 
   /**

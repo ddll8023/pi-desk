@@ -1,4 +1,4 @@
-/** 渲染端 Runtime 状态、模型选择、Prompt、回退、手动压缩、投影同步与记忆注入审计的受限桥接入口；通信异常转换为安全的展示结果。 */
+/** 渲染端 Runtime 状态、模型与思考程度选择、Prompt、回退、手动压缩、投影同步与记忆注入审计的受限桥接入口；通信异常转换为安全的展示结果。 */
 import { cloneImageAnnotations } from '../../../../shared/image-annotation'
 import type {
   CapabilitiesResult,
@@ -13,6 +13,7 @@ import type {
   RuntimeRewindRequest,
   RuntimeRewindResult,
   RuntimeSetModelRequest,
+  RuntimeSetThinkingLevelRequest,
   RuntimeStatus,
   RuntimeTarget
 } from '../../../../shared/runtime-api'
@@ -147,6 +148,30 @@ export async function setRuntimeModel(request: RuntimeSetModelRequest): Promise<
     return {
       ok: false,
       error: { code: 'BRIDGE_CALL_FAILED', message: `模型切换桥接调用失败：${detail}` }
+    }
+  }
+}
+
+/**
+ * 切换目标实例当前会话的思考程度；成功返回刷新后的能力清单，实际生效档位以清单为准。
+ * 只传原始值，通信失败保留异常文本便于定位。
+ */
+export async function setRuntimeThinkingLevel(
+  request: RuntimeSetThinkingLevelRequest
+): Promise<CapabilitiesResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.setRuntimeThinkingLevel !== 'function') return unavailable()
+  try {
+    return await bridge.setRuntimeThinkingLevel({
+      runId: request.runId,
+      runtimeId: request.runtimeId,
+      level: request.level
+    })
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return {
+      ok: false,
+      error: { code: 'BRIDGE_CALL_FAILED', message: `思考程度切换桥接调用失败：${detail}` }
     }
   }
 }
