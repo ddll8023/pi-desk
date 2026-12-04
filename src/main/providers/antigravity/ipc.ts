@@ -1,10 +1,11 @@
 /**
  * Antigravity 插件 IPC 注册：只在插件未停用时由内置插件清单装配。
  *
- * 所有处理器统一复核可信主 frame 与单参数载荷边界，具体探测与进程生命周期交给 `antigravityManager`。
+ * 所有处理器统一复核可信主 frame 与参数边界，具体探测与进程生命周期交给 `antigravityManager`。
  */
 import type { IpcMainInvokeEvent } from 'electron'
 import {
+  ANTIGRAVITY_ACP_DIAGNOSTIC_CHANNEL,
   ANTIGRAVITY_LOGIN_CANCEL_CHANNEL,
   ANTIGRAVITY_LOGIN_START_CHANNEL,
   ANTIGRAVITY_QUOTA_CHANNEL,
@@ -13,6 +14,7 @@ import {
   isAntigravityQuotaRequest
 } from '../../../shared/antigravity-api'
 import type {
+  AntigravityAcpDiagnosticView,
   AntigravityIssueCode,
   AntigravityLoginStartPayload,
   AntigravityQuotaView,
@@ -27,6 +29,19 @@ function fail<T>(code: AntigravityIssueCode, message: string): AntigravityResult
 }
 
 export function registerAntigravityHandlers(pageUrl: string): void {
+  handle(
+    ANTIGRAVITY_ACP_DIAGNOSTIC_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AntigravityResult<AntigravityAcpDiagnosticView>> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return fail('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 0) {
+        return fail('INVALID_REQUEST', 'ACP 连接诊断不接受参数。')
+      }
+      return antigravityManager.diagnoseAcp()
+    }
+  )
+
   handle(
     ANTIGRAVITY_STATUS_CHANNEL,
     async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AntigravityResult<AntigravityStatusView>> => {

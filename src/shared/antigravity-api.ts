@@ -1,10 +1,11 @@
 /**
- * Google Antigravity 插件的跨进程契约：状态探测、订阅额度查询、登录控制与事件推送的通道、类型及运行时校验。
+ * Google Antigravity 插件的跨进程契约：状态、ACP 连接诊断、订阅额度、登录控制与事件推送。
  *
  * 凭据始终由本机官方 `agy` CLI 持有，不进 Pi 的 `auth.json` 与桌面配置；
  * 预加载层与主进程共用本文件声明的通道和校验函数，拒绝联合之外的错误码与未声明字段。
  */
 export const ANTIGRAVITY_STATUS_CHANNEL = 'desktop:antigravity-status'
+export const ANTIGRAVITY_ACP_DIAGNOSTIC_CHANNEL = 'desktop:antigravity-acp-diagnostic'
 export const ANTIGRAVITY_QUOTA_CHANNEL = 'desktop:antigravity-quota'
 export const ANTIGRAVITY_LOGIN_START_CHANNEL = 'desktop:antigravity-login-start'
 export const ANTIGRAVITY_LOGIN_CANCEL_CHANNEL = 'desktop:antigravity-login-cancel'
@@ -89,6 +90,22 @@ export interface AntigravityStatusView {
   readonly checkedAt: string
 }
 
+const ACP_DIAGNOSTIC_FAILURES = [
+  'cli-missing',
+  'sandbox-unavailable',
+  'start-failed',
+  'handshake-timeout',
+  'handshake-failed',
+  'invalid-response'
+] as const
+
+export type AntigravityAcpDiagnosticFailure = typeof ACP_DIAGNOSTIC_FAILURES[number]
+
+/** 仅反映一次隔离握手，不包含进程原文、登录状态或会话能力。 */
+export type AntigravityAcpDiagnosticView =
+  | { readonly state: 'ready' | 'incompatible-protocol'; readonly protocolVersion: number }
+  | { readonly state: AntigravityAcpDiagnosticFailure }
+
 export interface AntigravityQuotaView {
   readonly groups: readonly AntigravityQuotaGroup[]
   readonly account: AntigravityAccountInfo | null
@@ -134,6 +151,7 @@ export interface AntigravityLoginCancelRequest {
 
 export interface AntigravityApi {
   readonly getAntigravityStatus: () => Promise<AntigravityResult<AntigravityStatusView>>
+  readonly diagnoseAntigravityAcp: () => Promise<AntigravityResult<AntigravityAcpDiagnosticView>>
   readonly getAntigravityQuota: (force: boolean) => Promise<AntigravityResult<AntigravityQuotaView>>
   readonly startAntigravityLogin: () => Promise<AntigravityResult<AntigravityLoginStartPayload>>
   readonly cancelAntigravityLogin: (sessionId: string) => Promise<AntigravityResult<null>>
@@ -205,6 +223,16 @@ export function isAntigravityStatusView(value: unknown): value is AntigravitySta
   if (!isNullableString(value.cli.version)) return false
   if (value.login !== 'signed-in' && value.login !== 'signed-out' && value.login !== 'unknown') return false
   return isAccountInfo(value.account) && typeof value.checkedAt === 'string'
+}
+
+export function isAntigravityAcpDiagnosticView(value: unknown): value is AntigravityAcpDiagnosticView {
+  if (!isRecord(value)) return false
+  const { state, protocolVersion } = value
+  if (state === 'ready' || state === 'incompatible-protocol') {
+    return hasOnlyKeys(value, ['state', 'protocolVersion']) && typeof protocolVersion === 'number'
+      && Number.isSafeInteger(protocolVersion) && protocolVersion > 0
+  }
+  return hasOnlyKeys(value, ['state']) && ACP_DIAGNOSTIC_FAILURES.some(failure => state === failure)
 }
 
 export function isAntigravityQuotaView(value: unknown): value is AntigravityQuotaView {

@@ -1,10 +1,12 @@
-<!-- Google Antigravity 插件设置面板：展示扩展与 agy CLI 就绪状态、登录输出与授权链接，以及订阅额度。
+<!-- Google Antigravity 插件设置面板：展示扩展、CLI、手动 ACP 诊断、登录与订阅额度。
      凭据由本机官方 agy CLI 持有，不进入 Pi 的 auth.json；组件只在本次启动插件未停用时调用桌面桥接，
      不提供模型选择器（模型切换仍在会话输入区的既有选择器完成）。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import {
   ANTIGRAVITY_MIN_EXTENSION_VERSION,
+  type AntigravityAcpDiagnosticFailure,
+  type AntigravityAcpDiagnosticView,
   type AntigravityQuotaView,
   type AntigravityStatusView
 } from '../../../../shared/antigravity-api'
@@ -14,6 +16,7 @@ import AppButton from '../../ui/AppButton.vue'
 import AntigravityQuotaList from './AntigravityQuotaList.vue'
 import {
   cancelAntigravityLogin,
+  diagnoseAntigravityAcp,
   getAntigravityQuota,
   getAntigravityStatus,
   openAntigravityAuthUrl,
@@ -35,6 +38,10 @@ const installCliCommand = computed(() => (
 const status = shallowRef<AntigravityStatusView | null>(null)
 const statusLoading = ref(false)
 const statusError = ref<string | null>(null)
+
+const acpResult = shallowRef<AntigravityAcpDiagnosticView | null>(null)
+const acpLoading = ref(false)
+const acpError = ref<string | null>(null)
 
 const quota = shallowRef<AntigravityQuotaView | null>(null)
 const quotaLoading = ref(false)
@@ -95,6 +102,28 @@ const cliStateText = computed(() => {
   if (cli.state === 'ready') return `就绪（v${cli.version ?? '未知'}）`
   if (cli.state === 'outdated') return `版本过低（${cli.version ?? '未知'}，需 >= 1.5.18）`
   return '未找到 agy CLI'
+})
+
+const ACP_FAILURE_TEXT = {
+  'cli-missing': '未找到官方 agy CLI',
+  'sandbox-unavailable': '隔离启动器不可用或未能建立隔离',
+  'start-failed': '无法在隔离内启动 agy',
+  'handshake-timeout': 'ACP 握手超时',
+  'handshake-failed': 'ACP 握手未完成',
+  'invalid-response': 'ACP 响应无效'
+} satisfies Record<AntigravityAcpDiagnosticFailure, string>
+
+const acpStatusText = computed(() => {
+  if (acpLoading.value) return '正在进行隔离握手…'
+  if (acpError.value !== null) return acpError.value
+  const result = acpResult.value
+  if (result === null) return '尚未诊断'
+  if ('protocolVersion' in result) {
+    return result.state === 'ready'
+      ? `握手成功（协议版本 ${result.protocolVersion}），不代表已登录或可聊天`
+      : `ACP 协议不兼容（CLI 返回版本 ${result.protocolVersion}）`
+  }
+  return ACP_FAILURE_TEXT[result.state]
 })
 
 const loginStateText = computed(() => {
@@ -159,6 +188,18 @@ async function loadStatus(withQuota = true): Promise<void> {
   } else if (result.data.login === 'signed-out') {
     quota.value = null
   }
+}
+
+/** 只由诊断按钮触发；不参与常规状态与额度刷新。 */
+async function runAcpDiagnostic(): Promise<void> {
+  if (disabledAtStartup.value || acpLoading.value) return
+  acpLoading.value = true
+  acpError.value = null
+  const result = await diagnoseAntigravityAcp()
+  if (unmounted) return
+  acpLoading.value = false
+  acpResult.value = result.ok ? result.data : null
+  acpError.value = result.ok ? null : result.error.message
 }
 
 async function beginLogin(): Promise<void> {
@@ -276,6 +317,15 @@ onUnmounted(() => {
         <div class="settings-row">
           <span class="text-sm font-medium">官方 CLI（agy）</span>
           <span class="text-xs text-desk-muted">{{ cliStateText }}</span>
+        </div>
+        <div class="settings-row">
+          <div class="min-w-0 space-y-1">
+            <div class="text-sm font-medium">ACP 连接诊断</div>
+            <p class="text-xs text-desk-muted" role="status">{{ acpStatusText }}</p>
+          </div>
+          <AppButton variant="compact" :loading="acpLoading" @click="runAcpDiagnostic">
+            诊断连接
+          </AppButton>
         </div>
         <div class="settings-row">
           <span class="text-sm font-medium">登录状态</span>

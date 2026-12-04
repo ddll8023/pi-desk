@@ -1,17 +1,19 @@
 /**
- * Antigravity 插件的预加载桥接：暴露状态、额度、登录控制与输出/结束事件订阅。
+ * Antigravity 插件的预加载桥接：暴露状态、ACP 诊断、额度、登录控制与事件订阅。
  *
  * 所有跨进程返回与事件载荷均按共享契约运行时重建校验，通道未注册或异常统一映射为契约错误码。
  */
 import { ipcRenderer } from 'electron'
 import type { IpcRendererEvent } from 'electron'
 import {
+  ANTIGRAVITY_ACP_DIAGNOSTIC_CHANNEL,
   ANTIGRAVITY_LOGIN_CANCEL_CHANNEL,
   ANTIGRAVITY_LOGIN_DONE_EVENT,
   ANTIGRAVITY_LOGIN_OUTPUT_EVENT,
   ANTIGRAVITY_LOGIN_START_CHANNEL,
   ANTIGRAVITY_QUOTA_CHANNEL,
   ANTIGRAVITY_STATUS_CHANNEL,
+  isAntigravityAcpDiagnosticView,
   isAntigravityLoginCancelRequest,
   isAntigravityLoginDoneEvent,
   isAntigravityLoginOutputEvent,
@@ -22,6 +24,7 @@ import {
   isAntigravityStatusView
 } from '../shared/antigravity-api'
 import type {
+  AntigravityAcpDiagnosticView,
   AntigravityApi,
   AntigravityLoginDoneEvent,
   AntigravityLoginOutputEvent,
@@ -63,6 +66,15 @@ export const antigravityApi: AntigravityApi = {
       undefined,
       isAntigravityStatusView,
       '桌面接口返回了无法识别的 Antigravity 状态。'
+    )
+  },
+
+  diagnoseAntigravityAcp(): Promise<AntigravityResult<AntigravityAcpDiagnosticView>> {
+    return invokeChecked(
+      ANTIGRAVITY_ACP_DIAGNOSTIC_CHANNEL,
+      undefined,
+      isAntigravityAcpDiagnosticView,
+      '桌面接口返回了无法识别的 ACP 诊断结果。'
     )
   },
 

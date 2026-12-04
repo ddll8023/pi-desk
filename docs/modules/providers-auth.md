@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责模型设置页里的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目，以及默认模型、当前会话模型选择、对话页模型可见性（含扩展注册 provider 的只读行）、Codex 账户额度与 OpenCode Go 订阅额度查询；另承载设置页“插件 → Google Antigravity”的本机 `agy` CLI 状态探测、登录引导与订阅额度查询（独立于 `auth-helper`，不读写 `auth.json`）；订阅额度同时出现在“用量与额度”弹窗，仅当当前会话模型为 `antigravity-acp` 时展示。入口为设置页“模型”、设置页“插件 → Google Antigravity”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权、认证结果及会话重载由独立认证弹窗承载。
+负责模型设置页里的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目，以及默认模型、当前会话模型选择、对话页模型可见性（含扩展注册 provider 的只读行）、Codex 账户额度与 OpenCode Go 订阅额度查询；另承载设置页“插件 → Google Antigravity”的本机 `agy` CLI 状态探测、手动 ACP 连接诊断、登录引导与订阅额度查询（独立于 `auth-helper`，不读写 `auth.json`）；订阅额度同时出现在“用量与额度”弹窗，仅当当前会话模型为 `antigravity-acp` 时展示。入口为设置页“模型”、设置页“插件 → Google Antigravity”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权、认证结果及会话重载由独立认证弹窗承载。
 
 凭据、供应商定义、默认模型和桌面展示偏好是四类数据，页面按供应商聚合展示不代表它们共享存储。SDK 会话执行及资源重载由会话模块处理，SDK 安装由更新模块处理。
 
@@ -39,16 +39,16 @@
 | `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑弹层 |
 | `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换与候选项独立设为默认（排除 `antigravity-acp`） |
 | `src/main/providers/antigravity/agy-cli.ts` | 本机 `agy` CLI 定位、版本检查与只读命令执行 |
-| `src/main/providers/antigravity/acp-client.ts` | 官方 `agy` 的一次性 ACP 握手与能力协商；未接入产品调用链 |
+| `src/main/providers/antigravity/acp-client.ts` | 通过随包隔离启动器执行一次性 ACP 握手、能力协商与进程回收 |
 | `src/main/providers/antigravity/install-state.ts` | `pi-agy-acp` 就绪判定：优先取 Pi 声明包的已装版本，没有声明时检测随包副本与入口，低于下限判 `outdated` |
 | `src/main/providers/antigravity/package-install.ts` | 启动时将 `pi-agy-acp` 装为 Pi 包（`npm:pi-agy-acp`）的一次性编排与完成标记 |
 | `src/main/providers/antigravity/quota.ts` | `/usage` JSON 归一化、60s 内存缓存与 `stale` 回退 |
 | `src/main/providers/antigravity/login.ts` | `agy acp --login` 进程控制、输出与授权 URL 提取及轮询完成判定 |
-| `src/main/providers/antigravity/manager.ts` | Antigravity 状态、登录与额度统一编排及退出收尾 |
-| `src/main/providers/antigravity/ipc.ts` | Antigravity 插件 4 个 invoke 处理器（随 `antigravity` 插件启用装配） |
-| `src/shared/antigravity-api.ts` | Antigravity 状态、登录、额度与事件跨进程契约及校验 |
-| `src/renderer/src/providers/services/antigravity.ts` | Antigravity 渲染端桥接与外链打开封装 |
-| `src/renderer/src/providers/components/AntigravitySettingsSection.vue` | 设置页「插件 → Google Antigravity」状态、登录与额度面板 |
+| `src/main/providers/antigravity/manager.ts` | 编排 Antigravity 状态、手动 ACP 诊断、登录与额度，合并在途诊断并在应用退出时取消 |
+| `src/main/providers/antigravity/ipc.ts` | Antigravity 插件的可信主窗口 IPC 处理器（随插件启用装配） |
+| `src/shared/antigravity-api.ts` | Antigravity 状态、ACP 诊断、登录、额度与事件的跨进程契约及校验 |
+| `src/renderer/src/providers/services/antigravity.ts` | Antigravity 渲染端桥接（含手动 ACP 诊断）与外链打开封装 |
+| `src/renderer/src/providers/components/AntigravitySettingsSection.vue` | 设置页「插件 → Google Antigravity」状态、手动 ACP 诊断、登录与额度面板 |
 | `src/renderer/src/providers/components/AntigravityQuotaList.vue` | 设置页与会话「用量与额度」弹窗共用的 Antigravity 额度列表 |
 
 认证 Store、模型页编排、服务及辅助入口已读；子组件和配置管理的关联按调用与契约定位。登录方法和供应商支持范围来自运行期 SDK，不在本文固定枚举。
@@ -71,6 +71,7 @@
 | 查询 Codex 额度 | 用量与额度弹窗 → auth 服务 → IPC → AuthManager → 辅助进程 → 官方额度接口 | 展示快照仅在内存短期缓存；OAuth 续期仍由 SDK 管理 |
 | 查询 OpenCode Go 额度 | 用量与额度弹窗 → auth 服务 → IPC → AuthManager → 辅助进程 → 官方额度接口 | 展示快照仅在内存短期缓存；API Key 只由辅助进程从 SDK 解析 |
 | Antigravity 状态／登录／额度 | 插件面板／“用量与额度”弹窗（仅当前会话为 `antigravity-acp` 时）→ antigravity 服务 → IPC → AntigravityManager → 本机 `agy` CLI | 凭据由 `agy` 持有，状态与额度仅内存 60s 缓存 |
+| ACP 连接诊断 | 插件面板手动点击「诊断连接」→ 渲染端服务 → preload → IPC → AntigravityManager → 隔离启动器 → 本机 `agy` | 不缓存、不落盘；只回传诊断状态及适用的协议版本 |
 | 定义供应商 | 条目弹层 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；按单个 provider 修改 |
 | 探测端点模型 | 条目编辑弹窗 → models-config 服务 → IPC → ModelsConfigManager → 端点 `/models` 探测 | 仅在表单草稿填充，保存后写入 models.json |
 | 删除供应商 | 展开区危险操作 → 确认对话框 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；只删该 provider 的条目 |

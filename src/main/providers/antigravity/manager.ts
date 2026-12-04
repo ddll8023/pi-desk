@@ -1,5 +1,5 @@
 /**
- * Antigravity 能力主进程管理器：聚合安装态、CLI 状态、登录态探测（60s 缓存）、额度读取与登录编排。
+ * Antigravity 能力主进程管理器：聚合安装态、CLI 状态、手动 ACP 诊断、登录态探测与额度读取。
  *
  * 扩展安装态优先按 Pi 包声明报告（可独立更新），没有声明时退回随包副本；两者版本判断同一口径。
  *
@@ -7,6 +7,7 @@
  * 避免登录前缓存的 `signed-out` 遮蔽新会话状态。应用退出时统一收敛全部在途子进程。
  */
 import type {
+  AntigravityAcpDiagnosticView,
   AntigravityLoginDoneEvent,
   AntigravityLoginOutputEvent,
   AntigravityLoginStartPayload,
@@ -14,6 +15,7 @@ import type {
   AntigravityResult,
   AntigravityStatusView
 } from '../../../shared/antigravity-api'
+import { probeAgyAcp } from './acp-client'
 import { probeAgyCli, runAgyUsage, terminateActiveAgyCommands } from './agy-cli'
 import type { AgyCliProbe } from './agy-cli'
 import { readAntigravityExtensionState } from './install-state'
@@ -38,6 +40,8 @@ export class AntigravityManager {
     readonly expiresAt: number
   } | null = null
   private statusInFlight: Promise<AntigravityResult<AntigravityStatusView>> | null = null
+  private readonly acpShutdown = new AbortController()
+  private acpInFlight: Promise<AntigravityResult<AntigravityAcpDiagnosticView>> | null = null
   private generation = 0
   private readonly readDeclaredExtension: () => string | null
 
@@ -147,6 +151,32 @@ export class AntigravityManager {
     }
   }
 
+  /** 合并在途诊断，不缓存结果或改变登录、额度和扩展状态。 */
+  async diagnoseAcp(): Promise<AntigravityResult<AntigravityAcpDiagnosticView>> {
+    if (this.acpInFlight !== null) return this.acpInFlight
+    const task = (async (): Promise<AntigravityResult<AntigravityAcpDiagnosticView>> => {
+      try {
+        const result = await probeAgyAcp(this.acpShutdown.signal)
+        if (result.state === 'cancelled') {
+          return { ok: false, error: { code: 'BRIDGE_CALL_FAILED', message: '应用正在退出，ACP 诊断已取消。' } }
+        }
+        // 只复制展示字段，不转交运行时的版本字符串、能力或原始输出。
+        if ('protocolVersion' in result) {
+          return { ok: true, data: { state: result.state, protocolVersion: result.protocolVersion } }
+        }
+        return { ok: true, data: { state: result.state } }
+      } catch {
+        return { ok: false, error: { code: 'INTERNAL_ERROR', message: '无法执行 ACP 连接诊断。' } }
+      }
+    })()
+    this.acpInFlight = task
+    try {
+      return await task
+    } finally {
+      if (this.acpInFlight === task) this.acpInFlight = null
+    }
+  }
+
   async getQuota(force: boolean): Promise<AntigravityResult<AntigravityQuotaView>> {
     const extension = readAntigravityExtensionState(this.readDeclaredExtension())
     if (extension.state === 'missing') {
@@ -194,8 +224,9 @@ export class AntigravityManager {
     return this.loginRunner.cancel(sessionId)
   }
 
-  /** 应用退出前终止所有在途登录与额度查询子进程。 */
+  /** 应用退出前回收在途 ACP 诊断、登录与 CLI 查询进程。 */
   shutdown(): void {
+    this.acpShutdown.abort()
     this.loginRunner.shutdown()
     terminateActiveAgyCommands()
   }

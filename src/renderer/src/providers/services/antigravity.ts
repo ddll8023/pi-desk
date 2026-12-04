@@ -1,9 +1,10 @@
 /**
- * Antigravity 插件渲染端服务：封装 `window.desktop` 桥接调用、事件订阅与异常兜底。
+ * Antigravity 插件渲染端服务：封装状态、ACP 诊断、登录及额度的桌面桥接与异常兜底。
  *
  * 只向组件返回受校验的 `AntigravityResult`，桥接缺失或通道异常统一转化为可展示的契约错误。
  */
 import type {
+  AntigravityAcpDiagnosticView,
   AntigravityApi,
   AntigravityLoginDoneEvent,
   AntigravityLoginOutputEvent,
@@ -41,6 +42,16 @@ export async function getAntigravityStatus(): Promise<AntigravityResult<Antigrav
   if (bridge === null) return unavailable()
   try {
     return await bridge.getAntigravityStatus()
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+export async function diagnoseAntigravityAcp(): Promise<AntigravityResult<AntigravityAcpDiagnosticView>> {
+  const bridge = antigravityBridge()
+  if (bridge === null || typeof bridge.diagnoseAntigravityAcp !== 'function') return unavailable()
+  try {
+    return await bridge.diagnoseAntigravityAcp()
   } catch (error) {
     return callFailed(error)
   }
