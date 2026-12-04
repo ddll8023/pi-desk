@@ -10,14 +10,14 @@ import { prepareProductResources } from './product-resources'
 import { logHostTiming } from './host-timing'
 import type { MemoryConfigurationHolder } from './memory-configuration'
 import { ImageAnnotationContext } from './image-annotations'
-// 上一轮改动面按系统提示分段注入，与图片资料同用 before_agent_start，但不改输入与 transcript。
+// 上一轮改动面作为请求尾部 context 注入，不改输入与 transcript。
 import { createTurnFilesHintExtension } from './turn-files-hint'
 import { lastTurnWithWrites } from './turn-files-hint'
 import { PRODUCT_TOOLS_SECTION_KEY, productToolsSection } from './product-tools-hint'
 import { SubAgentControlRegistry } from './sub-agent/control'
 import { createSubAgentDelegationExtension } from './sub-agent/delegation-extension'
 import { createPresentCardExtension } from './present-card-extension'
-// 延续判定只用确定性信号；结论同时进提示分段与活动投影。
+// 延续判定只用确定性信号；结论进请求级 context 与活动投影。
 import { judgeContinuation } from './continuation-signal'
 // 标准模式的待办清单与写操作门禁；快速会话不注册。
 import { createTodoListExtension } from './todo-list'
@@ -87,12 +87,11 @@ function toLoadedMcpConfig(config: McpSessionConfig): LoadedMcpShape {
   } as unknown as LoadedMcpShape
 }
 
-/** 提示分段的名称与正文：只描述产出形态与整理要求，不重复授权规则。 */
+/** 静态模式分段与请求级需求理解正文：只描述产出形态与整理要求，不重复授权规则。 */
 const MODE_HINT_EXTENSION_NAME = 'execution-mode-hint'
 const TODO_LIST_EXTENSION_NAME = 'todo-list'
 const MODE_SECTION_KEY = 'execution-mode'
-const INTENT_SECTION_KEY = 'intent-summary'
-const CONTINUATION_SECTION_KEY = 'continuation-signal'
+const TURN_CONTEXT_CUSTOM_TYPE = 'runtime.turn-context.v1'
 const INTENT_SUMMARY_SECTION = '需求理解（本条优先于系统提示中「省略需求复述」「最短回答」的通用约定，因为整理是为了暴露歧义而不是重复措辞）：收到新任务先在回复开头用简短条目给出需求理解——目标、范围与不做项、输入里模糊或有多解之处、你采用的默认假设；随后在同一回合内紧接着给出本模式要求的产出形态，不停下等待单独确认。用户指出理解有误时以其纠正为准并重做后续产出。'
 const FAST_MODE_SECTION = '快速模式：需求理解之后直接给出逐文件执行清单并等待确认，不讨论方案与取舍；清单审批、运行与测试授权照常，判断与核查、任务范围边界不豁免。适合本模式：目标与写法都明确的单点修改、文案与样式微调、按既有模式重复的小改动。以下情况先说明并建议改用标准模式：存在多种实质取舍、接口或数据结构变更、涉及权限或安全语义、不可逆或高风险操作、预计跨多个文件联动；用户本次要求先出方案或写文档时按标准模式处理。'
 const STANDARD_MODE_SECTION = '标准模式：需求理解之后先给出方案与关键取舍，再给出逐文件执行清单；不跳过方案直接改动。'
@@ -1067,8 +1066,11 @@ export class SdkSessionRuntime {
         return created
       })()
       const extensionFactories: InlineExtension[] = [
-          // 需求理解、模式产出形态与延续判定各写一段；能力集差异由记忆配置、记忆工具裁剪与 Skill 集合承担。
+          // 执行模式留在静态提示分段，需求理解与延续判定走请求尾部 context；能力集差异由记忆配置、记忆工具裁剪与 Skill 集合承担。
           { name: MODE_HINT_EXTENSION_NAME, builtin: true, replaceable: true, factory: pi => {
+            let intentSummaryActive = false
+            let continuationContext: string | null = null
+            let requestTurnContext: string | null = null
             // 快速会话整组去掉记忆工具；专家工具范围再把范围外的工具移出激活集合，受保护工具始终补回。
             // 清单外的工具（内建提问、MCP 管理及以后新增的内建工具）不在专家范围里，一律保留。
             // 两处裁剪合并为一次 setActiveTools：各自调用会互相覆盖，最终激活集合就取决于执行顺序。
@@ -1105,20 +1107,35 @@ export class SdkSessionRuntime {
               if (productSection !== '') {
                 event.systemPromptOptions.sections[PRODUCT_TOOLS_SECTION_KEY] = productSection
               }
-              // 判定只在本轮算一次；无结论时不写分段，也不覆盖上一次展示。
+              // 判定只在本轮算一次；请求级消息在上下文尾部携带，不改写系统提示前缀。
               const verdict = judgeContinuation(event.prompt, lastTurnWithWrites(this.activityView))
-              // 延续轮只对齐增量，不再重复需求理解；新任务与无结论都注入，漏判不能成为跳过整理的理由。
-              if (verdict?.verdict !== 'continuation') {
-                event.systemPromptOptions.sections[INTENT_SECTION_KEY] = INTENT_SUMMARY_SECTION
-              }
+              // 保留原分段在会话内的持续语义；每次请求都从消息尾部提供最新有效状态。
+              if (verdict?.verdict !== 'continuation') intentSummaryActive = true
               if (verdict !== null) {
-                event.systemPromptOptions.sections[CONTINUATION_SECTION_KEY] = verdict.verdict === 'continuation'
+                continuationContext = verdict.verdict === 'continuation'
                   ? '延续判定：本轮是上一个任务的延续，只对齐增量要求，不重复已确认的需求与方案。'
                   : '延续判定：本轮是新任务，清理上一个任务未确认的假设与待决项，保留技术栈约定与全局偏好。'
                 // 该轮条目此时还没进分支，判定先暂存；投影在轮次出现时按条目 ID 归档并照常推送。
                 this.activity?.setPendingContinuation(verdict)
               }
+              requestTurnContext = [
+                ...(intentSummaryActive ? [INTENT_SUMMARY_SECTION] : []),
+                ...(continuationContext === null ? [] : [continuationContext])
+              ].join('\n')
               return undefined
+            })
+            pi.on('context', event => {
+              if (requestTurnContext === null) return undefined
+              return {
+                messages: [...event.messages, {
+                  role: 'custom' as const,
+                  customType: TURN_CONTEXT_CUSTOM_TYPE,
+                  content: requestTurnContext,
+                  display: false,
+                  details: { requestOnly: true, version: 1 },
+                  timestamp: Date.now()
+                }]
+              }
             })
           } },
           { name: 'codemode', factory: this.sdk.createCodemodeExtension(), builtin: true, replaceable: true },

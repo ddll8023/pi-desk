@@ -1,12 +1,12 @@
 /**
- * 团队任务账本：一个状态型工具、一份系统提示摘要，加一层按需回述。
+ * 团队任务账本：一个状态型工具、一份请求级摘要，加一层按需回述。
  *
  * 账本只存在工具结果的 `details` 里，随会话分支落盘：rewind 或 fork 之后自然回到当时那份，
  * 不需要额外同步或清理；重建从分支倒查最近一次 `team_board` 结果，压缩掉旧工具结果也能恢复。
  *
  * 只在团队模式的根会话注册：成员会话没有这个工具，任务状态因此只有一个写入方（团长）。
- * 摘要进独立的系统提示分段而不写进团队分段，避免两个扩展抢同一段文本的写入权；
- * 回述走 `context` 钩子按工具结果计数节流，间隔比待办清单稀疏，两条回述不会互相挤压。
+ * 摘要与回述都走 `context` 钩子，状态只追加到请求尾部，不改写系统提示前缀；
+ * 回述按工具结果计数节流，间隔比待办清单稀疏，两条回述不会互相挤压。
  */
 import type { ExtensionAPI, ExtensionFactory, SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { TeamBoardDetails } from '../shared/team-board-api'
@@ -27,8 +27,8 @@ import {
 } from '../shared/team-board-api'
 import type { TeamBoard, TeamBoardItem } from '../shared/team-board-api'
 
-/** 账本摘要段在系统提示里的键；与团队分段并列，按轮重写。 */
-export const TEAM_BOARD_SECTION_KEY = 'team-board'
+/** 请求级摘要与回述消息类型；仅在模型请求中出现，不进入会话记录。 */
+const SUMMARY_CUSTOM_TYPE = 'team-board.summary.v1'
 export const TEAM_BOARD_EXTENSION_NAME = 'team-board'
 
 /**
@@ -102,7 +102,7 @@ function statusMark(status: TeamBoardItem['status']): string {
   return TEAM_BOARD_STATUS_LABELS[status]
 }
 
-/** 一行摘要：目标截断到一句，状态计数按固定顺序给出，供系统提示逐轮使用。 */
+/** 一行摘要：目标截断到一句，状态计数按固定顺序给出，供请求级上下文使用。 */
 export function renderBoardSummary(board: TeamBoard): string {
   const counts = teamBoardCounts(board)
   const parts = TEAM_BOARD_STATUSES.filter(status => counts[status] > 0)
@@ -241,34 +241,32 @@ export function createTeamBoardExtension(options: {
       }
     })
 
-    /**
-     * 摘要段：每轮按账本重写，只给目标与各状态计数，具体条目留给回述与工具回执，
-     * 避免把整份账本每轮塞进系统提示。
-     */
-    pi.on('before_agent_start', (event, ctx) => {
-      const board = readTeamBoard(ctx.sessionManager.getBranch())
-      if (board === null) return undefined
-      event.systemPromptOptions.sections[TEAM_BOARD_SECTION_KEY] =
-        `${renderBoardSummary(board)}\n条目状态、依赖与验收项以 ${TEAM_BOARD_TOOL_NAME} 的最新一次提交为准。`
-      return undefined
-    })
-
-    /** 请求级回述：只在账本存在、且有未完成条目、本轮又走过整倍数个工具结果时追加。 */
+    /** 请求级摘要：每次模型请求把最新目标与状态计数追加到消息尾部，条目留给回述与工具回执。 */
     pi.on('context', (event, ctx) => {
       const branch = ctx.sessionManager.getBranch()
       const board = readTeamBoard(branch)
-      if (board === null || teamBoardOpenItems(board).length === 0) return undefined
-      const stale = countToolResultsSinceBoard(branch)
-      if (stale === null || stale === 0 || stale % RECITE_INTERVAL !== 0) return undefined
-      const reminder = {
+      if (board === null) return undefined
+      const summary = {
         role: 'custom' as const,
-        customType: RECITE_CUSTOM_TYPE,
-        content: `${RECITE_PREFIX}\n${renderBoardSummary(board)}\n${renderBoardOpenItems(board)}`,
+        customType: SUMMARY_CUSTOM_TYPE,
+        content: `${renderBoardSummary(board)}\n条目状态、依赖与验收项以 ${TEAM_BOARD_TOOL_NAME} 的最新一次提交为准。`,
         display: false,
         details: { requestOnly: true, version: 1 },
         timestamp: Date.now()
       }
-      return { messages: [...event.messages, reminder] }
+      const openItems = teamBoardOpenItems(board)
+      const stale = openItems.length === 0 ? null : countToolResultsSinceBoard(branch)
+      const shouldRecite = stale !== null && stale !== 0 && stale % RECITE_INTERVAL === 0
+      if (!shouldRecite) return { messages: [...event.messages, summary] }
+      const reminder = {
+        role: 'custom' as const,
+        customType: RECITE_CUSTOM_TYPE,
+        content: `${RECITE_PREFIX}\n${renderBoardOpenItems(board)}`,
+        display: false,
+        details: { requestOnly: true, version: 1 },
+        timestamp: Date.now()
+      }
+      return { messages: [...event.messages, summary, reminder] }
     })
   }
 }

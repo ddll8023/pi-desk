@@ -1,9 +1,9 @@
-/** 上一轮改动面以系统提示分段注入：只补文件事实，不改写用户输入，也不往 transcript 追加消息。 */
+/** 上一轮改动面以请求级 context 注入：只补文件事实，不改写用户输入，也不往 transcript 追加消息。 */
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import type { SessionActivity, SessionTurnFiles } from '../shared/runtime-api'
 
-/** 分段键同时是提示里的 XML 包裹名，保持短且不与既有分段重名。 */
-const SECTION_KEY = 'previous-turn-files'
+/** 请求级消息类型用于识别隐藏的上下文提示，不进入 transcript。 */
+const CUSTOM_TYPE = 'runtime.previous-turn-files.v1'
 
 /**
  * 取最近一次有写入的轮次。调用发生在用户轮次的 `before_agent_start`，本轮工具尚未执行，
@@ -28,17 +28,31 @@ function describe(turn: SessionTurnFiles): string {
 
 /**
  * 只补改动面，不摘要对话：上一轮正文已在历史消息里，重复注入只增加固定 token 与偏置。
- * 返回分段内容会让 Pi 按差异追加一次系统提示补丁，因此仅在确有改动时写入。
+ * 结果在用户轮次开始时固定，并在后续模型请求中追加到消息尾部，避免系统提示前缀变化。
  */
 export function createTurnFilesHintExtension(readView: () => SessionActivity | null): ExtensionFactory {
   return pi => {
+    let requestHint: string | null = null
     pi.on('before_agent_start', event => {
+      requestHint = null
       // 自定义消息触发的运行没有用户轮次，注入会把旧改动挂到无关请求上。
       if (event.messageType !== 'user') return undefined
       const turn = lastTurnWithWrites(readView())
-      if (turn === null) return undefined
-      event.systemPromptOptions.sections[SECTION_KEY] = describe(turn)
+      if (turn !== null) requestHint = describe(turn)
       return undefined
+    })
+    pi.on('context', event => {
+      if (requestHint === null) return undefined
+      return {
+        messages: [...event.messages, {
+          role: 'custom' as const,
+          customType: CUSTOM_TYPE,
+          content: requestHint,
+          display: false,
+          details: { requestOnly: true, version: 1 },
+          timestamp: Date.now()
+        }]
+      }
     })
   }
 }
