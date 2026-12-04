@@ -1,5 +1,5 @@
 <!-- 供应商清单行：展示当前状态、模型统计并承载展开区。
-     行头提供直接编辑或录入的快捷入口；展开区就地组织凭据、定义摘要与模型展示偏好。
+     行头提供直接编辑或录入的快捷入口；展开区就地组织凭据、定义摘要、模型参数与模型展示偏好。
      由扩展注册的 provider 没有凭据与 models.json 条目，这类行隐藏凭据与端点区块，只保留可见性。 -->
 <script lang="ts">
 import type { AuthMethod, AuthProviderStatus } from '../../../../shared/auth-api'
@@ -16,7 +16,7 @@ export interface ProviderRow {
   readonly modelCount: number
   /** 在对话页被隐藏的模型数。 */
   readonly hiddenCount: number
-  /** 是否在 models.json 里有自定义条目。 */
+  /** 是否在 models.json 里有供应商定义条目；只声明 `modelOverrides` 的覆盖条目不算。 */
   readonly custom: boolean
   /** models.json 条目是否已配置密钥；没有条目时为 false。 */
   readonly hasApiKey: boolean
@@ -37,6 +37,8 @@ export interface ProviderRow {
 import { computed } from 'vue'
 import { useRuntimeStore } from '../../sessions/stores/runtime'
 import AppButton from '../../ui/AppButton.vue'
+import { useModelsConfigStore } from '../stores/models-config'
+import ProviderContextWindowSection from './ProviderContextWindowSection.vue'
 import ProviderCredentialSection from './ProviderCredentialSection.vue'
 import ProviderEntrySummary from './ProviderEntrySummary.vue'
 import ProviderVisibilitySection from './ProviderVisibilitySection.vue'
@@ -76,9 +78,17 @@ const emit = defineEmits<{
   login: [method: AuthMethod]
   resumeAuth: []
   'refresh-models': []
+  editOverlay: []
 }>()
 
 const runtimeStore = useRuntimeStore()
+const modelsConfigStore = useModelsConfigStore()
+
+/** 该行的覆盖条目原文；自定义供应商与扩展 provider 不走覆盖层，返回 null。 */
+const overlayEntry = computed(() => {
+  if (props.row.custom || props.row.extensionProvided) return null
+  return modelsConfigStore.overlayEntries.find((entry) => entry.id === props.row.id) ?? null
+})
 
 /** 传给凭据区块的可用性来源：Runtime 能力就绪时是「已有模型的 Provider」，未就绪时为 null。 */
 const runtimeModelProviders = computed<ReadonlySet<string> | null>(() => {
@@ -202,6 +212,24 @@ function setAllVisible(visible: boolean): void {
           @create="emit('create')"
           @refresh-models="emit('refresh-models')"
         />
+      </section>
+
+      <section v-if="!row.extensionProvided && !row.custom" class="provider-detail-section">
+        <div class="provider-detail-section__heading">
+          <div class="provider-detail-section__heading-text">
+            <h3 class="provider-detail-section__title">模型参数</h3>
+            <span class="provider-detail-section__scope">仅影响本地估算与压缩判断</span>
+          </div>
+          <AppButton
+            v-if="overlayEntry !== null"
+            variant="compact"
+            :disabled="configBusy"
+            @click="emit('editOverlay')"
+          >
+            编辑覆盖 JSON
+          </AppButton>
+        </div>
+        <ProviderContextWindowSection :provider="row.id" :models="row.models" />
       </section>
 
       <section class="provider-detail-section">

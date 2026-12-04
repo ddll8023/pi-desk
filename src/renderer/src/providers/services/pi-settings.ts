@@ -1,5 +1,10 @@
-/** 封装 Pi 默认模型的读写桥接，重建普通载荷并保留桥接失败原因。 */
-import type { PiDefaultModelError, PiDefaultModelResult } from '../../../../shared/pi-settings-api'
+/** 封装 Pi 设置（默认模型、压缩预留）的读写桥接，重建普通载荷并保留桥接失败原因。 */
+import type {
+  PiCompactionResult,
+  PiCompactionSetRequest,
+  PiDefaultModelError,
+  PiDefaultModelResult
+} from '../../../../shared/pi-settings-api'
 import type { ModelIdentity } from '../../../../shared/runtime-api'
 
 function unavailable(): { ok: false; error: PiDefaultModelError } {
@@ -38,6 +43,33 @@ export async function setPiDefaultModel(model: ModelIdentity): Promise<PiDefault
       provider: model.provider,
       modelId: model.modelId
     })
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 读取压缩预留：全局值与该模型的覆盖值。 */
+export async function getPiCompaction(): Promise<PiCompactionResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.getPiCompaction !== 'function') return unavailable()
+  try {
+    return await bridge.getPiCompaction()
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 写入或清除某个模型的压缩预留；`null` 表示回到全局值。 */
+export async function setPiCompaction(
+  provider: string,
+  modelId: string,
+  reserveTokens: number | null
+): Promise<PiCompactionResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.setPiCompaction !== 'function') return unavailable()
+  const request: PiCompactionSetRequest = { provider, modelId, reserveTokens }
+  try {
+    return await bridge.setPiCompaction(request)
   } catch (error) {
     return callFailed(error)
   }

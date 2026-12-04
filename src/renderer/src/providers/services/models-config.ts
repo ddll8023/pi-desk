@@ -1,6 +1,6 @@
 /**
- * 自定义供应商（Pi 的 models.json）的渲染端调用入口：把桥接缺失与通信异常转换为安全的展示结果，
- * 并逐字段重建请求对象，避免响应式代理跨 contextBridge。
+ * Pi `models.json` 的渲染端调用入口：供应商条目的读取、保存与删除，以及内置模型的上下文窗口覆盖写入。
+ * 把桥接缺失与通信异常转换为安全的展示结果，并逐字段重建请求对象，避免响应式代理跨 contextBridge。
  */
 import type {
   ModelsConfigDeleteRequest,
@@ -8,7 +8,8 @@ import type {
   ModelsConfigFetchEndpointModelsRequest,
   ModelsConfigFetchEndpointModelsResult,
   ModelsConfigResult,
-  ModelsConfigSaveRequest
+  ModelsConfigSaveRequest,
+  ModelsConfigSetOverrideRequest
 } from '../../../../shared/models-config-api'
 
 function unavailable(): { ok: false; error: ModelsConfigError } {
@@ -72,6 +73,22 @@ export async function fetchEndpointModels(
   if (!bridge || typeof bridge.fetchEndpointModels !== 'function') return unavailable()
   try {
     return await bridge.fetchEndpointModels(request)
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 写入或清除某个模型的上下文窗口覆盖；`null` 表示回到目录值。 */
+export async function setModelsConfigOverride(
+  providerId: string,
+  modelId: string,
+  contextWindow: number | null
+): Promise<ModelsConfigResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.setModelsConfigOverride !== 'function') return unavailable()
+  const request: ModelsConfigSetOverrideRequest = { providerId, modelId, contextWindow }
+  try {
+    return await bridge.setModelsConfigOverride(request)
   } catch (error) {
     return callFailed(error)
   }

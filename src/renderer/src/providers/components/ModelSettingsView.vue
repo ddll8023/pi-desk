@@ -1,10 +1,12 @@
-<!-- 模型设置：以供应商为主线的一页，把「能不能用」（凭据）、「指向哪里与有哪些模型」（models.json 条目）
-     和「对话页显示哪些」（桌面端展示偏好）收在同一个供应商上下文里。
-     页面只做编排：清单行就地展开凭据与可见性，models.json 条目在弹窗里编辑；
+<!-- 模型设置：以供应商为主线的一页，把「能不能用」（凭据）、「指向哪里与有哪些模型」（models.json 条目）、
+     「本地按多大容量估算与何时压缩」（模型参数覆盖与压缩预算）和「对话页显示哪些」（桌面端展示偏好）
+     收在同一个供应商上下文里。
+     页面只做编排：清单行就地展开凭据、模型参数与可见性，models.json 条目在弹窗里编辑；
      登录输入与授权细节由页面级弹窗承载。
-     三份数据各由各自的存储提供：凭据由 Pi 保存在 auth.json（内容不回读到页面），
-     条目写 Pi 的 models.json，展示偏好写桌面端配置。
-     模型目录里出现的扩展 provider 不在前两份里，按只读行呈现：凭据与条目仍由扩展维护，
+     四份数据各由各自的存储提供：凭据由 Pi 保存在 auth.json（内容不回读到页面），
+     供应商条目与模型参数覆盖写 Pi 的 models.json（只声明 modelOverrides 的条目属覆盖层，
+     不进供应商清单），压缩预算写 settings.json，展示偏好写桌面端配置。
+     模型目录里出现的扩展 provider 不在上述存储里，按只读行呈现：凭据与条目仍由扩展维护，
      页面只提供对话页显示开关。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
@@ -370,6 +372,13 @@ function startEdit(row: ProviderRow): void {
   openEditor({ mode: 'edit', providerId: row.id, initialRawText: row.entry.json })
 }
 
+/** 打开覆盖条目的原始 JSON：覆盖层不是供应商定义，但同样经这个编辑器改整段条目。 */
+function startEditOverlay(row: ProviderRow): void {
+  const entry = modelsConfigStore.overlayEntries.find((item) => item.id === row.id)
+  if (entry === undefined) return
+  openEditor({ mode: 'edit', providerId: row.id, initialRawText: entry.json })
+}
+
 /** 保存成功：关掉弹窗并让刚保存的供应商就地展开；空闲时自动重新加载会话。 */
 async function onSaved(id: string): Promise<void> {
   notice.value = null
@@ -584,6 +593,7 @@ onUnmounted(() => {
             @edit="startEdit(row)"
             @create="startCreate(row.id)"
             @remove-entry="pendingDelete = row.id"
+            @edit-overlay="startEditOverlay(row)"
             @request-remove-credential="pendingCredentialRemoval = row.authStatus"
             @login="startAuth(row.authStatus, $event)"
             @resume-auth="resumeAuth"

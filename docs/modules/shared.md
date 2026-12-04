@@ -93,7 +93,7 @@
 
 | 文件 | 职责与已知使用者 |
 | --- | --- |
-| `src/main/shared/file-lock.ts` | Pi 配置写入的文件锁边界；供应商条目与默认模型管理使用 |
+| `src/main/shared/file-lock.ts` | Pi 配置写入的文件锁边界；供应商条目、模型参数覆盖、默认模型与压缩预算管理使用 |
 | `src/main/shared/external-url.ts` | 受控 http(s) 外链打开；主进程桌面外链接口及认证流程使用 |
 | `src/shared/desktop-api.ts` | 应用信息、外链请求及跨域基础错误；各域契约引用错误定义 |
 | `src/shared/dev-server.ts` | 从传入环境值解析开发端口；构建配置与主进程页面地址共用 |

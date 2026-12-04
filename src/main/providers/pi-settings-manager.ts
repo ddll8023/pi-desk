@@ -1,22 +1,27 @@
 /**
- * Pi 默认模型的唯一读写者：读写 Pi 的 `<agent-dir>/settings.json` 里的 `defaultProvider` 与
- * `defaultModel`，并把结果投影成页面契约（`shared/pi-settings-api.ts`）。
+ * Pi 设置的唯一读写者：读写 Pi 的 `<agent-dir>/settings.json` 里的 `defaultProvider`、
+ * `defaultModel` 与按模型覆盖的压缩预留（`compaction.modelOverrides`），并把结果投影成页面契约
+ * （`shared/pi-settings-api.ts`）。
  *
  * 边界：
- * - 只处理顶层 `defaultProvider` 与 `defaultModel` 两个键。settings.json 的其他键（主题、包声明、
- *   思考等级、changelog 版本等）一律原样保留；不读也不写 Pi 的其他配置文件
+ * - 只处理顶层 `defaultProvider`、`defaultModel` 与 `compaction.modelOverrides` 三处。settings.json 的其他键
+ *   （主题、包声明、思考等级、全局压缩值、changelog 版本等）一律原样保留；不读也不写 Pi 的其他配置文件
  *   （`models.json`、`auth.json`、`mcp.json`）。
  * - 写入是同目录临时文件加改名替换；写入前比对上次读盘记录的文件标识，磁盘被其他写入者
  *   （例如 Pi 进程自己）改过就放弃本次保存，不用过期内容覆盖它。新文件沿用原文件的权限位。
  * - 读-改-写整体在 `file-lock.ts` 的协作锁内完成，且锁内重新读盘：并发保存不会用同一份过期内容
  *   互相覆盖，两个桌面实例也不会交错。SDK 写 settings.json 时不取锁，外部写入仍靠文件标识比对发现。
  * - 文件存在但无法读取或解析时只报告错误并拒绝写入，绝不用空内容覆盖用户的文件。
- * - 校验只保证写入的是非空字符串；默认模型是否真实可用最终由 Pi 在加载时判定，这里不重算它的 schema。
+ * - 校验只保证写入的是非空字符串与正整数；值是否被 Pi 接受最终由加载时的 schema 判定，这里不重算它。
  */
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import type { ModelIdentity } from '../../shared/runtime-api'
-import type { PiDefaultModelErrorCode } from '../../shared/pi-settings-api'
+import type {
+  PiCompactionModelOverride,
+  PiCompactionSnapshot,
+  PiDefaultModelErrorCode
+} from '../../shared/pi-settings-api'
 import { FileLockError, withFileLock } from '../shared/file-lock'
 import { getPiAgentDir } from '../shared/pi-paths'
 
@@ -56,6 +61,42 @@ function readDefaultModel(parsed: Record<string, unknown> | null): ModelIdentity
   return { provider, modelId }
 }
 
+/** 与 Pi 一致：压缩覆盖的键是 `provider/modelId`。 */
+function compactionKey(provider: string, modelId: string): string {
+  return `${provider}/${modelId}`
+}
+
+function isEmptyRecord(value: Record<string, unknown>): boolean {
+  return Object.keys(value).length === 0
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+/** 投影压缩预算：全局值缺失时为 null，覆盖项只保留正整数预留值。 */
+function readCompaction(parsed: Record<string, unknown> | null): PiCompactionSnapshot {
+  if (parsed === null) return { reserveTokens: null, modelOverrides: [] }
+  const compaction: Record<string, unknown> = isRecord(parsed.compaction) ? parsed.compaction : {}
+  const raw = compaction.reserveTokens
+  const rawOverrides: Record<string, unknown> = isRecord(compaction.modelOverrides) ? compaction.modelOverrides : {}
+  const modelOverrides: PiCompactionModelOverride[] = []
+  for (const [key, value] of Object.entries(rawOverrides)) {
+    if (!isRecord(value) || !isPositiveInteger(value.reserveTokens)) continue
+    const slash = key.indexOf('/')
+    if (slash <= 0 || slash === key.length - 1) continue
+    modelOverrides.push({
+      provider: key.slice(0, slash),
+      modelId: key.slice(slash + 1),
+      reserveTokens: value.reserveTokens
+    })
+  }
+  return {
+    reserveTokens: typeof raw === 'number' && Number.isSafeInteger(raw) && raw >= 0 ? raw : null,
+    modelOverrides
+  }
+}
+
 export class PiSettingsManager {
   /** 上次读盘的结果与文件标识；写入前用它发现「磁盘在读取后被其他写入者改过」。 */
   private parsed: Record<string, unknown> | null = null
@@ -89,6 +130,55 @@ export class PiSettingsManager {
       })
     })
     return { provider: model.provider, modelId: model.modelId }
+  }
+
+  /**
+   * 读取压缩预算：全局 `compaction.reserveTokens` 与逐模型覆盖。
+   * 覆盖只投影正整数，形状不符的条目跳过，不猜造数值。
+   */
+  async getCompaction(): Promise<PiCompactionSnapshot> {
+    await this.read()
+    if (this.parseError !== null) throw new PiSettingsError('INTERNAL_ERROR', this.parseError)
+    return readCompaction(this.parsed)
+  }
+
+  /**
+   * 写入或清除某个模型的压缩预留：只动 `compaction.modelOverrides["provider/modelId"].reserveTokens`，
+   * 模型条目与 compaction 段里的其他字段原样保留；逐级清理空对象。
+   * `null` 表示删除覆盖，回到全局值。
+   */
+  async setCompactionReserve(
+    provider: string,
+    modelId: string,
+    reserveTokens: number | null
+  ): Promise<PiCompactionSnapshot> {
+    await this.withLock(async () => {
+      await this.read()
+      this.requireWritable()
+
+      const parsed: Record<string, unknown> = this.parsed ?? {}
+      const compaction: Record<string, unknown> = isRecord(parsed.compaction) ? { ...parsed.compaction } : {}
+      const currentOverrides = compaction.modelOverrides
+      const overrides: Record<string, unknown> = isRecord(currentOverrides) ? { ...currentOverrides } : {}
+      const key = compactionKey(provider, modelId)
+      const currentEntry = overrides[key]
+      if (currentEntry === undefined && reserveTokens === null) return
+      const entry: Record<string, unknown> = isRecord(currentEntry) ? { ...currentEntry } : {}
+
+      if (reserveTokens === null) delete entry.reserveTokens
+      else entry.reserveTokens = reserveTokens
+
+      if (isEmptyRecord(entry)) delete overrides[key]
+      else overrides[key] = entry
+      if (isEmptyRecord(overrides)) delete compaction.modelOverrides
+      else compaction.modelOverrides = overrides
+
+      const next: Record<string, unknown> = { ...parsed }
+      if (isEmptyRecord(compaction)) delete next.compaction
+      else next.compaction = compaction
+      await this.persist(next)
+    })
+    return readCompaction(this.parsed)
   }
 
   /** 解析失败时不允许写入：既不能拿空内容覆盖，也不能在一个已损坏的对象上做局部修改。 */

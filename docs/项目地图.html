@@ -650,12 +650,13 @@
         "id": "providers-auth",
         "name": "供应商与认证",
         "groupId": "model",
-        "summary": "供应商凭据与 OAuth 登录退出、Codex 与 OpenCode Go 账户额度查询、自定义 models.json 条目、默认模型与当前会话模型选择，以及对话页模型可见性。",
+        "summary": "供应商凭据与 OAuth 登录退出、Codex 与 OpenCode Go 账户额度查询、自定义 models.json 条目与内置模型参数覆盖、默认模型与当前会话模型选择，以及对话页模型可见性。",
         "features": [
           "认证状态、登录流程与提示回应",
           "复用已有凭据查询 Codex 与 OpenCode Go 账户额度，缓存与手动刷新",
           "认证辅助进程的 JSONL 通信与关闭",
           "自定义供应商条目的脱敏与单条保存",
+          "内置模型的上下文窗口覆盖与压缩触发比例配置",
           "默认模型定点写入与当前会话模型切换",
           "对话页模型可见性偏好"
         ],
@@ -667,14 +668,15 @@
           {"kind": "关键实现", "label": "OpenCode Go 额度查询", "path": "src/auth-helper/opencode-usage.ts"},
           {"kind": "关键实现", "label": "自定义供应商配置", "path": "src/main/providers/models-config-manager.ts"},
           {"kind": "界面入口", "label": "模型设置页", "path": "src/renderer/src/providers/components/ModelSettingsView.vue"},
+          {"kind": "界面入口", "label": "模型参数区块", "path": "src/renderer/src/providers/components/ProviderContextWindowSection.vue"},
           {"kind": "界面入口", "label": "聊天模型选择器", "path": "src/renderer/src/providers/components/RuntimeModelSelect.vue"}
         ],
         "resources": [
           {"name": "认证凭据", "owner": "官方 SDK（经认证辅助进程）", "lifecycle": "Pi agent 目录下的 auth.json；不将密钥快照回传页面"},
-          {"name": "自定义供应商与默认模型", "owner": "ModelsConfigManager / PiSettingsManager", "lifecycle": "Pi agent 目录下的 models.json 与 settings.json，按文件锁与基线写入"}
+          {"name": "供应商条目、模型参数覆盖与默认模型", "owner": "ModelsConfigManager / PiSettingsManager", "lifecycle": "Pi agent 目录下的 models.json（条目与 modelOverrides）与 settings.json（默认模型与压缩预算），按文件锁与基线写入"}
         ],
         "constraints": [
-          "凭据、供应商定义、默认模型与展示偏好是四类数据，不共享存储",
+          "凭据、供应商定义、模型参数覆盖、默认模型与压缩预算、展示偏好是五类数据，不共享存储",
           "默认模型保存不修改当前会话；当前模型切换不隐式改全局默认",
           "登录成功不意味着已有会话自动加载新凭据",
           "Codex 与 OpenCode Go 额度独立于当前会话模型；凭据留在辅助进程，查询依赖非公开接口",

@@ -1,4 +1,4 @@
-/** 供应商与认证的 IPC：认证状态、Codex 与 OpenCode Go 额度、云端模型目录刷新与登录流程（开始、应答、取消、打开授权地址、退出）、自定义供应商配置读写、Pi 默认模型读写。密钥只经登录应答单向提交，之后不保留任何副本。 */
+/** 供应商与认证的 IPC：认证状态、Codex 与 OpenCode Go 额度、云端模型目录刷新与登录流程（开始、应答、取消、打开授权地址、退出）、自定义供应商配置读写、内置模型上下文窗口覆盖、Pi 默认模型与压缩预算读写。密钥只经登录应答单向提交，之后不保留任何副本。 */
 
 import type { IpcMainInvokeEvent } from 'electron'
 import type { DesktopErrorCode } from '../../shared/desktop-api'
@@ -36,9 +36,11 @@ import {
   MODELS_CONFIG_FETCH_ENDPOINT_MODELS_CHANNEL,
   MODELS_CONFIG_GET_CHANNEL,
   MODELS_CONFIG_SAVE_PROVIDER_CHANNEL,
+  MODELS_CONFIG_SET_OVERRIDE_CHANNEL,
   isModelsConfigDeleteRequest,
   isModelsConfigFetchEndpointModelsRequest,
-  isModelsConfigSaveRequest
+  isModelsConfigSaveRequest,
+  isModelsConfigSetOverrideRequest
 } from '../../shared/models-config-api'
 import type {
   ModelsConfigErrorCode,
@@ -47,11 +49,14 @@ import type {
   ModelsConfigResult
 } from '../../shared/models-config-api'
 import {
+  PI_SETTINGS_GET_COMPACTION_CHANNEL,
   PI_SETTINGS_GET_DEFAULT_MODEL_CHANNEL,
+  PI_SETTINGS_SET_COMPACTION_CHANNEL,
   PI_SETTINGS_SET_DEFAULT_MODEL_CHANNEL,
+  isPiCompactionSetRequest,
   isPiDefaultModelSetRequest
 } from '../../shared/pi-settings-api'
-import type { PiDefaultModelResult } from '../../shared/pi-settings-api'
+import type { PiCompactionResult, PiDefaultModelResult } from '../../shared/pi-settings-api'
 import { ModelsConfigError } from './models-config-manager'
 import { PiSettingsError } from './pi-settings-manager'
 import { handle, isBoundedIdentifier } from '../ipc/dispatch'
@@ -77,6 +82,16 @@ export function piDefaultModelFailure(code: DesktopErrorCode, message: string): 
 export function piDefaultModelFailureOf(error: unknown, fallback: string): PiDefaultModelResult {
   if (error instanceof PiSettingsError) return piDefaultModelFailure(error.code, error.message)
   return piDefaultModelFailure('INTERNAL_ERROR', fallback)
+}
+
+export function piCompactionFailure(code: DesktopErrorCode, message: string): PiCompactionResult {
+  return { ok: false, error: { code, message } }
+}
+
+/** 压缩预算读写失败统一映射：已知错误保留自己的错误码与结论文本，其余按内部错误处理。 */
+export function piCompactionFailureOf(error: unknown, fallback: string): PiCompactionResult {
+  if (error instanceof PiSettingsError) return piCompactionFailure(error.code, error.message)
+  return piCompactionFailure('INTERNAL_ERROR', fallback)
 }
 
 /** 认证操作失败统一映射为共享契约的错误码；未知异常不向外暴露内部细节。 */
@@ -135,6 +150,45 @@ export function registerPiSettingsHandlers(pageUrl: string): void {
         return { ok: true, data: await piSettingsManager.setDefaultModel(model) }
       } catch (error) {
         return piDefaultModelFailureOf(error, '保存 Pi 默认模型时发生未预期的内部错误。')
+      }
+    }
+  )
+  handle(
+    PI_SETTINGS_GET_COMPACTION_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PiCompactionResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return piCompactionFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 0) {
+        return piCompactionFailure('INVALID_REQUEST', '压缩预算读取接口不接受参数。')
+      }
+      try {
+        return { ok: true, data: await piSettingsManager.getCompaction() }
+      } catch (error) {
+        return piCompactionFailureOf(error, '读取压缩预算时发生未预期的内部错误。')
+      }
+    }
+  )
+  handle(
+    PI_SETTINGS_SET_COMPACTION_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PiCompactionResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return piCompactionFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1) {
+        return piCompactionFailure('INVALID_REQUEST', '压缩预算写入接口只接受一个请求对象。')
+      }
+      const request = args[0]
+      if (!isPiCompactionSetRequest(request)) {
+        return piCompactionFailure('INVALID_REQUEST', '压缩预算必须是包含供应商、模型 ID 与预留值（或 null）的对象。')
+      }
+      try {
+        const data = await piSettingsManager.setCompactionReserve(
+          request.provider, request.modelId, request.reserveTokens
+        )
+        return { ok: true, data }
+      } catch (error) {
+        return piCompactionFailureOf(error, '保存压缩预算时发生未预期的内部错误。')
       }
     }
   )
@@ -222,6 +276,30 @@ export function registerModelsConfigHandlers(pageUrl: string): void {
           return { ok: false, error: { code: error.code, message: error.message } }
         }
         return { ok: false, error: { code: 'INTERNAL_ERROR', message: '探测端点模型时发生未预期的内部错误。' } }
+      }
+    }
+  )
+
+  handle(
+    MODELS_CONFIG_SET_OVERRIDE_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<ModelsConfigResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return modelsConfigFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1) {
+        return modelsConfigFailure('INVALID_REQUEST', '模型覆盖接口只接受一个请求对象。')
+      }
+      const request = args[0]
+      if (!isModelsConfigSetOverrideRequest(request)) {
+        return modelsConfigFailure('INVALID_REQUEST', '模型覆盖需要 providerId、modelId 与正整数或 null 的 contextWindow。')
+      }
+      try {
+        const data = await modelsConfigManager.setContextWindowOverride(
+          request.providerId, request.modelId, request.contextWindow
+        )
+        return { ok: true, data }
+      } catch (error) {
+        return modelsConfigFailureOf(error, '保存模型上下文窗口时发生未预期的内部错误。')
       }
     }
   )

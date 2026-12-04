@@ -1,11 +1,14 @@
 /**
- * 第三方自定义供应商的唯一读写者：读取 Pi 的 `<agent-dir>/models.json`、按单个条目新增或替换、
- * 删除条目，向端点探测可用模型列表，并把结果投影成页面契约（`shared/models-config-api.ts`）。
+ * Pi `models.json` 的唯一读写者：读取供应商条目与内置模型的参数覆盖、按单个条目新增或替换、删除条目、
+ * 写入或清除某个模型的上下文窗口覆盖，向端点探测可用模型列表，并把结果投影成页面契约
+ * （`shared/models-config-api.ts`）。
  *
  * 边界：
  * - 只处理顶层 `providers` 映射。其他顶层键、其他供应商条目、以及被编辑条目里未涉及的字段
- *   （`modelOverrides`、`compat`、`thinkingLevelMap`、`cost` 等）一律原样保留；不读也不写 Pi 的
+ *   （`compat`、`thinkingLevelMap`、`cost` 等）一律原样保留；不读也不写 Pi 的
  *   其他配置文件（`settings.json`、`auth.json`、`mcp.json`）。
+ * - 只声明了 `modelOverrides` 的条目属于覆盖层：单独投影为 `overlays`，不进供应商清单，
+ *   避免内置 provider 因此被当成自定义供应商。
  * - 凭据边界：回传前把 `apiKey` 与 `headers` 的值替换为哨兵，保存时按位置还原为磁盘上的原值。
  *   本模块不把密钥写进日志、错误文本或页面快照。
  * - 写入是同目录临时文件加改名替换；写入前比对上次读盘记录的文件标识，磁盘被其他写入者改过
@@ -22,10 +25,16 @@ import type {
   ModelsConfigErrorCode,
   ModelsConfigFetchedModel,
   ModelsConfigFetchEndpointModelsRequest,
+  ModelsConfigModelOverride,
+  ModelsConfigOverlayEntry,
   ModelsConfigProvider,
   ModelsConfigSnapshot
 } from '../../shared/models-config-api'
-import { MODELS_CONFIG_MAX_PROVIDERS, MODELS_CONFIG_SECRET_SENTINEL } from '../../shared/models-config-api'
+import {
+  MODELS_CONFIG_MAX_OVERLAYS,
+  MODELS_CONFIG_MAX_PROVIDERS,
+  MODELS_CONFIG_SECRET_SENTINEL
+} from '../../shared/models-config-api'
 import { FileLockError, withFileLock } from '../shared/file-lock'
 import { getPiAgentDir } from '../shared/pi-paths'
 
@@ -118,17 +127,67 @@ function validateEntry(value: unknown): string | null {
   return null
 }
 
-/** 从解析结果里投影出页面需要的供应商条目；形状不符的条目跳过，不猜造。 */
+/** 只有这些键都不存在时，`modelOverrides` 条目才是纯覆盖层，而不是供应商定义。 */
+const PROVIDER_DEFINITION_KEYS = [
+  'name', 'baseUrl', 'api', 'apiKey', 'headers', 'oauth', 'models', 'compat', 'authHeader'
+] as const
+
+function isEmptyRecord(value: Record<string, unknown>): boolean {
+  return Object.keys(value).length === 0
+}
+
+/** 条目是否只声明了模型参数覆盖：这类条目不得进供应商清单，否则内置 provider 会被当自定义条目。 */
+function isOverlayOnlyEntry(entry: Record<string, unknown>): boolean {
+  if (!isRecord(entry.modelOverrides)) return false
+  return PROVIDER_DEFINITION_KEYS.every((key) => entry[key] === undefined)
+}
+
+/** 投影一个条目的 `modelOverrides`；只保留页面需要的窗口值，其余覆盖字段留在原始条目里。 */
+function readModelOverrides(providerId: string, entry: Record<string, unknown>): ModelsConfigModelOverride[] {
+  const raw = entry.modelOverrides
+  if (!isRecord(raw)) return []
+  const overlays: ModelsConfigModelOverride[] = []
+  for (const [modelId, value] of Object.entries(raw)) {
+    if (!isRecord(value)) continue
+    const window = value.contextWindow
+    overlays.push({
+      providerId,
+      modelId,
+      contextWindow: typeof window === 'number' && Number.isFinite(window) && window > 0 ? window : null
+    })
+  }
+  return overlays
+}
+
+/**
+ * 从解析结果里投影出页面需要的供应商条目；形状不符的条目跳过，不猜造。
+ * 纯覆盖条目单独进 `overlays`，不参与供应商清单与数量上限。
+ */
 function readProviders(
   parsed: Record<string, unknown> | null
-): { readonly entries: readonly ModelsConfigProvider[]; readonly truncated: boolean } {
+): {
+  readonly entries: readonly ModelsConfigProvider[]
+  readonly overlays: readonly ModelsConfigModelOverride[]
+  readonly overlayEntries: readonly ModelsConfigOverlayEntry[]
+  readonly truncated: boolean
+} {
   const raw = parsed === null ? undefined : parsed.providers
-  if (!isRecord(raw)) return { entries: [], truncated: false }
+  if (!isRecord(raw)) return { entries: [], overlays: [], overlayEntries: [], truncated: false }
 
   const entries: ModelsConfigProvider[] = []
+  const overlays: ModelsConfigModelOverride[] = []
+  const overlayEntries: ModelsConfigOverlayEntry[] = []
   let truncated = false
   for (const [id, value] of Object.entries(raw)) {
     if (!isRecord(value)) continue
+    if (isOverlayOnlyEntry(value)) {
+      if (overlays.length < MODELS_CONFIG_MAX_OVERLAYS) overlays.push(...readModelOverrides(id, value))
+      else truncated = true
+      if (overlayEntries.length < MODELS_CONFIG_MAX_PROVIDERS) {
+        overlayEntries.push({ id, json: JSON.stringify(maskSecrets(value), null, 2) })
+      } else truncated = true
+      continue
+    }
     if (entries.length >= MODELS_CONFIG_MAX_PROVIDERS) {
       truncated = true
       break
@@ -143,7 +202,7 @@ function readProviders(
       )).length
     })
   }
-  return { entries, truncated }
+  return { entries, overlays, overlayEntries, truncated }
 }
 
 export class ModelsConfigManager {
@@ -184,7 +243,9 @@ export class ModelsConfigManager {
 
       const currentProviders = this.parsed === null ? undefined : this.parsed.providers
       const providers: Record<string, unknown> = isRecord(currentProviders) ? { ...currentProviders } : {}
-      providers[providerId] = entry
+      // 空条目在 Pi 里没有含义，也不该以内置 provider 的身份出现在供应商清单里：保存空对象等于删除。
+      if (isEmptyRecord(entry)) delete providers[providerId]
+      else providers[providerId] = entry
       await this.persist({ ...(this.parsed ?? {}), providers })
       return this.snapshot()
     })
@@ -202,6 +263,48 @@ export class ModelsConfigManager {
       const providers: Record<string, unknown> = { ...current }
       delete providers[providerId]
       await this.persist({ ...(this.parsed ?? {}), providers })
+      return this.snapshot()
+    })
+  }
+
+  /**
+   * 写入或清除某个模型的上下文窗口覆盖。
+   * 只动 `providers[providerId].modelOverrides[modelId].contextWindow`，其余字段与条目原样保留；
+   * 逐级清理空对象，避免在文件里留下空壳条目。
+   */
+  async setContextWindowOverride(
+    providerId: string,
+    modelId: string,
+    contextWindow: number | null
+  ): Promise<ModelsConfigSnapshot> {
+    return this.withLock(async () => {
+      await this.read()
+      this.requireWritable()
+
+      const parsed: Record<string, unknown> = this.parsed ?? {}
+      const currentProviders = parsed.providers
+      const providers: Record<string, unknown> = isRecord(currentProviders) ? { ...currentProviders } : {}
+      const currentEntry = providers[providerId]
+      if (currentEntry === undefined && contextWindow === null) return this.snapshot()
+      const entry: Record<string, unknown> = isRecord(currentEntry) ? { ...currentEntry } : {}
+
+      const currentOverrides = entry.modelOverrides
+      const overrides: Record<string, unknown> = isRecord(currentOverrides) ? { ...currentOverrides } : {}
+      const currentModel = overrides[modelId]
+      const model: Record<string, unknown> = isRecord(currentModel) ? { ...currentModel } : {}
+
+      if (contextWindow === null) delete model.contextWindow
+      else model.contextWindow = contextWindow
+
+      if (isEmptyRecord(model)) delete overrides[modelId]
+      else overrides[modelId] = model
+      if (isEmptyRecord(overrides)) delete entry.modelOverrides
+      else entry.modelOverrides = overrides
+
+      if (isEmptyRecord(entry)) delete providers[providerId]
+      else providers[providerId] = entry
+
+      await this.persist({ ...parsed, providers })
       return this.snapshot()
     })
   }
@@ -279,10 +382,18 @@ export class ModelsConfigManager {
   private snapshot(): ModelsConfigSnapshot {
     const file = this.filePath()
     if (this.parseError !== null) {
-      return { filePath: file, exists: this.exists, providers: [], parseError: this.parseError, truncated: false }
+      return {
+        filePath: file,
+        exists: this.exists,
+        providers: [],
+        overlays: [],
+        overlayEntries: [],
+        parseError: this.parseError,
+        truncated: false
+      }
     }
-    const { entries, truncated } = readProviders(this.parsed)
-    return { filePath: file, exists: this.exists, providers: entries, parseError: null, truncated }
+    const { entries, overlays, overlayEntries, truncated } = readProviders(this.parsed)
+    return { filePath: file, exists: this.exists, providers: entries, overlays, overlayEntries, parseError: null, truncated }
   }
 
   /** 文件标识；文件不存在返回 null。只用于发现外部写入，不参与内容校验。 */
