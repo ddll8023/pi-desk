@@ -1,4 +1,4 @@
-/** 项目登记与项目文件的 IPC：目录选择、列表、添加、移除、切换当前项目，以及文件检索、目录列举与监听、条目路径解析、显示与删除（移入废纸篓）、文件内容读写、HTML 隔离预览、Markdown 文档与图片导入。所有入口先校验调用者，再逐字段校验载荷。 */
+/** 项目登记与项目文件的 IPC：目录选择、列表、添加、移除、切换当前项目，以及文件检索、目录列举与监听、条目路径解析、显示、用默认应用打开与删除（移入废纸篓）、文件内容读写、HTML 隔离预览、Markdown 文档与图片导入。所有入口先校验调用者，再逐字段校验载荷。 */
 
 import { BrowserWindow } from 'electron'
 import { ProjectMarkdownAssets } from './project-markdown-assets'
@@ -31,6 +31,7 @@ import {
   PROJECT_DIRECTORY_WATCH_CHANNEL,
   PROJECT_ENTRY_RESOLVE_CHANNEL,
   PROJECT_ENTRY_REVEAL_CHANNEL,
+  PROJECT_ENTRY_OPEN_CHANNEL,
   PROJECT_ENTRY_DELETE_CHANNEL,
   PROJECT_FILE_READ_CHANNEL,
   PROJECT_FILE_SEARCH_CHANNEL,
@@ -52,6 +53,7 @@ import type {
   ProjectDirectoryWatchResult,
   ProjectEntryPathResult,
   ProjectEntryRevealResult,
+  ProjectEntryOpenResult,
   ProjectEntryDeleteResult,
   ProjectFileReadResult,
   ProjectFileSearchResult,
@@ -91,6 +93,10 @@ export function projectEntryPathFailure(code: DesktopErrorCode, message: string)
 }
 
 export function projectEntryRevealFailure(code: DesktopErrorCode, message: string): ProjectEntryRevealResult {
+  return { ok: false, error: { code, message } }
+}
+
+export function projectEntryOpenFailure(code: DesktopErrorCode, message: string): ProjectEntryOpenResult {
   return { ok: false, error: { code, message } }
 }
 
@@ -336,6 +342,20 @@ export function registerProjectFileHandlers(pageUrl: string): void {
       }
       const request = args[0]
       return scopedFile(request, 'read', context => projectDirectory.revealEntry(context, request.path))
+    }
+  )
+
+  handle(
+    PROJECT_ENTRY_OPEN_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<ProjectEntryOpenResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return projectEntryOpenFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isProjectEntryPathRequest(args[0])) {
+        return projectEntryOpenFailure('INVALID_REQUEST', '用默认应用打开只接受一个项目内相对路径请求。')
+      }
+      const request = args[0]
+      return scopedFile(request, 'read', context => projectDirectory.openEntry(context, request.path))
     }
   )
 

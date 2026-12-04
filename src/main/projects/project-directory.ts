@@ -1,12 +1,13 @@
 /**
- * 项目目录单层读取、条目路径解析与安全删除：为右侧面板的文件树提供「一层目录的条目」，
- * 把相对条目路径还原为绝对路径，并将指定条目移入系统废纸篓。
+ * 项目目录单层读取、条目路径解析、用系统默认应用打开与安全删除：为右侧面板的文件树提供「一层目录的条目」，
+ * 把相对条目路径还原为绝对路径，并将指定条目移入系统废纸篓或交给系统文件关联打开。
  *
  * 执行根来自调用方传入的已授权工作区上下文，页面只给相对路径；读取与解析前用 realpath 复核
  * 目标仍在该工作区内，条目符号链接不作为其指向的目标展开。列举只回传条目名与类型：不读文件内容、
  * 不递归、不做 git 过滤（只跳过 `.git`），单层条目超过上限时截断并如实标记。
  * 解析只对父目录做 realpath：最后一段按原名拼回，因此符号链接条目解析为链接本身而不是它指向的目标；
- * 复制路径不需要条目仍存在，在文件管理器中显示与删除则先 `lstat` 确认存在，否则回可展示的原因；
+ * 复制路径不需要条目仍存在，在文件管理器中显示、用默认应用打开与删除则先 `lstat` 确认存在，否则回可展示的原因；
+ * 打开交给 Electron 的 shell.openPath，由操作系统的文件关联决定实际程序，产品不探测也不指定 WPS / Word；
  * 删除通过 Electron 的 shell.trashItem 移入系统废纸篓，并拒绝删除工作区执行根自身。
  * 目录不存在、不可读、越界与条目已删除都回可展示的原因，由界面就近提示。
  */
@@ -14,6 +15,7 @@ import type { Dirent } from 'node:fs'
 import { lstat, readdir, realpath } from 'node:fs/promises'
 import { join } from 'node:path'
 import { shell } from 'electron'
+import type { DesktopError } from '../../shared/desktop-api'
 import { PROJECT_DIRECTORY_ENTRY_LIMIT } from '../../shared/project-file-api'
 import { workspaceTarget } from '../../shared/workspace-api'
 import type { WorkspaceContext } from '../../shared/workspace-api'
@@ -22,6 +24,7 @@ import type {
   ProjectDirectoryEntryKind,
   ProjectDirectoryListResult,
   ProjectEntryDeleteResult,
+  ProjectEntryOpenResult,
   ProjectEntryPathResult,
   ProjectEntryRevealResult
 } from '../../shared/project-file-api'
@@ -29,6 +32,9 @@ import { isInsideRoot, normalizeRelativeDirectory, readFailureMessage, resolvePr
 
 /** 只跳过版本库目录：其余条目（含 dotfiles）都如实展示，gitignore 过滤留到后续按开关处理。 */
 const SKIPPED_DIRECTORIES = new Set(['.git'])
+
+/** 存在性查证的统一结果：成功只需继续；失败直接作为各动作的可展示原因回传。 */
+type EntryExistence = { readonly ok: true } | { readonly ok: false; readonly error: DesktopError }
 
 export class ProjectDirectoryReader {
   /**
@@ -43,6 +49,23 @@ export class ProjectDirectoryReader {
   }
 
   /**
+   * 确认条目仍在磁盘上：显示、用默认应用打开与删除都以它为前提，
+   * 共用同一份提示与错误码，避免三个动作各自维护一套文案。lstat 不跟随链接。
+   */
+  private async ensureEntryExists(absolutePath: string, relativePath: string): Promise<EntryExistence> {
+    try {
+      await lstat(absolutePath)
+    } catch (error) {
+      const code = typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined
+      if (code === 'ENOENT') {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: `文件不存在，可能已被移动或删除：${relativePath}` } }
+      }
+      return { ok: false, error: { code: 'INTERNAL_ERROR', message: `无法读取文件信息：${relativePath}` } }
+    }
+    return { ok: true }
+  }
+
+  /**
    * 在系统文件管理器中显示一个条目：解析通过且条目仍存在时交给 Electron 的 `showItemInFolder`，
    * 它只定位并选中条目，不打开文件。
    */
@@ -50,20 +73,35 @@ export class ProjectDirectoryReader {
     const root = context.rootPath
     const resolved = await resolveProjectEntryAbsolute(root, path)
     if (!resolved.ok) return resolved
-    try {
-      // lstat 不跟随链接：指向已删除目标的符号链接本身仍然可以被定位。
-      await lstat(resolved.absolutePath)
-    } catch (error) {
-      const code = typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined
-      if (code === 'ENOENT') {
-        return { ok: false, error: { code: 'INVALID_REQUEST', message: `文件不存在，可能已被移动或删除：${resolved.relativePath}` } }
-      }
-      return { ok: false, error: { code: 'INTERNAL_ERROR', message: `无法读取文件信息：${resolved.relativePath}` } }
-    }
+    const exists = await this.ensureEntryExists(resolved.absolutePath, resolved.relativePath)
+    if (!exists.ok) return exists
     try {
       shell.showItemInFolder(resolved.absolutePath)
     } catch {
       return { ok: false, error: { code: 'INTERNAL_ERROR', message: `无法在文件管理器中显示：${resolved.relativePath}` } }
+    }
+    return { ok: true }
+  }
+
+  /**
+   * 用系统默认应用打开一个条目：解析通过且条目仍存在时交给 Electron 的 `shell.openPath`。
+   * 实际程序完全由操作系统的文件关联决定（默认是 WPS 就用 WPS，是 Word 就用 Word），
+   * 产品不探测、不记录也不替用户选择；`openPath` 用非空字符串回报失败原因。
+   */
+  async openEntry(context: WorkspaceContext, path: string): Promise<ProjectEntryOpenResult> {
+    const root = context.rootPath
+    const resolved = await resolveProjectEntryAbsolute(root, path)
+    if (!resolved.ok) return resolved
+    const exists = await this.ensureEntryExists(resolved.absolutePath, resolved.relativePath)
+    if (!exists.ok) return exists
+    let reason: string
+    try {
+      reason = await shell.openPath(resolved.absolutePath)
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error)
+    }
+    if (reason !== '') {
+      return { ok: false, error: { code: 'INTERNAL_ERROR', message: `无法用系统默认应用打开：${resolved.relativePath}（${reason}）` } }
     }
     return { ok: true }
   }
@@ -79,15 +117,8 @@ export class ProjectDirectoryReader {
     if (resolved.relativePath === '' || resolved.relativePath === '.') {
       return { ok: false, error: { code: 'INVALID_REQUEST', message: '不允许删除项目根目录。' } }
     }
-    try {
-      await lstat(resolved.absolutePath)
-    } catch (error) {
-      const code = typeof error === 'object' && error !== null ? (error as NodeJS.ErrnoException).code : undefined
-      if (code === 'ENOENT') {
-        return { ok: false, error: { code: 'INVALID_REQUEST', message: `文件不存在，可能已被移动或删除：${resolved.relativePath}` } }
-      }
-      return { ok: false, error: { code: 'INTERNAL_ERROR', message: `无法读取文件信息：${resolved.relativePath}` } }
-    }
+    const exists = await this.ensureEntryExists(resolved.absolutePath, resolved.relativePath)
+    if (!exists.ok) return exists
     try {
       await shell.trashItem(resolved.absolutePath)
     } catch (error) {

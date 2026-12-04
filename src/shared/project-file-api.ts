@@ -1,7 +1,7 @@
 /**
- * 定义项目文件检索、单层目录列举、目录监听、条目路径解析、条目删除（移入系统废纸篓）与文件内容读写的 IPC 契约及跨进程响应校验。
+ * 定义项目文件检索、单层目录列举、目录监听、条目路径解析、用系统默认应用打开、条目删除（移入系统废纸篓）与文件内容读写的 IPC 契约及跨进程响应校验。
  * 文件、目录、搜索和预览均固定已登记项目及工作区身份；绝对路径与越界路径由主进程拒绝；
- * 需要绝对路径时（复制、写入终端、在文件管理器中显示）一律由主进程解析后回传，页面不自行拼接。
+ * 需要绝对路径时（复制、写入终端、在文件管理器中显示、用系统默认应用打开）一律由主进程解析后回传，页面不自行拼接。
  * 普通文件读返回文本、图片、电子表格、文档（PDF/DOCX/DOC）或「不支持」，保存只接受文本并带回磁盘基线；图片导入走独立受限通道，不暴露任意二进制写入。
  * HTML 预览只登记文档快照与隔离容器身份，资源固定在文档所属工作区内提供，不落盘草稿。
  * 目录监听是本契约里唯一的推送通道：页面提交「已加载的目录集合」，主进程只回报这些层里发生的变化。
@@ -14,6 +14,7 @@ export const PROJECT_FILE_SEARCH_CHANNEL = 'desktop:project-file-search'
 export const PROJECT_DIRECTORY_LIST_CHANNEL = 'desktop:project-directory-list'
 export const PROJECT_ENTRY_RESOLVE_CHANNEL = 'desktop:project-entry-resolve'
 export const PROJECT_ENTRY_REVEAL_CHANNEL = 'desktop:project-entry-reveal'
+export const PROJECT_ENTRY_OPEN_CHANNEL = 'desktop:project-entry-open'
 export const PROJECT_ENTRY_DELETE_CHANNEL = 'desktop:project-entry-delete'
 export const PROJECT_FILE_READ_CHANNEL = 'desktop:project-file-read'
 export const PROJECT_FILE_WRITE_CHANNEL = 'desktop:project-file-write'
@@ -166,6 +167,14 @@ export type ProjectEntryPathResult =
 
 /** 在系统文件管理器中显示条目；成功不回传数据，失败带可展示的原因。 */
 export type ProjectEntryRevealResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly error: DesktopError }
+
+/**
+ * 用系统默认应用打开条目；成功不回传数据，失败带可展示的原因。
+ * 实际使用哪个程序由操作系统的文件关联决定，契约不指定也不探测具体应用。
+ */
+export type ProjectEntryOpenResult =
   | { readonly ok: true }
   | { readonly ok: false; readonly error: DesktopError }
 
@@ -417,6 +426,8 @@ export interface ProjectFileApi {
   readonly resolveProjectEntryPath: (request: ProjectEntryPathRequest) => Promise<ProjectEntryPathResult>
   /** 在系统文件管理器中显示一个项目内条目；条目已不存在时回可展示的原因。 */
   readonly revealProjectEntry: (request: ProjectEntryPathRequest) => Promise<ProjectEntryRevealResult>
+  /** 用系统默认应用打开一个项目内条目；实际程序由系统文件关联决定（默认是 WPS 就用 WPS）。 */
+  readonly openProjectEntry: (request: ProjectEntryPathRequest) => Promise<ProjectEntryOpenResult>
   /** 删除项目内文件或目录（移入系统废纸篓）；条目不存在或删除失败时回可展示的原因。 */
   readonly deleteProjectEntry: (request: ProjectEntryPathRequest) => Promise<ProjectEntryDeleteResult>
   /** 读取项目内文件内容；文本、图片与不支持三类结果由主进程判定。 */
@@ -547,6 +558,16 @@ export function isProjectEntryPathResult(value: unknown): value is ProjectEntryP
 
 /** 显示结果只区分成功与失败：成功没有数据，失败沿用同一份错误结构。 */
 export function isProjectEntryRevealResult(value: unknown): value is ProjectEntryRevealResult {
+  if (!isRecord(value)) return false
+  if (value.ok === true) return true
+  if (value.ok !== false || !isRecord(value.error)) return false
+
+  const { code, message } = value.error
+  return typeof code === 'string' && typeof message === 'string'
+}
+
+/** 用默认应用打开的结果与显示同一形状：只区分成功与失败，失败沿用同一份错误结构。 */
+export function isProjectEntryOpenResult(value: unknown): value is ProjectEntryOpenResult {
   if (!isRecord(value)) return false
   if (value.ok === true) return true
   if (value.ok !== false || !isRecord(value.error)) return false

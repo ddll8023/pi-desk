@@ -1,10 +1,11 @@
 <!--
-  右侧面板文件行的操作菜单：打开、以另一种视图打开 Markdown、插入到终端、复制路径、复制文件名、在系统文件管理器中显示、隐藏/取消隐藏与移至废纸篓。
+  右侧面板文件行的操作菜单：打开、用系统默认应用打开、以另一种视图打开 Markdown、插入到终端、复制路径、复制文件名、在系统文件管理器中显示、隐藏/取消隐藏与移至废纸篓。
 
   菜单由文件树行按需打开（右键或键盘菜单键），锚点就是那一行，定位、翻转与收边都交给共用的锚定浮层；
   样式直接复用侧栏菜单的类，与左侧项目/会话菜单同一套令牌与层级。动作都只派发一次：
-  「打开」把项目内相对路径交给工作区文件标签（Markdown 按设置里的默认视图打开）；Markdown 额外提供
-  一个与默认视图相反的入口（默认预览时是「以源码模式打开」，反之亦然）；「插入到终端」写入当前活动终端
+  「打开」把项目内相对路径交给工作区文件标签（Markdown 按设置里的默认视图打开）；「用系统默认应用打开」
+  交给系统文件关联（默认是 WPS 就用 WPS，是 Word 就用 Word），用于在外部程序里编辑内置只读预览的文档；
+  Markdown 额外提供一个与默认视图相反的入口（默认预览时是「以源码模式打开」，反之亦然）；「插入到终端」写入当前活动终端
   （活动标签不是同工作区运行终端时禁用并写明原因），复制与显示所需的绝对路径一律经主进程解析，页面不自行拼接路径。
   「隐藏此项/取消隐藏」直接同步偏好设置中的排除规则；
   「移至废纸篓」向外派发删除请求由宿主进行破坏性确认；复制、插入、隐藏与显示动作的成败用面板内的一次性提示回报；
@@ -19,7 +20,7 @@ import { useAnchoredPopup } from '../../ui/anchored-popup'
 import { copyText } from '../../ui/clipboard'
 import { isMarkdownPath } from '../file-language'
 import { projectEntryInsertText } from '../../ui/project-entry-drag'
-import { resolveProjectEntryPath, revealProjectEntry } from '../services/project-file'
+import { openProjectEntry, resolveProjectEntryPath, revealProjectEntry } from '../services/project-file'
 import { useDesktopStore } from '../../shell/stores/desktop'
 import { usePreferencesStore } from '../../preferences/stores/preferences'
 import type { FileEditorMode } from '../stores/project-editor'
@@ -159,6 +160,23 @@ function openMarkdownAlternate(): void {
   closeMenu()
   if (entry === null || entry.kind !== 'file') return
   workspaceTabsStore.openFileTab(entry.path, alternateMode.value, undefined, entry)
+}
+
+/** 用系统默认应用打开：交给操作系统文件关联，产品不判断具体是 WPS 还是 Word。 */
+function openWithSystemApp(): void {
+  const entry = target.value
+  closeMenu()
+  if (entry === null || entry.kind !== 'file') return
+  void runOpenWithSystemApp(entry)
+}
+
+async function runOpenWithSystemApp(entry: FileTreeMenuTarget): Promise<void> {
+  const result = await openProjectEntry(entry.path, entry)
+  if (!result.ok) {
+    emitNotice(result.error.message, 'error')
+    return
+  }
+  emitNotice(`已用系统默认应用打开：${entry.name}`, 'muted')
 }
 
 /** 插入到当前活动终端：绝对路径由主进程解析，写入只补一个空格，不隐式回车。 */
@@ -328,6 +346,15 @@ function onMenuKeydown(event: KeyboardEvent): void {
           @click="openEntry"
         >
           打开
+        </AppButton>
+        <AppButton
+          variant="unstyled"
+          class="project-sidebar-menu-item"
+          :disabled="!canOpen"
+          :title="canOpen ? '交给系统默认关联程序打开（默认是 WPS 就用 WPS，是 Word 就用 Word），可在外部编辑' : '只有普通文件可以打开'"
+          @click="openWithSystemApp"
+        >
+          用系统默认应用打开
         </AppButton>
         <AppButton
           v-if="markdownTarget"

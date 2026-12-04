@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责项目内文件树、目录监听、`@` 文件引用检索、条目解析与系统文件管理器定位、条目安全删除（移入系统废纸篓）、文件内容读取／保存／磁盘基线，以及源码编辑、图片预览、Markdown 预览与富文本编辑、HTML 页面预览、电子表格／纯文本表格（Excel、CSV、TSV）结构化预览与文档文件（PDF、DOCX、DOC）只读排版预览。
+负责项目内文件树、目录监听、`@` 文件引用检索、条目解析与系统文件管理器定位、用系统默认应用打开、条目安全删除（移入系统废纸篓）、文件内容读取／保存／磁盘基线，以及源码编辑、图片预览、Markdown 预览与富文本编辑、HTML 页面预览、电子表格／纯文本表格（Excel、CSV、TSV）结构化预览与文档文件（PDF、DOCX、DOC）只读排版预览。
 
 入口为右侧文件树、文件菜单、输入坞文件引用、文件标签及 Markdown 文档链接。输入坞可接受从文件树拖入的条目：只插入目标工作区相对路径文本（目录同样插入路径），不读文件内容，跨工作区拖动被拒绝。不执行 Agent 的文件工具，不拥有工作区标签顺序，不把桌面草稿当跨应用重启持久化。
 
@@ -14,7 +14,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `src/main/projects/project-directory.ts` | 按层列举目录、解析条目、文件管理器定位及安全删除（移入废纸篓） |
+| `src/main/projects/project-directory.ts` | 按层列举目录、解析条目、文件管理器定位、用默认应用打开及安全删除（移入废纸篓） |
 | `src/main/projects/project-directory-watcher.ts` | 已加载目录层的监听集合、变化合并与 overflow |
 | `src/main/projects/project-directory-watcher.test.ts` | 现有目录归一、差异与批次调度用例 |
 | `src/main/projects/project-entry-path.ts` | 相对条目路径规范化、真实路径与项目边界 |
@@ -37,7 +37,7 @@
 | `src/renderer/src/editor/services/external-url.ts` | 文件内文档链接的外链打开封装；主进程执行协议与凭据检查 |
 | `src/renderer/src/editor/file-exclude.ts` | 文件树条目排除规则匹配与通配符解析工具 |
 | `src/renderer/src/editor/components/FileTreeView.vue` | 文件树展示、打开、拖拽入口、显隐切换与删除确认交互 |
-| `src/renderer/src/editor/components/FileTreeMenu.vue` | 条目菜单、复制、定位、打开、隐藏/取消隐藏、插入终端与移至废纸篓 |
+| `src/renderer/src/editor/components/FileTreeMenu.vue` | 条目菜单、复制、定位、打开、用默认应用打开、隐藏/取消隐藏、插入终端与移至废纸篓 |
 | `src/renderer/src/editor/components/FileSettingsSection.vue` | 「文件与编辑预览」插件详情：排除规则维护、显隐模式与 Markdown 默认视图 |
 | `src/renderer/src/editor/components/FileEditorView.vue` | 文件标签面板、视图切换、保存与冲突交互 |
 | `src/renderer/src/editor/components/CodeMirrorEditor.vue` | 源码编辑器及对外编辑接口 |
@@ -118,6 +118,7 @@
 11. 图片导入创建文档所属工作区执行根内的新资产，正文仍需显式保存；期间切换环境不应将旧结果解释为其他工作区同名路径。
 12. 文件或目录删除由右键菜单或选中行快捷键（Delete / Backspace）触发破坏性二次确认；执行前先检查并阻止该工作区内的未保存编辑与在途操作，主进程严格限制在当前工作区内并通过 `shell.trashItem` 安全移入系统废纸篓，成功后联动关闭工作区内所有已打开的受影响标签，清空选中状态并主动重载父目录。
 13. 文件排除规则通过「文件与编辑预览」插件详情（`FileSettingsSection.vue`，旧 `files` 分节标识仍可深链）或文件树条目右键菜单（`FileTreeMenu.vue`）统一维护，在偏好设置（`UiPreferences`）中持久化；由 `file-exclude.ts` 纯函数在文件树展平与检索阶段统一过滤，支持通过文件树顶部眼睛按钮即时切换显隐。
+14. 右键菜单的「用系统默认应用打开」不进工作区标签：主进程按已授权工作区解析绝对路径并确认条目存在后交给 `shell.openPath`，实际程序由系统文件关联决定（默认是 WPS 就用 WPS，是 Word 就用 Word），产品不探测、不记录也不提供选择；打开失败带系统返回的原因就地提示，不写盘，也不改变任何已打开标签的状态。
 
 ### HTML 页面预览
 

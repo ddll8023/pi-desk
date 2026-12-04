@@ -3,7 +3,7 @@ import type { DesktopError } from '../../../../shared/desktop-api'
 import type { WorkspaceTarget } from '../../../../shared/workspace-api'
 import type {
   ProjectDirectoryChange, ProjectDirectoryListResult, ProjectDirectoryWatchResult,
-  ProjectEntryDeleteResult, ProjectEntryPathResult, ProjectEntryRevealResult,
+  ProjectEntryDeleteResult, ProjectEntryOpenResult, ProjectEntryPathResult, ProjectEntryRevealResult,
   ProjectFileReadResult, ProjectFileSearchResult, ProjectFileStatResult, ProjectFileWriteResult,
   ProjectHtmlPreviewResult, ProjectHtmlPreviewReleaseResult, ProjectMarkdownDocumentsResult, ProjectMarkdownImageResult
 } from '../../../../shared/project-file-api'
@@ -55,6 +55,10 @@ export async function resolveProjectEntryPath(path: string, target: WorkspaceTar
 export async function revealProjectEntry(path: string, target: WorkspaceTarget): Promise<ProjectEntryRevealResult> {
   const bridge = window.desktop
   return bridge ? call(() => bridge.revealProjectEntry({ projectPath: target.projectPath, workspaceId: target.workspaceId, path })) : unavailable()
+}
+export async function openProjectEntry(path: string, target: WorkspaceTarget): Promise<ProjectEntryOpenResult> {
+  const bridge = window.desktop
+  return bridge ? call(() => bridge.openProjectEntry({ projectPath: target.projectPath, workspaceId: target.workspaceId, path })) : unavailable()
 }
 export async function deleteProjectEntry(path: string, target: WorkspaceTarget): Promise<ProjectEntryDeleteResult> {
   const bridge = window.desktop
