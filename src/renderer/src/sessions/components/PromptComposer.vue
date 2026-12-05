@@ -1494,7 +1494,7 @@ function stop(): void {
   void runtimeStore.stopOperation()
 }
 
-/** 全部发送条件满足才消费首次提交意图；若草稿挑选了临时模型，首次发送前先切换为目标模型再提交，并清空草稿记录；不能在会话还处于 opening 时提前丢弃。 */
+/** 首条消息发送前应用新会话草稿的模型与思考档位；只有 Runtime 回报档位生效后才派发输入。 */
 watch(
   () => startupRequested.value && runtimeReady.value && projectionSync.value === 'synced'
     && !sessionStore.opening && !sessionStore.awaitingTrust && !sessionStore.awaitingInterrupt
@@ -1507,12 +1507,35 @@ watch(
     startupRequested.value = false
     const pendingPrompt = sessionViewStore.getPendingPrompt(id)
     const draftModel = pendingPrompt ? sessionViewStore.getDraftModel(pendingPrompt.inputKey) : null
+    const draftThinkingLevel = pendingPrompt
+      ? sessionViewStore.getDraftThinkingLevel(pendingPrompt.inputKey) : null
     if (draftModel !== null) {
-      const info = runtimeView.value.phase === 'ready' ? runtimeView.value.snapshot.info : null
+      let info = runtimeView.value.phase === 'ready' ? runtimeView.value.snapshot.info : null
       if (info && (info.modelProvider !== draftModel.provider || info.modelId !== draftModel.modelId)) {
         await runtimeStore.switchModel(draftModel.provider, draftModel.modelId)
+        info = runtimeView.value.phase === 'ready' ? runtimeView.value.snapshot.info : null
       }
-      if (pendingPrompt) sessionViewStore.clearDraftModel(pendingPrompt.inputKey)
+      if (!info || info.modelProvider !== draftModel.provider || info.modelId !== draftModel.modelId) {
+        restorePendingPrompt(id)
+        showCommandHint('所选模型未能应用，输入已恢复；请重试。')
+        return
+      }
+    }
+    if (draftThinkingLevel !== null) {
+      // 模型切换会异步刷新能力清单；先读回当前档位，避免用旧模型缓存误判已生效。
+      await runtimeStore.refreshCapabilities()
+      if (runtimeStore.thinkingLevel !== draftThinkingLevel) {
+        await runtimeStore.switchThinkingLevel(draftThinkingLevel)
+      }
+      if (runtimeStore.thinkingLevel !== draftThinkingLevel) {
+        restorePendingPrompt(id)
+        showCommandHint('思考程度未能应用，输入已恢复；请重试。')
+        return
+      }
+    }
+    if (pendingPrompt) {
+      sessionViewStore.clearDraftModel(pendingPrompt.inputKey)
+      sessionViewStore.clearDraftThinkingLevel(pendingPrompt.inputKey)
     }
     void dispatchPendingPrompt(id)
   }
@@ -2102,14 +2125,14 @@ onMounted(() => {
             @paste-files="onEditorPasteFiles"
           />
 
-          <!-- 模型与思考程度：常驻输入行右侧、发送键之前，两者都只改当前会话，不写全局默认。
-               模型未绑定或原位新草稿时选的是草稿模型；思考胶囊只在能力清单给出多个档位时出现。 -->
+          <!-- 模型与思考程度：常驻输入行右侧、发送键之前；新会话可在首条消息前选档位。 -->
           <div class="prompt-composer-runtime-capsules">
             <RuntimeModelSelect
               :new-conversation="workspaceTabsStore.isChatNewDraft"
               :resetting="workspaceTabsStore.isChatResetting || workspaceTabsStore.isChatBinding"
             />
             <RuntimeThinkingSelect
+              :new-conversation="workspaceTabsStore.isChatNewDraft"
               :resetting="workspaceTabsStore.isChatResetting || workspaceTabsStore.isChatBinding"
             />
           </div>

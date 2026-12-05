@@ -3,7 +3,7 @@
 import { COMPACT_INSTRUCTIONS_MAX_CHARS } from './status'
 import type { PromptDisposition, PromptResult, ResourceIssue, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeError, RuntimeInfo, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeState, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
 import { isThinkingLevel } from './models'
-import type { AgentCapabilities, CapabilitiesResult, ModelIdentity, ModelSummary } from './models'
+import type { AgentCapabilities, CapabilitiesResult, ModelIdentity, ModelSummary, ThinkingLevel } from './models'
 import type { ContextUsage, ExtensionErrorEntry, HistoryChunk, HistoryData, HistoryQuery, MessageGeneration, MessageUsage, OutputRate, ProjectionBatch, ProjectionBlock, ProjectionBlockKind, ProjectionCompaction, ProjectionMessage, ProjectionResult, ProjectionSnapshot, ProjectionUpdate, SessionActivity, SessionUsage, ToolArgSummaryEntry, ToolDiff, ToolDiffLine, ToolDiffLineKind, ToolExecution, ToolExecutionPhase, ToolExecutionTextKind, ToolNonTextPart, ToolPresentation, ToolPresentationFact, ToolRequestPresentation, ToolResultPresentation, ToolPresentationItem } from './projection'
 import { TOOL_PRESENTATION_LIMITS as PRESENTATION_LIMITS } from './projection'
 import { isSubAgentView } from '../sub-agent-view'
@@ -104,8 +104,8 @@ export type ResourcesResult =
 
 /**
  * Runtime 未启动时的资源预读结果。`projectPath` 是主进程实际探测的项目，页面据此丢弃已切换项目的结果；
- * 未选项目时为 null，表示按全局范围只预读了模型与默认身份（此时 `entries` 恒为空）。
- * 资源、模型与默认身份分别来自 `get_commands`、`get_available_models` 和 `get_state`。
+ * 未选项目时为 null，表示按全局范围只预读模型、默认身份与思考档位（此时 `entries` 恒为空）。
+ * 资源、模型与默认信息分别来自 `get_commands`、`get_available_models` 和 `get_state`。
  * 预读不加载 Extension、不连接 MCP，不保证与运行中的 Runtime 完全一致；各项错误独立展示。
  */
 export interface PiResourcePreview {
@@ -118,6 +118,8 @@ export interface PiResourcePreview {
   readonly modelsError: string | null
   /** Pi 的默认模型身份；没有选中模型时也可能为 null，读取错误单独表达。 */
   readonly defaultModel: ModelIdentity | null
+  /** 预读进程报告的默认思考档位；缺失时为 null，不猜造默认值。 */
+  readonly defaultThinkingLevel: ThinkingLevel | null
   readonly defaultModelError: string | null
 }
 
@@ -835,6 +837,8 @@ function isModelSummary(value: unknown): value is ModelSummary {
         && Number.isFinite(value.contextWindow)
         && value.contextWindow > 0))
     && (value.imageInput === null || typeof value.imageInput === 'boolean')
+    && (value.availableThinkingLevels === undefined
+      || (Array.isArray(value.availableThinkingLevels) && value.availableThinkingLevels.every(isThinkingLevel)))
 }
 
 function isAgentCapabilities(value: unknown): value is AgentCapabilities {
@@ -929,6 +933,7 @@ export function isResourcePreviewResult(value: unknown): value is ResourcePrevie
       && isNullableString(data.modelsError)
       && (data.modelsError === null || data.models.length === 0)
       && (data.defaultModel === null || isModelIdentity(data.defaultModel))
+      && (data.defaultThinkingLevel === null || isThinkingLevel(data.defaultThinkingLevel))
       && isNullableString(data.defaultModelError)
       && (data.defaultModelError === null || data.defaultModel === null)
   }

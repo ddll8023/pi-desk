@@ -9,7 +9,7 @@ export interface ModelIdentity {
   readonly modelId: string
 }
 
-/** 可用模型的精简投影；仅保留模型选择与展示、Provider 状态与图片输入判断所需字段。 */
+/** 可用模型的精简投影；保留模型选择与展示、Provider 状态、图片输入能力及启动前预读的思考档位。 */
 export interface ModelSummary {
   readonly provider: string
   readonly id: string
@@ -19,6 +19,8 @@ export interface ModelSummary {
   readonly contextWindow: number | null
   /** 是否支持图片输入；未知时为 null。 */
   readonly imageInput: boolean | null
+  /** 启动前模型目录预读得到的思考档位；运行时仍以 AgentCapabilities 为权威。 */
+  readonly availableThinkingLevels?: readonly ThinkingLevel[]
 }
 
 /**

@@ -1,5 +1,5 @@
 /**
- * 页面尚未就绪时的 Pi 预读：同一个一次性 RPC 进程读取资源、可用模型与默认模型。
+ * 页面尚未就绪时的 Pi 预读：同一个一次性 RPC 进程读取资源、可用模型、默认模型与默认思考档位。
  *
  * 不落会话、不加载其他 Extension、不连接 MCP；只显式加载已启用的产品插件扩展（`pi-agy-acp`），
  * 因为它的模型目录只能由扩展自己探测得到，带上它才能在草稿态列出 antigravity 模型。
@@ -9,7 +9,7 @@
  * 扩展命令仍需会话启动后才出现。
  * 各命令的拒绝、形状错误与超时分别返回，避免模型读取失败挡住技能，或资源失败挡住模型选择。
  * 同项目与信任决定的并发读取合并，强制刷新淘汰旧结果；进程按组终止，不残留子进程。
- * 未选项目时另有全局预读：用中立目录作 cwd，只取模型与默认身份，不读项目资源。
+ * 未选项目时另有全局预读：用中立目录作 cwd，只取模型、默认身份与思考档位，不读项目资源。
  */
 import type { ChildProcess } from 'node:child_process'
 import { join } from 'node:path'
@@ -26,7 +26,7 @@ import { collectSkillSources } from '../../shared-process/skill-sources'
 import { terminateProcessTree } from '../../shared-process/process-tree-termination'
 import { isPluginDisabledAtStartup } from '../plugins/plugin-gate'
 import { resolveAntigravityExtensionEntry } from '../providers/antigravity/install-state'
-import { toModelSummaries, toResources, toRuntimeInfo } from './pi-response-projection'
+import { toDefaultThinkingLevel, toModelSummaries, toResources, toRuntimeInfo } from './pi-response-projection'
 
 const PREVIEW_TIMEOUT_MS = 15_000
 const PREVIEW_KILL_GRACE_MS = 3_000
@@ -206,7 +206,7 @@ function runPreviewProbe(
     let snapshot: PreviewSnapshot = {
       entries: [], entriesError: null,
       models: [], modelsError: null,
-      defaultModel: null, defaultModelError: null
+      defaultModel: null, defaultThinkingLevel: null, defaultModelError: null
     }
     let buffer = ''
     let stderr = ''
@@ -262,6 +262,7 @@ function runPreviewProbe(
         snapshot = { ...snapshot,
           defaultModel: info?.modelProvider && info.modelId
             ? { provider: info.modelProvider, modelId: info.modelId } : null,
+          defaultThinkingLevel: error === null && info !== null ? toDefaultThinkingLevel(data) : null,
           defaultModelError: error ?? (info === null ? 'get_state 响应缺少约定的会话字段。' : null) }
       }
     }

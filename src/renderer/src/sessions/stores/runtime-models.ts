@@ -6,6 +6,7 @@
 import { computed, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import type { PreferencesError } from '../../../../shared/preferences-api'
+import { THINKING_LEVELS } from '../../../../shared/runtime-api'
 import type {
   AgentCapabilities,
   ModelIdentity,
@@ -102,8 +103,12 @@ export interface RuntimeModels {
   thinkingLevelView: Ref<ThinkingLevelViewState>
   /** 当前会话的思考程度；能力清单未读到或会话未就绪时为 null。 */
   thinkingLevel: ComputedRef<ThinkingLevel | null>
-  /** 当前模型实际可用的档位；无推理模型只有 `off`，页面据此决定是否渲染控件。 */
+  /** 当前模型实际可用的档位；无推理模型只有 `off`。 */
   availableThinkingLevels: ComputedRef<readonly ThinkingLevel[]>
+  /** 新会话预读模型的支持档位；元数据未读到或缺失时为 null。 */
+  previewThinkingLevels(identity: ModelIdentity | null): readonly ThinkingLevel[] | null
+  /** 新会话预读档位的初始值；未知时为 null，最终以绑定后 SDK 能力为准。 */
+  previewThinkingLevel(identity: ModelIdentity | null): ThinkingLevel | null
   refreshCapabilities(): Promise<void>
   refreshModelPreview(force?: boolean): Promise<void>
   refreshModelPreviewIfNeeded(): void
@@ -166,10 +171,7 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
       ? modelPreviewView.value.data.models : []
   })
 
-  /**
-   * 思考档位只来自运行中实例的能力清单：会话未就绪时没有绑定会话，读不到档位，也不沿用上一实例的值。
-   * 预读清单不含思考能力，因此草稿态一律为空，由界面按「不支持」不渲染控件。
-   */
+  /** 运行态档位只取绑定会话的能力清单；草稿态能力单独从当前范围的模型预读中读取。 */
   const thinkingLevel = computed<ThinkingLevel | null>(() => {
     if (deps.view.value.phase !== 'ready') return null
     return capabilitiesView.value.phase === 'ready'
@@ -182,6 +184,34 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
       && capabilitiesView.value.data.runtimeId === deps.view.value.snapshot.runtimeId
       ? capabilitiesView.value.data.availableThinkingLevels : []
   })
+
+  /** 新会话预读按模型复合身份查档位；目录未提供元数据时保持未知，不假定模型不支持。 */
+  function previewThinkingLevels(identity: ModelIdentity | null): readonly ThinkingLevel[] | null {
+    const preview = modelPreviewView.value
+    if (identity === null || preview.phase !== 'ready'
+      || preview.data.projectPath !== deps.previewContext().projectPath) return null
+    return preview.data.models.find(model => model.provider === identity.provider && model.id === identity.modelId)
+      ?.availableThinkingLevels ?? null
+  }
+
+  /** 沿用预读会话的当前档位；切换到不支持该档位的模型时按 SDK 的 clamp 顺序选最近可用项。 */
+  function previewThinkingLevel(identity: ModelIdentity | null): ThinkingLevel | null {
+    const preview = modelPreviewView.value
+    const levels = previewThinkingLevels(identity)
+    if (identity === null || preview.phase !== 'ready' || levels === null || levels.length === 0) return null
+    const current = preview.data.defaultThinkingLevel
+    if (current === null || levels.includes(current)) return current
+    const sourceIndex = THINKING_LEVELS.indexOf(current)
+    for (let index = sourceIndex; index < THINKING_LEVELS.length; index += 1) {
+      const candidate = THINKING_LEVELS[index]
+      if (candidate !== undefined && levels.includes(candidate)) return candidate
+    }
+    for (let index = sourceIndex - 1; index >= 0; index -= 1) {
+      const candidate = THINKING_LEVELS[index]
+      if (candidate !== undefined && levels.includes(candidate)) return candidate
+    }
+    return levels[0] ?? null
+  }
 
   /** 离开预读阶段或切换项目时使迟到结果失效。 */
   function clearModelPreview(): void {
@@ -465,6 +495,8 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     thinkingLevelView,
     thinkingLevel,
     availableThinkingLevels,
+    previewThinkingLevels,
+    previewThinkingLevel,
     refreshCapabilities,
     refreshModelPreview,
     refreshModelPreviewIfNeeded,

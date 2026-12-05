@@ -1,23 +1,25 @@
-<!-- 输入坞内的思考程度胶囊：只改当前会话的思考档位，不写全局默认档位。
-     档位候选一律来自能力清单的实际返回值（SDK 按模型目录的 reasoning 与 thinkingLevelMap 决定），
-     页面不硬编码档位集合；只有 off 一个档位时整块不渲染，与「预期状态不占位」的口径一致。 -->
+<!-- 输入坞内的思考程度胶囊：新会话在首条消息前即可选择，运行中只改当前会话。 -->
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { ThinkingLevel } from '../../../../shared/runtime-api'
 import { useRuntimeStore } from '../stores/runtime'
 import { useSessionStore } from '../stores/session'
+import { useSessionViewStore } from '../stores/session-view'
 import AppSelect from '../../ui/AppSelect.vue'
 
 const props = withDefaults(defineProps<{
+  /** 新会话草稿阶段也展示预读档位。 */
+  readonly newConversation?: boolean
   /** 旧实例结束或新绑定确认期间，禁止改选。 */
   readonly resetting?: boolean
-}>(), { resetting: false })
+}>(), { newConversation: false, resetting: false })
 
 const runtimeStore = useRuntimeStore()
 const sessionStore = useSessionStore()
+const sessionViewStore = useSessionViewStore()
 const {
-  view, thinkingLevelView, thinkingLevel, availableThinkingLevels
+  view, modelPreviewView, piDefaultModel, thinkingLevelView, thinkingLevel, availableThinkingLevels
 } = storeToRefs(runtimeStore)
 
 /** 档位中文名；取值与契约白名单一一对应，未列出的档位不渲染。 */
@@ -31,26 +33,48 @@ const LEVEL_LABELS: Readonly<Record<ThinkingLevel, string>> = {
   max: '最大'
 }
 
-/** 只有 off 时模型不支持思考，整块不渲染；会话未就绪时读不到档位，同样不渲染。 */
-const visible = computed(() => availableThinkingLevels.value.length > 1)
-const ready = computed(() => view.value.phase === 'ready')
-const currentLevel = computed(() => thinkingLevel.value)
-const currentLabel = computed(() => (
-  currentLevel.value === null ? '思考' : LEVEL_LABELS[currentLevel.value]
-))
+const ready = computed(() => !props.newConversation && view.value.phase === 'ready')
+const identity = computed(() => ready.value && view.value.phase === 'ready'
+  ? view.value.snapshot.info?.modelProvider && view.value.snapshot.info.modelId
+    ? { provider: view.value.snapshot.info.modelProvider, modelId: view.value.snapshot.info.modelId } : null
+  : sessionViewStore.currentDraftModel ?? piDefaultModel.value
+    ?? (modelPreviewView.value.phase === 'ready' ? modelPreviewView.value.data.defaultModel : null))
+const draftLevels = computed(() => runtimeStore.previewThinkingLevels(identity.value))
+const levels = computed<readonly ThinkingLevel[]>(() => ready.value
+  ? availableThinkingLevels.value : draftLevels.value ?? [])
+const currentLevel = computed(() => ready.value
+  ? thinkingLevel.value
+  : sessionViewStore.currentDraftThinkingLevel ?? runtimeStore.previewThinkingLevel(identity.value))
+/** 新会话总是显示控件；已运行会话仍只在有可选档位时显示。 */
+const visible = computed(() => props.newConversation || (ready.value && availableThinkingLevels.value.length > 1))
+const currentLabel = computed(() => {
+  if (currentLevel.value !== null) return LEVEL_LABELS[currentLevel.value]
+  if (!props.newConversation) return '思考'
+  if (identity.value === null) return '先选模型'
+  if (modelPreviewView.value.phase === 'loading' || modelPreviewView.value.phase === 'idle') return '读取中…'
+  if (modelPreviewView.value.phase === 'error') return '读取失败'
+  if (draftLevels.value === null) return '能力未知'
+  if (draftLevels.value.length === 1 && draftLevels.value[0] === 'off') return '不支持'
+  return '默认'
+})
 const groups = computed(() => [{
-  options: availableThinkingLevels.value.map(level => ({
-    value: level,
-    label: LEVEL_LABELS[level]
-  }))
+  options: levels.value.map(level => ({ value: level, label: LEVEL_LABELS[level] }))
 }])
 const sessionChanging = computed(() => sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt)
 /** 切换失败的原因；成功与进行中都不给文案，胶囊宽度因此不随反馈变化。 */
 const errorMessage = computed(() => (
-  thinkingLevelView.value.phase === 'error' ? thinkingLevelView.value.error.message : null
+  !props.newConversation && thinkingLevelView.value.phase === 'error' ? thinkingLevelView.value.error.message : null
 ))
 const disabledReason = computed(() => {
   if (props.resetting) return '正在准备新对话，稍后可调整思考程度'
+  if (props.newConversation) {
+    if (identity.value === null) return '请先选择模型'
+    if (modelPreviewView.value.phase === 'loading' || modelPreviewView.value.phase === 'idle') return '正在读取模型思考能力'
+    if (modelPreviewView.value.phase === 'error') return modelPreviewView.value.error.message
+    if (draftLevels.value === null) return '模型目录未提供思考能力信息'
+    if (draftLevels.value.length <= 1) return '当前模型不支持调整思考程度'
+    return null
+  }
   if (sessionChanging.value) return '正在处理会话切换'
   if (!ready.value) return 'Pi 正在启动或关闭'
   if (thinkingLevelView.value.phase === 'switching') return '正在切换思考程度…'
@@ -61,10 +85,21 @@ const disabledReason = computed(() => {
   return null
 })
 
-/** 切换后以返回的能力清单为准；失败原因交给触发键 title 与读屏提示，不改写当前档位。 */
+/** 模型变化后保留仍受支持的选择，否则回到预读默认值；能力最终以绑定后 SDK 返回为准。 */
+watch(() => [props.newConversation, identity.value?.provider, identity.value?.modelId, draftLevels.value] as const,
+  ([isNew, , , supported]) => {
+    if (!isNew || supported === null || supported.length === 0) return
+    const selected = sessionViewStore.getDraftThinkingLevel(sessionViewStore.key)
+    if (selected !== null && supported.includes(selected)) return
+    sessionViewStore.setDraftThinkingLevel(sessionViewStore.key, runtimeStore.previewThinkingLevel(identity.value))
+  }, { immediate: true })
+
+/** 草稿态只写当前输入上下文；绑定后切换走既有 Runtime API。 */
 function chooseLevel(value: string): void {
   if (disabledReason.value !== null) return
-  void runtimeStore.switchThinkingLevel(value as ThinkingLevel)
+  const level = value as ThinkingLevel
+  if (props.newConversation) sessionViewStore.setDraftThinkingLevel(sessionViewStore.key, level)
+  else void runtimeStore.switchThinkingLevel(level)
 }
 </script>
 

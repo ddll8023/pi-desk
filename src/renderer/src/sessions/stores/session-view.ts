@@ -1,9 +1,9 @@
 /**
- * 按会话保存输入与阅读状态：草稿、待发送附件、粘底与滚动位置，以及未绑定草稿时挑选的目标模型。
+ * 按会话保存输入与阅读状态：草稿、待发送附件、粘底与滚动位置，以及新会话草稿模型和思考档位。
  *
  * 待发送消息按标签保存，独立于权威投影；受理后有限核对同步，未确认时保留输入，不自动重发。
  * 恢复期间锁定原目标并记住正式消息是否到达，避免结束运行后把已发送内容重复交回输入。
- * 草稿选中的模型按输入键隔离，不写入全局 settings.json，新会话绑定就绪后才应用并清空。
+ * 草稿模型与思考档位按输入键隔离，不写入全局 settings.json；新会话绑定后、首条消息派发前应用，成功后清空。
  * 状态只在内存中保留，不写磁盘；渲染层同一时刻只显示当前会话的那一份，离开会话时写入、
  * 切回时取走，因此切换会话不会把上一个会话的草稿、附件或阅读位置带进下一个会话。
  *
@@ -23,7 +23,7 @@
 import { defineStore } from 'pinia'
 import { computed, reactive, ref, watch } from 'vue'
 import type { WatchStopHandle } from 'vue'
-import type { ModelIdentity, PromptImageInput, RuntimeTarget } from '../../../../shared/runtime-api'
+import type { ModelIdentity, PromptImageInput, RuntimeTarget, ThinkingLevel } from '../../../../shared/runtime-api'
 import { cloneImageAnnotations } from '../../../../shared/image-annotation'
 import type { ImageAnnotationDocument } from '../../../../shared/image-annotation'
 import { useRuntimeStore } from './runtime'
@@ -92,8 +92,12 @@ export const useSessionViewStore = defineStore('session-view', () => {
   const inputs = new Map<string, SessionInput>()
   /** 用户在未绑定或新草稿状态挑选的临时模型；按输入键隔离，不修改全局默认。 */
   const draftModels = ref<Record<string, ModelIdentity>>({})
+  /** 用户在新会话绑定前挑选的思考档位；按输入键隔离，不写全局默认。 */
+  const draftThinkingLevels = ref<Record<string, ThinkingLevel>>({})
   /** 当前活动输入上下文选中的草稿模型；未显式选过时为 null。 */
   const currentDraftModel = computed<ModelIdentity | null>(() => draftModels.value[key.value] ?? null)
+  /** 当前活动输入上下文选中的思考档位草稿；未显式选择时为 null。 */
+  const currentDraftThinkingLevel = computed<ThinkingLevel | null>(() => draftThinkingLevels.value[key.value] ?? null)
   const readings = new Map<string, SessionReading>()
   const pendingPrompts = ref<readonly PendingPrompt[]>([])
   let promptSequence = 0
@@ -138,6 +142,10 @@ export const useSessionViewStore = defineStore('session-view', () => {
       for (const inputKey of Object.keys(draftModels.value)) {
         if (!inputKey.startsWith(NEW_CHAT_INPUT_PREFIX) || keys.has(inputKey)) continue
         clearDraftModel(inputKey)
+      }
+      for (const inputKey of Object.keys(draftThinkingLevels.value)) {
+        if (!inputKey.startsWith(NEW_CHAT_INPUT_PREFIX) || keys.has(inputKey)) continue
+        clearDraftThinkingLevel(inputKey)
       }
     }, { flush: 'post' })
     stopPendingWatch = watch(() => [runtime.messages, runtime.view, pendingPrompts.value, workspace.tabs] as const, () => {
@@ -357,6 +365,26 @@ export const useSessionViewStore = defineStore('session-view', () => {
     setDraftModel(inputKey, null)
   }
 
+  function getDraftThinkingLevel(inputKey: string): ThinkingLevel | null {
+    return draftThinkingLevels.value[inputKey] ?? null
+  }
+
+  function setDraftThinkingLevel(inputKey: string, level: ThinkingLevel | null): void {
+    if (level === null) {
+      if (draftThinkingLevels.value[inputKey] !== undefined) {
+        const next = { ...draftThinkingLevels.value }
+        delete next[inputKey]
+        draftThinkingLevels.value = next
+      }
+    } else {
+      draftThinkingLevels.value = { ...draftThinkingLevels.value, [inputKey]: level }
+    }
+  }
+
+  function clearDraftThinkingLevel(inputKey: string): void {
+    setDraftThinkingLevel(inputKey, null)
+  }
+
   /** 后台失败恢复到原输入身份；已有草稿与新附件均保留，不被旧提交覆盖。 */
   function restoreInput(inputKey: string, input: SessionInput): void {
     const current = inputs.get(inputKey)
@@ -453,6 +481,10 @@ export const useSessionViewStore = defineStore('session-view', () => {
     currentDraftModel,
     getDraftModel,
     setDraftModel,
-    clearDraftModel
+    clearDraftModel,
+    currentDraftThinkingLevel,
+    getDraftThinkingLevel,
+    setDraftThinkingLevel,
+    clearDraftThinkingLevel
   }
 })
