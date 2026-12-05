@@ -13,6 +13,7 @@ import { ImageAnnotationContext } from './image-annotations'
 // 上一轮改动面作为请求尾部 context 注入，不改输入与 transcript。
 import { createTurnFilesHintExtension } from './turn-files-hint'
 import { lastTurnWithWrites } from './turn-files-hint'
+import { CODEX_INSTRUCTIONS_CACHE_EXTENSION_NAME, createCodexInstructionsCacheExtension } from './codex-instructions-cache'
 import { PRODUCT_TOOLS_SECTION_KEY, productToolsSection } from './product-tools-hint'
 import { SubAgentControlRegistry } from './sub-agent/control'
 import { createSubAgentDelegationExtension } from './sub-agent/delegation-extension'
@@ -1236,6 +1237,8 @@ export class SdkSessionRuntime {
                 replaceable: true
               }]
             : []),
+          { name: CODEX_INSTRUCTIONS_CACHE_EXTENSION_NAME, builtin: true, replaceable: true,
+            factory: createCodexInstructionsCacheExtension() },
           bindingGuard
       ]
       const definitionsAt = Date.now()
