@@ -663,7 +663,7 @@ input.text-control {
 /* 文件工作台独立于聊天密度，头部与阅读工具始终位于正文滚动区域之外。 */
 .is-markdown-workspace { container-type: inline-size; }
 .file-rich-code-controls .app-select { width: 130px; }
-.file-rich-code-controls .app-select-trigger { min-height: 24px; padding: 2px 6px; font-size: 11px; }
+.file-rich-code-controls .app-select-trigger { min-height: 24px; padding: 2px 6px; font-size: var(--text-2xs); }
 .file-markdown-body :is(h1, h2, h3, h4, h5, h6):hover .markdown-heading-anchor,
   .file-markdown-body :is(h1, h2, h3, h4, h5, h6):focus-within .markdown-heading-anchor,
   .markdown-heading-anchor:focus-visible {
@@ -1162,7 +1162,7 @@ details[open] > summary .disclosure {
   gap: 0.125rem 0.75rem;
 }
 .memory-asset-row-title {
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.45;
 }
@@ -1176,7 +1176,7 @@ details[open] > summary .disclosure {
   margin-top: 0.125rem;
   overflow: hidden;
   color: var(--color-desk-muted);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.55;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1184,13 +1184,13 @@ details[open] > summary .disclosure {
 .memory-asset-empty {
   margin-top: 0.5rem;
   color: var(--color-desk-muted);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.6;
 }
 /* 查看弹窗正文：正文按原样保留换行；原句逐条按左竖线分层，日期只做来源标注。 */
 .memory-detail-text {
   color: var(--color-desk-ink);
-  font-size: 0.8125rem;
+  font-size: var(--text-md);
   line-height: 1.75;
   white-space: pre-wrap;
 }

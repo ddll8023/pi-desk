@@ -64,12 +64,19 @@
     "Microsoft YaHei", "PingFang SC", sans-serif;
   --font-mono: "Cascadia Mono", Consolas, "SFMono-Regular", Menlo, monospace;
 
-  /* 比 text-xs 更小的元信息字号，用于 chip、时间与路径等次要标签。 */
-  --text-2xs: 11px;
+  /* 界面字号统一由 --ui-font-size 换算：数值即界面正文字号，布局尺寸（spacing/圆角）保持 rem 基准不变。
+     比例以 13.5px 正文为基准：11px→0.8148、12px→0.8889、13px→0.9630、14px→1.0370、16px→1.1852、20px→1.4815。 */
+  --text-2xs: calc(var(--ui-font-size) * 0.8148);
   --text-2xs--line-height: 1.45;
+  --text-xs: calc(var(--ui-font-size) * 0.8889);
+  --text-sm: calc(var(--ui-font-size) * 1.037);
+  --text-base: calc(var(--ui-font-size) * 1.1852);
+  --text-lg: calc(var(--ui-font-size) * 1.3333);
+  --text-xl: calc(var(--ui-font-size) * 1.4815);
+  --text-2xl: calc(var(--ui-font-size) * 1.7778);
 
-  /* 侧栏项目名这类次级主标签的字号；比 text-xs 大一档，与路径的 11px 拉开层级。 */
-  --text-md: 13px;
+  /* 侧栏项目名这类次级主标签的字号；比 text-xs 大一档，与路径使用的最小档位拉开层级。 */
+  --text-md: calc(var(--ui-font-size) * 0.963);
   --text-md--line-height: 1.4;
 
   /* 交互反馈统一时长；transition-colors 等工具类据此生成。 */
@@ -92,6 +99,8 @@
    这四个写在 @theme 之外：它们只被行内样式里的 var() 引用，不需要工具类，
    而 @theme 里没有工具类引用的变量会被编译裁剪掉。 */
 :root {
+  /* 界面正文字号；设置页切换时由页面写入，默认 14px。 */
+  --ui-font-size: 14px;
   --color-desk-usage-1: #2a6f97;
   --color-desk-usage-2: #b4762a;
   --color-desk-usage-3: #7fa8c3;

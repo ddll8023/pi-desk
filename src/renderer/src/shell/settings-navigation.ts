@@ -37,7 +37,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     id: 'general',
     label: '常规',
     items: [
-      { id: 'appearance', label: '外观', icon: 'palette', keywords: ['主题', '浅色', '深色', 'theme'] },
+      { id: 'appearance', label: '外观', icon: 'palette', keywords: ['主题', '浅色', '深色', 'theme', '字号', '字体', '文字大小', 'font'] },
       { id: 'model', label: '模型', icon: 'bot', keywords: ['供应商', '凭据', 'models.json', 'provider'] },
       { id: 'resources', label: '资源', icon: 'blocks', keywords: ['技能', '提示词模板', '扩展', 'MCP', 'skills'] }
     ]

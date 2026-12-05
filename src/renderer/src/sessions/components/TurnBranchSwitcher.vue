@@ -23,7 +23,7 @@ function handleNext(): void {
 </script>
 
 <template>
-  <div v-if="props.total > 1" class="turn-branch-switcher inline-flex items-center gap-1.5 px-2 py-0.5 my-1 rounded-full bg-neutral-800/80 border border-neutral-700/60 text-[11px] text-neutral-300 select-none">
+  <div v-if="props.total > 1" class="turn-branch-switcher inline-flex items-center gap-1.5 px-2 py-0.5 my-1 rounded-full bg-neutral-800/80 border border-neutral-700/60 text-2xs text-neutral-300 select-none">
     <button
       type="button"
       class="w-4 h-4 inline-flex items-center justify-center rounded hover:bg-neutral-700 text-neutral-400 hover:text-neutral-100 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-neutral-400 transition-colors"
@@ -33,7 +33,7 @@ function handleNext(): void {
     >
       ‹
     </button>
-    <span class="font-mono text-neutral-400 text-[10px]">
+    <span class="font-mono text-neutral-400 text-[length:calc(var(--ui-font-size)*0.7407)]">
       <strong class="text-neutral-200 font-semibold">{{ props.currentIndex + 1 }}</strong> / {{ props.total }}
     </span>
     <button

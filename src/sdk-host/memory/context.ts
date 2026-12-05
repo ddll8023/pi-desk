@@ -166,7 +166,8 @@ export function resolveProjectTarget(
   if (byId !== undefined) return { id: byId.id, name: byId.name }
   const fold = (item: string): string => (process.platform === 'win32' || process.platform === 'darwin' ? item.toLowerCase() : item)
   const matches = projects.filter(project => fold(project.name) === fold(wanted))
-  return matches.length === 1 ? { id: matches[0].id, name: matches[0].name } : null
+  const only = matches[0]
+  return matches.length === 1 && only !== undefined ? { id: only.id, name: only.name } : null
 }
 
 /** 归属优先级：0 当前项目、1 通用（无项目归属的跨项目约定）、2 其他项目；未识别当前项目时全部同级。 */

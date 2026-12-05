@@ -907,7 +907,7 @@ function onEditKeydown(event: KeyboardEvent): void {
   border-radius: var(--radius-desk-sm);
   background: var(--color-desk-ink);
   color: var(--color-desk-surface);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 400;
   line-height: 1.5;
   white-space: nowrap;
@@ -954,7 +954,7 @@ function onEditKeydown(event: KeyboardEvent): void {
 
 .chat-message-action-feedback {
   color: var(--color-desk-danger);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 1.5;
 }
 
@@ -1005,7 +1005,7 @@ function onEditKeydown(event: KeyboardEvent): void {
 .chat-message-edit-hint {
   margin: 0;
   color: var(--color-desk-muted);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   line-height: 1.5;
   text-align: right;
 }

@@ -440,7 +440,7 @@ onMounted(() => {
               </span>
               <span class="min-w-0 flex-1">
                 <span class="flex flex-wrap items-center gap-1.5">
-                  <code class="truncate font-mono text-[11px]">{{ item.branch ?? '游离 HEAD' }}</code>
+                  <code class="truncate font-mono text-2xs">{{ item.branch ?? '游离 HEAD' }}</code>
                   <span class="rounded-full border border-desk-line px-1.5 py-px text-2xs text-desk-muted">{{ worktreeOwnerLabel(item) }}</span>
                   <span
                     class="rounded-full border px-1.5 py-px text-2xs"
@@ -510,7 +510,7 @@ onMounted(() => {
               </span>
               <span class="min-w-0 flex-1">
                 <span class="flex flex-wrap items-center gap-1.5">
-                  <code class="truncate font-mono text-[11px]">{{ item.name }}</code>
+                  <code class="truncate font-mono text-2xs">{{ item.name }}</code>
                   <span class="rounded-full border border-desk-line px-1.5 py-px text-2xs text-desk-muted">
                     {{ item.isUsedByWorktree ? '工作树占用中' : item.isMerged ? '已合入' : '未合入' }}
                   </span>

@@ -414,7 +414,7 @@
     border-radius: var(--radius-desk-sm);
     padding: 0 0.5rem;
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     font-weight: 500;
     transition: background-color var(--default-transition-duration) ease, color var(--default-transition-duration) ease;
   }
@@ -425,7 +425,7 @@
 .app-titlebar-app-name {
     flex: none;
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     letter-spacing: 0.02em;
   }
@@ -442,7 +442,7 @@
     background: var(--color-desk-canvas);
     padding: 0 0.625rem;
     color: var(--color-desk-ink);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     font-weight: 500;
     cursor: pointer;
     user-select: none;
@@ -473,7 +473,7 @@
 .app-titlebar-pill-sep {
     flex: none;
     color: var(--color-desk-line-strong);
-    font-size: 0.6875rem;
+    font-size: var(--text-2xs);
   }
 .app-titlebar-session-text {
     min-width: 0;
@@ -571,7 +571,7 @@
     gap: 0.5rem;
   }
 .chat-nav-title {
-    font-size: 0.8125rem;
+    font-size: var(--text-md);
     font-weight: 600;
     color: var(--color-desk-ink);
     letter-spacing: -0.01em;
@@ -689,7 +689,7 @@
 .chat-nav-empty {
     padding: 2rem 1rem;
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     line-height: 1.6;
     text-align: center;
   }
@@ -723,7 +723,7 @@
     background: var(--color-desk-surface);
     color: var(--color-desk-ink);
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: calc(var(--ui-font-size) * 0.7407);
     line-height: 1;
     box-shadow: 0 1px 0 rgba(0, 0, 0, 0.05);
   }
@@ -736,7 +736,7 @@
     align-items: center;
     gap: 0.4rem;
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     white-space: nowrap;
   }
 .app-runtime-status-dot {
@@ -829,7 +829,7 @@
 
     .app-runtime-status {
       gap: 0.3rem;
-      font-size: 0.6875rem;
+      font-size: var(--text-2xs);
     }
   }
 /*
@@ -922,7 +922,7 @@
     align-items: center;
     gap: 8px;
     color: var(--panel-ink);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 600;
   }
 .right-panel-project .panel-icon {
@@ -998,7 +998,7 @@
     border-radius: var(--radius-desk-sm) var(--radius-desk-sm) 0 0;
     padding: 0 8px;
     color: var(--panel-muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     white-space: nowrap;
     transition: color var(--panel-duration) ease, background-color var(--panel-duration) ease;
   }
@@ -1024,7 +1024,7 @@
     color: var(--color-desk-accent);
     font-size: var(--text-2xs);
     font-variant-numeric: tabular-nums;
-    line-height: 14px;
+    line-height: calc(var(--ui-font-size) * 1.037);
   }
 /* 暗色：类型色整体提亮，保持同一组色相，不改分组含义；提交卡片的描边同步提亮一档。 */
 @media (prefers-color-scheme: dark) {

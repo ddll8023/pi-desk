@@ -262,20 +262,20 @@ watch(
 }
 
 .team-panel-title {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--color-desk-muted);
 }
 
 .team-panel-meta {
   margin-inline-start: auto;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .team-panel-chevron {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
 }
 
@@ -287,7 +287,7 @@ watch(
 
 .team-panel-goal {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
   overflow-wrap: anywhere;
 }
@@ -309,7 +309,7 @@ watch(
   gap: 6px;
   padding: 2px 4px;
   border-radius: 5px;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
 }
 
@@ -318,7 +318,7 @@ watch(
 }
 
 .team-panel-item-id {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
   font-variant-numeric: tabular-nums;
   min-width: 18px;
@@ -333,7 +333,7 @@ watch(
 }
 
 .team-panel-item-status {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
   white-space: nowrap;
 }
@@ -354,7 +354,7 @@ watch(
 .team-panel-item-assignee,
 .team-panel-item-checks,
 .team-panel-item-blocked {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
   white-space: nowrap;
 }
@@ -366,13 +366,13 @@ watch(
 .team-panel-empty,
 .team-panel-status {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
 }
 
 .team-panel-error {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-danger);
   display: flex;
   align-items: center;
@@ -380,14 +380,14 @@ watch(
 }
 
 .team-panel-retry {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-accent);
   text-decoration: underline;
 }
 
 .team-panel-warn {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-warning);
 }
 
@@ -397,7 +397,7 @@ watch(
   gap: 6px;
   padding: 2px 4px;
   border-radius: 5px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .team-panel-member:hover {
@@ -412,7 +412,7 @@ watch(
 .team-panel-member-state,
 .team-panel-member-run,
 .team-panel-member-blocked {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
   white-space: nowrap;
 }
@@ -423,7 +423,7 @@ watch(
 
 .team-panel-member-open {
   margin-inline-start: auto;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-accent);
 }
 

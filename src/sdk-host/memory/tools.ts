@@ -326,7 +326,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
       return globalRead(ctx, signal, async lease => {
         const [offset, limit] = boundedPage(params.offset, params.limit)
         const mode = params.mode ?? 'auto'
-        const month = 'month' in params ? params.month : undefined
+        const month = 'month' in params && typeof params.month === 'string' ? params.month : undefined
         const includeClosed = params.include_closed === true
         const target = projectScope(runtime, lease.state.cwd, params.scope, params.project)
         const data = await runtime.engine.search(params.query, mode, month, offset, limit, target?.id ?? null, lease.signal, includeClosed)

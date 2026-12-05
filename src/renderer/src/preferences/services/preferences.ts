@@ -51,6 +51,7 @@ export async function setUiPreferences(ui: UiPreferences): Promise<PreferencesRe
     return await bridge.setUiPreferences({
       sidebarCollapsed: ui.sidebarCollapsed,
       theme: ui.theme,
+      fontSize: ui.fontSize,
       expandedProjects: [...ui.expandedProjects],
       rightPanelOpen: ui.rightPanelOpen,
       rightPanelWidth: ui.rightPanelWidth,

@@ -242,12 +242,12 @@ onBeforeUnmount(() => {
 .lan-connect { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: center; gap: 32px; margin-top: 24px; }
 .lan-code-frame { width: 224px; max-width: 100%; overflow: hidden; border: 1px solid var(--color-desk-line); border-radius: var(--radius-desk-md); background: white; }
 .lan-code-frame img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
-.lan-code-placeholder { display: grid; min-height: 222px; place-items: center; padding: 16px; background: var(--color-desk-surface-subtle); color: var(--color-desk-muted); font-size: 13px; }
+.lan-code-placeholder { display: grid; min-height: 222px; place-items: center; padding: 16px; background: var(--color-desk-surface-subtle); color: var(--color-desk-muted); font-size: var(--text-md); }
 .lan-connect-detail { min-width: 0; }
-.lan-address { display: block; margin: 16px 0 12px; overflow-wrap: anywhere; color: var(--color-desk-muted); font-size: 13px; }
-.lan-network { margin-top: 16px; color: var(--color-desk-muted); font-size: 12px; }
+.lan-address { display: block; margin: 16px 0 12px; overflow-wrap: anywhere; color: var(--color-desk-muted); font-size: var(--text-md); }
+.lan-network { margin-top: 16px; color: var(--color-desk-muted); font-size: var(--text-xs); }
 .lan-network summary { cursor: pointer; }
-.lan-footnote { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--color-desk-line); color: var(--color-desk-muted); font-size: 12px; line-height: 1.7; }
+.lan-footnote { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--color-desk-line); color: var(--color-desk-muted); font-size: var(--text-xs); line-height: 1.7; }
 .lan-devices-summary { cursor: pointer; }
 .lan-devices-summary .chip { margin-left: 8px; }
 .lan-device-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-desk-line); }

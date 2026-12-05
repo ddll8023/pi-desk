@@ -6,6 +6,7 @@
  * 使用规范由全局记忆技能承担，这里只提供运行期实现与工具参数契约。
  */
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
+import { buildSessionContext } from '@earendil-works/pi-coding-agent'
 import { CONTROL_TYPE, INJECTION_TYPE, MemoryRuntime, memoryDisabledByRequest, statusSummary } from './context'
 import { errorText, loadConfig } from './engine'
 import { registerMemoryTools } from './tools'
@@ -54,7 +55,8 @@ export function createMemoryExtension(): ExtensionFactory {
     // 记忆背景在每轮开始注入到系统提示分段（sections['memory-background']），不走 context 改写消息数组，
     // 不改动用户输入也不写入会话正文（仅写入不含正文的注入审计条目）。
     pi.on('before_agent_start', async (event, ctx) => {
-      const history = ctx.sessionManager.buildSessionContext().messages
+      // 只读会话管理器不暴露 buildSessionContext 方法，改为用其公开的条目与叶子指针调用同名自由函数。
+      const history = buildSessionContext(ctx.sessionManager.getEntries(), ctx.sessionManager.getLeafId()).messages
       const messages = event.messageType === 'user'
         ? [...history, { role: 'user' as const, content: event.prompt, timestamp: Date.now() }]
         : history

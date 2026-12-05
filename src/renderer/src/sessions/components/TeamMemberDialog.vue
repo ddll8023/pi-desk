@@ -138,7 +138,7 @@ onBeforeUnmount(detach)
 
 .team-member-run-label {
   margin-inline-start: auto;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
 }
 
@@ -155,14 +155,14 @@ onBeforeUnmount(detach)
 
 .team-member-heading {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--color-desk-muted);
 }
 
 .team-member-count {
   margin-inline-start: 6px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 400;
   color: var(--color-desk-muted);
   font-variant-numeric: tabular-nums;
@@ -173,14 +173,14 @@ onBeforeUnmount(detach)
 .team-member-status,
 .team-member-label {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
   overflow-wrap: anywhere;
 }
 
 .team-member-usage,
 .team-member-status {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
 }
 
@@ -190,7 +190,7 @@ onBeforeUnmount(detach)
 
 .team-member-error {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-danger);
   display: flex;
   align-items: center;
@@ -198,7 +198,7 @@ onBeforeUnmount(detach)
 }
 
 .team-member-retry {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-accent);
   text-decoration: underline;
 }
@@ -215,14 +215,14 @@ onBeforeUnmount(detach)
 
 .team-member-file,
 .team-member-questions li {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
   overflow-wrap: anywhere;
 }
 
 .team-member-file {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 
 .team-member-message {
@@ -234,12 +234,12 @@ onBeforeUnmount(detach)
 }
 
 .team-member-role {
-  font-size: 11px;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
 }
 
 .team-member-text {
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--color-desk-ink);
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -14,8 +14,8 @@
     padding: 4px 8px;
     border-bottom: 1px solid var(--sidebar-line);
     color: var(--sidebar-muted);
-    font-size: 11px;
-    line-height: 16px;
+    font-size: var(--text-2xs);
+    line-height: calc(var(--ui-font-size) * 1.1852);
   }
 .quick-command-group-head .scope-dot {
     border-color: var(--sidebar-muted);
@@ -69,7 +69,7 @@
     justify-content: center;
     padding: 5px 6px;
     color: var(--sidebar-muted);
-    font-size: 11px;
+    font-size: var(--text-2xs);
   }
 .quick-command-action.is-danger {
     color: var(--color-desk-danger);
@@ -78,8 +78,8 @@
     margin: 0 4px 4px;
     padding: 6px 4px;
     color: var(--sidebar-muted);
-    font-size: 11px;
-    line-height: 16px;
+    font-size: var(--text-2xs);
+    line-height: calc(var(--ui-font-size) * 1.1852);
   }
 .quick-command-menu-divider {
     margin: 4px 6px;

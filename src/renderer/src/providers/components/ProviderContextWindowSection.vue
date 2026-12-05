@@ -265,7 +265,9 @@ async function resetPercent(model: ModelSummary): Promise<void> {
 
 <style scoped>
 .model-tuning__list {
+  container-type: inline-size;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.625rem;
   margin: 0;
   padding: 0;
@@ -274,6 +276,8 @@ async function resetPercent(model: ModelSummary): Promise<void> {
 
 .model-tuning__row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: 0.5rem 1rem;
   border: 1px solid var(--color-desk-line);
   border-radius: var(--radius-desk-sm);
@@ -303,6 +307,7 @@ async function resetPercent(model: ModelSummary): Promise<void> {
 
 .model-tuning__field {
   display: grid;
+  min-width: 0;
   gap: 0.25rem;
 }
 
@@ -324,7 +329,8 @@ async function resetPercent(model: ModelSummary): Promise<void> {
 }
 
 .model-tuning__input {
-  width: 8rem;
+  width: min(100%, 8rem);
+  min-width: 0;
 }
 
 .model-tuning__hint {
@@ -340,7 +346,7 @@ async function resetPercent(model: ModelSummary): Promise<void> {
   line-height: 1.5;
 }
 
-@media (min-width: 700px) {
+@container (min-width: 20rem) {
   .model-tuning__row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

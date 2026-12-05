@@ -78,6 +78,7 @@ const EXPECTED_REPLIES: Record<SdkHostRequest['type'], SdkHostFrame['type'] | nu
   'sub-agent-cancel': 'session-result',
   prompt: 'prompt-result',
   'set-model': 'session-result',
+  'set-thinking-level': 'session-result',
   rewind: 'rewind-result',
   compact: 'compact-result',
   capabilities: 'capabilities-result',

@@ -1,8 +1,8 @@
 /**
- * 保存侧栏与右侧面板的界面偏好（含侧栏展开的项目路径与文件树排除规则）、Markdown 默认视图、终端链接打开模式、
+ * 保存侧栏与右侧面板的界面偏好（含界面字号、侧栏展开的项目路径与文件树排除规则）、Markdown 默认视图、终端链接打开模式、
  * 快捷发送短语、扩展自动更新开关与执行模式；窗口状态由主进程独占，不保存 Runtime 数据或单个消息块的临时开合状态。
  *
- * 界面偏好是一份整体载荷：折叠状态、主题、展开的项目路径、右侧面板开合/宽度/页签、Markdown 默认视图、
+ * 界面偏好是一份整体载荷：折叠状态、主题、界面字号、展开的项目路径、右侧面板开合/宽度/页签、Markdown 默认视图、
  * 终端链接打开模式、文件树排除规则与两个 Git 清理策略一起写入，任一变化都保存当前完整值，避免分字段保存互相覆盖；
  * 保存单飞，保存期间的新变化在收敛后补写一次。
  * 两个 Git 清理策略只是合入弹窗与删除会话时的默认勾选，不代替这两处的确认。
@@ -16,6 +16,7 @@ import {
   DEFAULT_FILE_EXCLUDE_PATTERNS,
   DEFAULT_QUICK_SEND_MESSAGES,
   DEFAULT_RIGHT_PANEL_WIDTH,
+  DEFAULT_UI_FONT_SIZE,
   MAX_ARTIFACTS_PANEL_SESSIONS,
   MAX_FILE_EXCLUDE_PATTERNS,
   MAX_FILE_EXCLUDE_PATTERN_LENGTH,
@@ -23,6 +24,7 @@ import {
   MIN_RIGHT_PANEL_WIDTH
 } from '../../../../shared/preferences-api'
 import type { ExecutionMode, PreferencesError, MarkdownDefaultView, RightPanelTab, TerminalLinkOpenMode, UiPreferences, UiTheme } from '../../../../shared/preferences-api'
+import { applyUiFontSize } from '../ui-font'
 import { getAutoUpdate, getExecutionMode, getPreferences, getQuickSend, setAutoUpdate, setExecutionMode, setQuickSend, setUiPreferences } from '../services/preferences'
 
 /** 快捷发送短语的保存状态；失败保留原列表并把原因交给设置页展示。 */
@@ -46,6 +48,8 @@ type ExecutionModeView =
 export const usePreferencesStore = defineStore('preferences', () => {
   const sidebarCollapsed = ref(false)
   const theme = ref<UiTheme>('system')
+  /** 界面正文字号；页面把它写入 `--ui-font-size`，布局尺寸不变。 */
+  const fontSize = ref(DEFAULT_UI_FONT_SIZE)
   /** 侧栏中保持展开的项目路径；顺序不参与展示，只用于判断某个项目是否展开。 */
   const expandedProjects = ref<readonly string[]>([])
   /** 右侧面板是否展开；默认展开，与主进程默认值一致，折叠状态会被记住。 */
@@ -99,6 +103,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
     if (result.ok) {
       sidebarCollapsed.value = result.data.sidebarCollapsed
       theme.value = result.data.theme
+      fontSize.value = result.data.fontSize
+      applyUiFontSize(result.data.fontSize)
       expandedProjects.value = [...result.data.expandedProjects]
       rightPanelOpen.value = result.data.rightPanelOpen
       rightPanelWidth.value = result.data.rightPanelWidth
@@ -173,6 +179,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     const payload: UiPreferences = {
       sidebarCollapsed: sidebarCollapsed.value,
       theme: theme.value,
+      fontSize: fontSize.value,
       expandedProjects: [...expandedProjects.value],
       rightPanelOpen: rightPanelOpen.value,
       rightPanelWidth: rightPanelWidth.value,
@@ -196,6 +203,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
       }
       sidebarCollapsed.value = result.data.sidebarCollapsed
       theme.value = result.data.theme
+      fontSize.value = result.data.fontSize
+      applyUiFontSize(result.data.fontSize)
       expandedProjects.value = [...result.data.expandedProjects]
       rightPanelOpen.value = result.data.rightPanelOpen
       rightPanelWidth.value = result.data.rightPanelWidth
@@ -268,6 +277,15 @@ export const usePreferencesStore = defineStore('preferences', () => {
     if (theme.value === next) return
 
     theme.value = next
+    await persistUi()
+  }
+
+  /** 切换界面字号；本地立即应用并持久化，保存失败只提示。 */
+  async function setFontSize(next: number): Promise<void> {
+    if (fontSize.value === next) return
+
+    fontSize.value = next
+    applyUiFontSize(next)
     await persistUi()
   }
 
@@ -411,6 +429,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
   return {
     sidebarCollapsed,
     theme,
+    fontSize,
     expandedProjects,
     rightPanelOpen,
     rightPanelWidth,
@@ -444,6 +463,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     setRightPanelWidth,
     setRightPanelTab,
     setTheme,
+    setFontSize,
     setMarkdownDefaultView,
     setTerminalLinkOpenMode,
     setShowHiddenFiles,

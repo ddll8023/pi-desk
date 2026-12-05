@@ -194,7 +194,7 @@ export function registerPreferencesHandlers(pageUrl: string): void {
       }
       const request = args[0]
       if (!isUiPreferences(request)) {
-        return preferencesFailure('INVALID_REQUEST', '界面偏好必须包含折叠状态、合法主题、展开的项目路径列表、右侧面板状态与 Markdown 默认视图。')
+        return preferencesFailure('INVALID_REQUEST', '界面偏好必须包含折叠状态、合法主题、界面字号、展开的项目路径列表、右侧面板状态与 Markdown 默认视图。')
       }
       const { theme } = request
       // 主题在参数合法后立即生效：只读降级时同样切换本次运行的主题，与页面本地生效保持一致。

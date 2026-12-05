@@ -118,7 +118,7 @@ defineExpose({
         @keydown.esc.prevent.stop="closeMenu"
       >
         <div class="sidebar-menu-details">
-          <p class="sidebar-menu-title font-mono text-[11px] truncate" :title="targetUrl">
+          <p class="sidebar-menu-title font-mono text-2xs truncate" :title="targetUrl">
             {{ targetUrl }}
           </p>
         </div>

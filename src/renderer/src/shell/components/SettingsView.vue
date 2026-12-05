@@ -10,6 +10,9 @@ import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { isPluginListResult } from '../../../../shared/plugin-api'
 import type { PluginEntryView } from '../../../../shared/plugin-api'
+import { UI_FONT_SIZES } from '../../../../shared/preferences-api'
+import type { SelectGroup } from '../../ui/AppSelectList.vue'
+import AppSelect from '../../ui/AppSelect.vue'
 import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { useSettingsStore } from '../stores/settings'
 import { SETTINGS_NAV_GROUPS } from '../settings-navigation'
@@ -23,7 +26,7 @@ import VersionUpdateSection from '../../updates/components/VersionUpdateSection.
 
 const preferencesStore = usePreferencesStore()
 const settingsStore = useSettingsStore()
-const { theme } = storeToRefs(preferencesStore)
+const { theme, fontSize } = storeToRefs(preferencesStore)
 const { activeSection, activePluginId } = storeToRefs(settingsStore)
 
 const themeOptions = [
@@ -31,6 +34,14 @@ const themeOptions = [
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' }
 ] as const
+
+const fontSizeGroups: readonly SelectGroup[] = [{
+  options: UI_FONT_SIZES.map(size => ({ value: String(size), label: `${size} px` }))
+}]
+
+function onFontSizeChange(value: string): void {
+  void preferencesStore.setFontSize(Number(value))
+}
 
 /** 插件域桥接直接按 `PluginApi` 调用，不再本地声明一份弱化类型：契约改名时这里能看到编译报错。 */
 const pluginEntries = ref<readonly PluginEntryView[]>([])
@@ -235,6 +246,29 @@ watch(
             <p v-if="preferencesStore.actionError" role="alert" class="mt-3 text-xs text-desk-danger">
               {{ preferencesStore.actionError.message }}
             </p>
+          </section>
+
+          <section class="settings-section" aria-labelledby="settings-font-title">
+            <div class="settings-section-heading">
+              <div>
+                <h2 id="settings-font-title" class="settings-section-title">字体大小</h2>
+                <p class="mt-1 text-xs text-desk-muted">数值为界面正文字号，其他层级按比例变化；控件与间距不变。</p>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span class="text-sm font-medium">界面字号</span>
+              <div class="w-full sm:w-40">
+                <AppSelect
+                  id="settings-font-size"
+                  label="界面字号"
+                  :groups="fontSizeGroups"
+                  :model-value="String(fontSize)"
+                  :disabled="!preferencesStore.ready"
+                  @update:model-value="onFontSizeChange"
+                />
+              </div>
+            </div>
+            <p class="mt-3 text-xs text-desk-muted">编辑器、终端与 Markdown 预览有各自的字号设置，不随此项变化。</p>
           </section>
         </template>
 

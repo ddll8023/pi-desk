@@ -125,6 +125,8 @@ export const useRuntimeStore = defineStore('runtime', () => {
     thinkingLevelView: modelSlice.thinkingLevelView,
     thinkingLevel: modelSlice.thinkingLevel,
     availableThinkingLevels: modelSlice.availableThinkingLevels,
+    previewThinkingLevels: modelSlice.previewThinkingLevels,
+    previewThinkingLevel: modelSlice.previewThinkingLevel,
     messages: core.messages,
     tools: core.tools,
     displayMessages: core.displayMessages,

@@ -242,8 +242,11 @@ const subagentProviderChoices = computed<ModelProviderChoice[]>(() => allProvide
 const currentSessionModel = computed<ModelIdentity | null>(() => {
   const view = runtimeView.value
   if (view.phase === 'ready') {
-    const { modelProvider, modelId } = view.snapshot.info
-    if (modelProvider !== null && modelId !== null) return { provider: modelProvider, modelId }
+    const info = view.snapshot.info
+    if (info !== null) {
+      const { modelProvider, modelId } = info
+      if (modelProvider !== null && modelId !== null) return { provider: modelProvider, modelId }
+    }
   }
   return piDefaultModel.value
 })
@@ -553,7 +556,7 @@ onUnmounted(() => authStore.dispose())
           <AppButton variant="unstyled" class="segment-option" :class="displayStatusFilter === 'hidden' ? 'is-selected' : ''" :aria-pressed="displayStatusFilter === 'hidden'" @click="displayStatusFilter = 'hidden'">已隐藏</AppButton>
           <span class="model-settings__catalog-note">选择模型查看配置；开关直接控制对话页显示。</span>
         </div>
-        <div class="model-settings__table-header" aria-hidden="true"><span>模型 / ID</span><span>能力</span><span>上下文</span><span>显示</span></div>
+        <div class="model-settings__table-header" aria-hidden="true"><span>模型 / ID</span><span class="model-settings__model-capability">能力</span><span class="model-settings__model-context">上下文</span><span>显示</span></div>
         <div class="model-settings__model-scroll">
           <p v-if="catalogLoading && modelRows.length === 0" role="status" class="model-settings__empty">正在读取模型目录…</p>
           <p v-else-if="displayError !== null" role="alert" class="model-settings__empty model-settings__empty-error">{{ displayError }}</p>
@@ -688,17 +691,17 @@ onUnmounted(() => authStore.dispose())
 .model-settings__all-providers span{color:var(--color-desk-muted);font-variant-numeric:tabular-nums}
 .model-settings__provider-list{display:grid;gap:.125rem;margin:0;padding:0 .375rem .375rem;list-style:none;max-height:calc(100vh - 23rem);overflow:auto}
 .model-settings__provider-list>li{min-width:0}
-.model-settings__catalog{display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.model-settings__catalog{--model-data-columns:minmax(0,1.3fr) minmax(4rem,.55fr) minmax(4.25rem,.55fr);--model-column-gap:.5rem;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
 .model-settings__catalog-filters{display:flex;align-items:center;gap:.125rem;flex-wrap:wrap;border-bottom:1px solid var(--color-desk-line);padding:.375rem .5rem}
 .model-settings__catalog-filters :deep(.segment-option){padding:.1875rem .4375rem;font-size:.625rem}
 .model-settings__catalog-note{margin-left:auto;color:var(--color-desk-muted);font-size:.5625rem}
-.model-settings__table-header,.model-settings__model-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(4rem,.55fr) minmax(4.25rem,.55fr) 2rem;align-items:center;gap:.5rem;padding:.4375rem .625rem}
-.model-settings__table-header{position:sticky;top:0;background:var(--color-desk-surface-subtle);color:var(--color-desk-muted);font-size:.5625rem;font-weight:600}
-.model-settings__model-scroll{max-height:calc(100vh - 24rem);min-height:20rem;overflow:auto;overscroll-behavior:contain}
+.model-settings__table-header,.model-settings__model-row{display:grid;align-items:center;gap:var(--model-column-gap);padding-inline:.625rem}
+.model-settings__table-header{grid-template-columns:var(--model-data-columns) 2rem;overflow:hidden;scrollbar-gutter:stable;padding-block:.4375rem;background:var(--color-desk-surface-subtle);color:var(--color-desk-muted);font-size:.5625rem;font-weight:600}
+.model-settings__model-scroll{max-height:calc(100vh - 24rem);min-height:20rem;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
 .model-settings__model-list{display:grid;margin:0;padding:0;list-style:none}
-.model-settings__model-row{display:grid;min-height:2.625rem;grid-template-columns:minmax(0,1fr) 2rem;align-items:center;gap:.375rem;border-bottom:1px solid var(--color-desk-line);padding:.25rem .625rem}
+.model-settings__model-row{min-height:2.625rem;grid-template-columns:minmax(0,1fr) 2rem;border-bottom:1px solid var(--color-desk-line);padding-block:.25rem}
 .model-settings__model-row:hover{background:var(--color-desk-surface-subtle)}
-.model-settings__model-select{display:grid;min-width:0;grid-template-columns:minmax(0,1.3fr) minmax(4rem,.55fr) minmax(4.25rem,.55fr);align-items:center;gap:.5rem;border:0;background:transparent;padding:0;color:inherit;text-align:left;cursor:pointer}
+.model-settings__model-select{display:grid;min-width:0;grid-template-columns:var(--model-data-columns);align-items:center;gap:var(--model-column-gap);border:0;background:transparent;padding:0;color:inherit;text-align:left;cursor:pointer}
 .model-settings__model-select:focus-visible{outline:2px solid var(--color-desk-accent);outline-offset:2px}
 .model-settings__model-select.is-selected .model-settings__model-identity strong{color:var(--color-desk-accent)}
 .model-settings__model-identity{display:grid;min-width:0;gap:.0625rem}
@@ -720,6 +723,6 @@ onUnmounted(() => authStore.dispose())
 .model-settings__config-path{margin-top:.5rem;overflow-wrap:anywhere}.model-settings__boundaries summary:focus-visible{outline:2px solid var(--color-desk-accent);outline-offset:3px}
 @media(max-width:1100px){.model-settings__workbench{grid-template-columns:minmax(10rem,.65fr) minmax(20rem,1.35fr)}.model-settings__workbench>:last-child{grid-column:2}.model-settings__provider-list{max-height:24rem}}
 @media(max-width:760px){.model-settings__workbench{grid-template-columns:minmax(0,1fr)}.model-settings__workbench>:last-child{grid-column:auto}.model-settings__provider-list{display:flex;max-height:none;overflow-x:auto;padding:.375rem}.model-settings__provider-list>li{flex:0 0 12rem}.model-settings__model-scroll{max-height:28rem;min-height:16rem}}
-@media(max-width:560px){.model-settings__header{align-items:flex-start;flex-direction:column}.model-settings__toolbar{grid-template-columns:minmax(0,1fr)}.model-settings__filters{justify-self:start}.model-settings__toolbar-actions{grid-column:auto}.model-settings__catalog-note{width:100%;margin:0}.model-settings__table-header,.model-settings__model-row{grid-template-columns:minmax(0,1fr) 3.25rem 2rem;gap:.375rem;padding-inline:.4375rem}.model-settings__table-header span:nth-child(2),.model-settings__model-capability{display:none}.model-settings__model-select{grid-template-columns:minmax(0,1fr) 3.25rem}.model-settings__model-context{text-align:left}.model-settings__model-scroll{max-height:55vh;min-height:14rem}}
+@media(max-width:560px){.model-settings__header{align-items:flex-start;flex-direction:column}.model-settings__toolbar{grid-template-columns:minmax(0,1fr)}.model-settings__filters{justify-self:start}.model-settings__toolbar-actions{grid-column:auto}.model-settings__catalog-note{width:100%;margin:0}.model-settings__catalog{--model-data-columns:minmax(0,1fr) 3.25rem;--model-column-gap:.375rem}.model-settings__table-header,.model-settings__model-row{padding-inline:.4375rem}.model-settings__model-capability{display:none}.model-settings__model-context{text-align:left}.model-settings__model-scroll{max-height:55vh;min-height:14rem}}
 @media(prefers-reduced-motion:reduce){.model-settings__visibility-switch>span{transition:none}}
 </style>

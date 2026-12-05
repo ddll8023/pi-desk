@@ -27,6 +27,18 @@ export function isUiTheme(value: unknown): value is UiTheme {
 }
 
 /**
+ * 界面字号档位：数值即界面正文字号。主进程只做持久化与范围校验；
+ * 页面据此换算 `--ui-font-size`，控件与布局尺寸不随字号变化。
+ */
+export const UI_FONT_SIZES: readonly number[] = Array.from({ length: 9 }, (_, index) => 12 + index)
+
+export const DEFAULT_UI_FONT_SIZE = 14
+
+export function isUiFontSize(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && UI_FONT_SIZES.includes(value)
+}
+
+/**
  * Markdown 文件的默认视图：只决定新打开标签的初始模式，不改变已打开标签的当前视图。
  * 默认预览：阅读是打开 Markdown 的主要用途，源码编辑再切换。
  */
@@ -107,6 +119,8 @@ function isAbsolutePathLike(value: string): boolean {
 export interface UiPreferences {
   readonly sidebarCollapsed: boolean
   readonly theme: UiTheme
+  /** 界面正文字号（12–20px）；编辑器、终端与 Markdown 预览各有独立字号。 */
+  readonly fontSize: number
   /**
    * 侧栏中保持展开的项目路径。顺序不参与展示：项目顺序始终取项目列表本身，
    * 这里只记录哪些项目展开过，切换项目或重启应用后仍能保持。
@@ -145,6 +159,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
   if (!isRecord(value)) return false
   if (!Object.keys(value).every((key) => (
     key === 'sidebarCollapsed' || key === 'theme' || key === 'expandedProjects'
+      || key === 'fontSize'
       || key === 'rightPanelOpen' || key === 'rightPanelWidth' || key === 'rightPanelTab'
       || key === 'markdownDefaultView' || key === 'terminalLinkOpenMode'
       || key === 'showHiddenFiles' || key === 'fileExcludePatterns'
@@ -152,6 +167,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
       || key === 'artifactsPanelOpenBySession'
   ))) return false
   if (typeof value.sidebarCollapsed !== 'boolean' || !isUiTheme(value.theme)) return false
+  if (!isUiFontSize(value.fontSize)) return false
   if (typeof value.showHiddenFiles !== 'boolean') return false
   if (typeof value.gitAutoCleanWorktreeOnMerge !== 'boolean') return false
   if (typeof value.gitAutoCleanWorktreeOnSessionDelete !== 'boolean') return false
@@ -361,11 +377,12 @@ export function isModelDisplayResult(value: unknown): value is ModelDisplayResul
 /** 子代理模型策略只接受已声明的任务键与模型身份，拒绝多余字段和部分映射。 */
 export function isSubAgentModelPreference(value: unknown): value is SubAgentModelPreference {
   if (!isRecord(value) || !Object.keys(value).every((key) => key === 'defaultModel' || key === 'taskOverrides')) return false
-  if (!(value.defaultModel === null || isModelIdentity(value.defaultModel)) || !isRecord(value.taskOverrides)) return false
+  const overrides = value.taskOverrides
+  if (!(value.defaultModel === null || isModelIdentity(value.defaultModel)) || !isRecord(overrides)) return false
   const taskTypes: readonly SubAgentType[] = ['query', 'research', 'review', 'document']
-  return Object.keys(value.taskOverrides).every((key) => taskTypes.includes(key as SubAgentType))
-    && taskTypes.every((type) => Object.hasOwn(value.taskOverrides, type)
-      && (value.taskOverrides[type] === null || isModelIdentity(value.taskOverrides[type])))
+  return Object.keys(overrides).every((key) => taskTypes.includes(key as SubAgentType))
+    && taskTypes.every((type) => Object.hasOwn(overrides, type)
+      && (overrides[type] === null || isModelIdentity(overrides[type])))
 }
 
 export function isSubAgentModelResult(value: unknown): value is SubAgentModelResult {

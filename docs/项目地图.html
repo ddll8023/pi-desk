@@ -771,9 +771,10 @@
         "id": "preferences",
         "name": "偏好",
         "groupId": "setting",
-        "summary": "界面主题、侧栏与右侧面板、Markdown 默认视图、快捷输入短语、Git 清理策略，以及统一偏好服务对模型展示、快捷命令与功能开关的适配。",
+        "summary": "界面主题与界面字号、侧栏与右侧面板、Markdown 默认视图、快捷输入短语、Git 清理策略，以及统一偏好服务对模型展示、快捷命令与功能开关的适配。",
         "features": [
           "主题、布局与 Markdown 默认视图读写",
+          "界面字号（12–20px）调整与持久化",
           "文件排除规则与显隐模式偏好持久化",
           "快捷输入短语管理",
           "合入后与删除会话时的 Git 清理策略",
@@ -1190,7 +1191,7 @@
         "relationIds": ["r-wt-open-intent", "r-sc-project-guard"],
         "steps": [
           {"title": "固定输入并立即展示", "description": "输入坞固定本次提示词、图片及绑定标注，清空本次输入并按原标签显示本地待发送消息；后续编辑不混入本次提交，目标未就绪时先走会话打开链。", "moduleIds": ["sessions-chat", "workspace-tabs"]},
-          {"title": "提交 Runtime 请求", "description": "目标就绪且投影同步后，Runtime 服务经桥接把运行实例、绑定代际与固定输入交给主进程，页面不自行决定授权目标。", "moduleIds": ["sessions-chat"]},
+          {"title": "提交 Runtime 请求", "description": "目标就绪且投影同步后，有手选首发配置时先确认其已应用；随后 Runtime 服务经桥接把运行实例、绑定代际与固定输入交给主进程，页面不自行决定授权目标。", "moduleIds": ["sessions-chat"]},
           {"title": "定位宿主并执行", "description": "主进程复核登记项目与信任，注册表决定复用、切前台或建立宿主；宿主准备会话后调用官方 SDK，图片说明作为本轮独立附属消息提供，不拼入提示词或命令参数。", "moduleIds": ["projects-trust", "sessions-chat"]},
           {"title": "生成有界投影", "description": "宿主把 SDK 事件转换为消息、工具、历史与活动投影，将标注附属资料关联回所属用户图片。", "moduleIds": ["sessions-chat"]},
           {"title": "页面应用增量", "description": "页面校验代际与序号后应用增量，正式用户消息接替本地待发送展示；切回已缓存实例时直接复用分片。", "moduleIds": ["sessions-chat", "workspace-tabs"]}

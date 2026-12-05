@@ -36,7 +36,7 @@
 | `src/renderer/src/providers/components/ProviderEntrySummary.vue` | 自定义条目摘要与从云端刷新模型入口 |
 | `src/renderer/src/providers/components/ProviderCredentialSection.vue` | 凭据摘要、发起／继续认证与删除已保存凭据入口 |
 | `src/renderer/src/providers/components/ProviderDefinitionSection.vue` | 连接、模型定义与高级 JSON 共用条目草稿，支持按模型 ID 或显示名筛选及从端点拉取模型 |
-| `src/renderer/src/providers/components/ProviderContextWindowSection.vue` | 单模型检视中的上下文窗口与压缩触发比例编辑，含来源标记、生效值说明与恢复默认 |
+| `src/renderer/src/providers/components/ProviderContextWindowSection.vue` | 单模型检视中的上下文窗口与压缩触发比例编辑，含来源标记、生效值说明与恢复默认；按参数区可用宽度排版，窄栏改为单列 |
 | `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑抽屉，保存期间禁止关闭，放弃未保存改动在抽屉内确认 |
 | `src/renderer/src/providers/components/ModelInspector.vue` | 单模型目录信息、本地运行参数与对话页显示状态的检视入口 |
 | `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 供应商凭据、端点摘要、自定义定义入口与只读扩展状态 |
@@ -101,4 +101,4 @@ Codex 额度是已登录账户的统计，不是本会话 token／费用，也�
 
 OpenCode Go 额度只在 Pi 中已配置 `opencode-go` 的 API Key 时展示，不读取 OpenCode CLI 自身的认证文件；没有可用 API Key 时上报 `AUTH_OPENCODE_NOT_CONFIGURED`，用量弹窗据此不展示该区、不按故障提示。上游接口只返回滚动 5 小时、每周与每月三个窗口的已用百分比和重置时间，不提供金额，页面也不推算金额；固定地址、浏览器 User-Agent、缓存与超时参数以 `src/auth-helper/opencode-usage.ts` 的定义为准，API Key 登录、退出同样使缓存与旧查询失效。
 
-preload 与服务传递明确字段和普通对象，主进程决定辅助入口与授权地址。默认模型保存不修改当前会话；当前模型切换不隐式修改全局默认。选择器按当前对话的实际绑定状态决定操作目标：未绑定或原位新草稿选择草稿模型，不改写 Pi 全局默认模型；另设全局默认走候选项的次级动作；旧实例结束或新绑定尚在确认时禁用改选与手动刷新，当前模型切换反馈以实际运行状态为准。配置写入需要文件锁及已有基线，不通过第二个 Desktop 配置写入者绕过统一存储。
+preload 与服务传递明确字段和普通对象，主进程决定辅助入口与授权地址。默认模型保存不修改当前会话；当前模型切换不隐式修改全局默认。选择器按当前对话的实际绑定状态决定操作目标：普通空标签与 `/new` 草稿记录首发模型选择，已绑定时切换当前会话模型；首发应用与重试见[会话关键调用链](sessions-chat.md#关键调用链)。另设全局默认只走候选项的次级动作；旧实例结束或新绑定尚在确认时禁用改选与手动刷新，当前模型切换反馈以实际运行状态为准。配置写入需要文件锁及已有基线，不通过第二个 Desktop 配置写入者绕过统一存储。

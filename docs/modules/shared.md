@@ -130,6 +130,8 @@
 
 页面样式入口为 `src/renderer/src/assets/main.css`，负责引入 Tailwind、KaTeX、本地基础样式及能力样式。主题令牌与基础规则归 `src/renderer/src/assets/styles/base.css`；能力规则按样式归属分别位于 `src/renderer/src/assets/styles/editor.css`、`sessions.css`、`git.css`、`shell.css`、`projects.css`、`workspace.css`、`preferences.css` 与 `ui.css`。这些样式均由页面入口统一加载，不由各能力组件重复导入。
 
+界面字号由偏好写入根节点 `--ui-font-size`，`--text-*` 字号令牌据此换算；布局间距与控件尺寸仍按 rem 基准，不随字号变化。
+
 手机网页有独立样式入口 `src/lan-mobile/src/mobile.css`：复用基础令牌与共享组件样式后追加窄屏规则，不重复定义主题。
 `src/renderer/src/ui/lancer-light-ui/running-border.css` 由 `TaskRunningBorder.vue` 就近按需加载，不污染主全局样式。
 全局主题与主进程窗口背景／覆盖层颜色存在同步关系，改动不只影响单个组件。

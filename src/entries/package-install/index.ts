@@ -57,7 +57,7 @@ async function main(): Promise<void> {
 
   try {
     const settingsManager = SettingsManager.create(cwd, agentDir)
-    const packageManager = new DefaultPackageManager({ cwd, agentDir, settingsManager, commandOutput: 'capture' })
+    const packageManager = new DefaultPackageManager({ cwd, agentDir, settingsManager })
     // 安装与声明是同一步：只装不声明会让扩展管理看不到这个包，只声明不装会让装配落空。
     await packageManager.installAndPersist(source)
     writeReport({ ok: true, offline: false, source, error: null })

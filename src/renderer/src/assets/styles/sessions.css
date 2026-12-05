@@ -57,7 +57,7 @@
 .prompt-token {
     @apply inline-flex items-baseline gap-1 rounded-full px-1.5 font-mono whitespace-nowrap;
     padding-block: 1px;
-    font-size: 12px;
+    font-size: var(--text-xs);
     line-height: 1.45;
     vertical-align: baseline;
     color: var(--color-desk-ink);
@@ -65,7 +65,7 @@
     cursor: default;
   }
 .prompt-token-glyph {
-    font-size: 11px;
+    font-size: var(--text-2xs);
     opacity: 0.9;
   }
 .prompt-token-label {
@@ -193,7 +193,7 @@
   }
 .prompt-todo-ring-check {
     @apply font-bold leading-none;
-    font-size: 9px;
+    font-size: calc(var(--ui-font-size) * 0.6667);
   }
 /* 序号是清单自身的执行顺序：等宽数字避免进入两位数时正文起点横向抖动。 */
 .prompt-todo-index {
@@ -394,7 +394,7 @@
 .prompt-composer-plus-nav-arrow {
     @apply ml-auto shrink-0;
     color: var(--color-desk-muted);
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
     line-height: 1;
     transition: transform var(--motion-duration-base) var(--motion-ease-entrance),
       color var(--motion-duration-base) ease;
@@ -668,7 +668,7 @@
     flex: none;
   }
 .sa-handle-text {
-    font-size: 11.5px;
+    font-size: calc(var(--ui-font-size) * 0.8519);
     line-height: 1.2;
     letter-spacing: 0.08em;
     writing-mode: vertical-rl;
@@ -725,7 +725,7 @@
     min-width: 0;
     overflow: hidden;
     color: var(--color-desk-ink);
-    font-size: 12.5px;
+    font-size: calc(var(--ui-font-size) * 0.9259);
     font-weight: 500;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -759,7 +759,7 @@
 /* 顶部摘要：状态行下方的正文，不套卡片、不加底色。 */
 .sa-time {
     color: var(--color-desk-muted);
-    font-size: 11.5px;
+    font-size: calc(var(--ui-font-size) * 0.8519);
     font-variant-numeric: tabular-nums;
   }
 .sa-summary {
@@ -767,7 +767,7 @@
     margin-top: 6px;
     overflow: hidden;
     color: var(--color-desk-ink);
-    font-size: 12.5px;
+    font-size: calc(var(--ui-font-size) * 0.9259);
     line-height: 1.55;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 4;
@@ -784,7 +784,7 @@
     background: none;
     color: var(--color-desk-muted);
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     cursor: pointer;
     text-align: left;
@@ -811,7 +811,7 @@
     margin-left: auto;
     flex: none;
     color: var(--color-desk-muted);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     font-variant-numeric: tabular-nums;
   }
 /* 执行活动内的分节：技能、扩展工具、子智能体、MCP 各占一段，节间靠 14px 留白分隔。 */
@@ -823,7 +823,7 @@
 .sa-subtitle {
     margin: 0 0 6px;
     color: var(--color-desk-muted);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     font-weight: 400;
     letter-spacing: 0.02em;
   }
@@ -837,7 +837,7 @@
     gap: 8px;
     margin: 0 0 9px;
     color: var(--color-desk-muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     font-weight: 500;
     line-height: 1.4;
   }
@@ -861,7 +861,7 @@
     border-radius: 5px;
     background: none;
     color: var(--color-desk-ink);
-    font-size: 13px;
+    font-size: var(--text-md);
     line-height: 1.4;
     text-align: left;
     transition: background-color 140ms ease;
@@ -918,13 +918,13 @@
     margin-left: auto;
     flex: none;
     color: var(--color-desk-muted);
-    font-size: 11.5px;
+    font-size: calc(var(--ui-font-size) * 0.8519);
     font-variant-numeric: tabular-nums;
   }
 /* 分组标题后的口径标注（如「第 N 轮」）：说明这一组只盖那个轮次，不与会话累计混看。 */
 .sa-hint {
     color: var(--color-desk-muted);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     font-weight: 400;
   }
 /* 计划项：勾完的弱化，进行中的用强调色，未开始的保持中性。 */
@@ -995,7 +995,7 @@
     border-radius: inherit;
     background: transparent;
     color: var(--color-desk-muted);
-    font-size: 12px;
+    font-size: var(--text-xs);
     cursor: pointer;
     user-select: none;
     text-align: left;
@@ -1024,13 +1024,13 @@
 .turn-process-stats {
     flex-shrink: 0;
     color: var(--color-desk-muted);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     white-space: nowrap;
   }
 .turn-process-hint {
     flex-shrink: 0;
     color: var(--color-desk-accent);
-    font-size: 11px;
+    font-size: var(--text-2xs);
     white-space: nowrap;
   }
 .turn-process-body {
@@ -1064,7 +1064,7 @@
     border-radius: var(--radius-desk-md);
     background: var(--color-desk-surface-subtle);
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     text-align: left;
     transition: background-color var(--default-transition-duration) ease;
   }
@@ -1158,7 +1158,7 @@
     border: 1px solid color-mix(in srgb, var(--color-desk-line) 85%, transparent);
     background: color-mix(in srgb, var(--color-desk-surface-subtle) 40%, transparent);
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     cursor: pointer;
     user-select: none;
     transition: background-color var(--default-transition-duration) ease, border-color var(--default-transition-duration) ease;
@@ -1222,7 +1222,7 @@
     --markdown-flow: 0.75rem;
     --markdown-section-gap: 1.25rem;
     color: var(--color-desk-muted);
-    font-size: 0.8125rem;
+    font-size: var(--text-md);
   }
 /* 技能调用卡：被 Pi 展开的机器内容，用与工具卡同级的低强调内嵌折叠区，不借用用户气泡。 */
 .chat-skill {
@@ -1237,7 +1237,7 @@
     gap: 0.5625rem;
     padding: 0.625rem 0.8125rem;
     border-radius: var(--radius-desk-md);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     transition: background-color var(--default-transition-duration) ease;
   }
 .chat-skill > summary:hover {
@@ -1276,7 +1276,7 @@
 .chat-skill-body .markdown-content {
     --markdown-flow: 0.75rem;
     --markdown-section-gap: 1.25rem;
-    font-size: 0.8125rem;
+    font-size: var(--text-md);
   }
 /* 上下文压缩：时间线上的独立标记，不借用助手卡片或用户气泡，也不参与消息操作。 */
 .chat-message-compaction {
@@ -1302,7 +1302,7 @@
     gap: 0.5625rem;
     padding: 0.625rem 0.8125rem;
     border-radius: var(--radius-desk-md);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     transition: background-color var(--default-transition-duration) ease;
   }
 .chat-compaction > summary:hover {
@@ -1341,12 +1341,12 @@
 .chat-compaction-body .markdown-content {
     --markdown-flow: 0.75rem;
     --markdown-section-gap: 1.25rem;
-    font-size: 0.8125rem;
+    font-size: var(--text-md);
   }
 .chat-truncation-note {
     margin-top: 0.5rem;
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     line-height: 1.5;
   }
 .chat-bubble-user .chat-truncation-note {
@@ -1359,7 +1359,7 @@
     width: 100%;
     min-width: 0;
     color: var(--color-desk-ink);
-    font-size: 0.875rem;
+    font-size: var(--text-sm);
     line-height: 1.8;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1530,7 +1530,7 @@
     padding: 1.0625rem 1.125rem;
     overflow-x: auto;
     font-family: var(--font-mono);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     line-height: 1.9;
     white-space: pre;
     overflow-wrap: normal;
@@ -1553,7 +1553,7 @@
 .markdown-body table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     line-height: 1.65;
   }
 .markdown-body :is(th, td) {
@@ -1599,7 +1599,7 @@
   }
 .markdown-image-placeholder {
     color: var(--color-desk-muted);
-    font-size: 0.8125rem;
+    font-size: var(--text-md);
   }
 /* 数学公式：占位元素在 KaTeX 渲染前只承载原文，渲染后由 KaTeX 的节点接管排版。 */
 .markdown-math-block {
@@ -1624,7 +1624,7 @@
   .markdown-math-inline.is-error {
     color: var(--color-desk-danger);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.8125rem;
+    font-size: var(--text-md);
     text-align: left;
     white-space: pre-wrap;
   }
@@ -1635,7 +1635,7 @@
   .markdown-copy-notice {
     margin-top: 0.5rem;
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     line-height: 1.5;
   }
 .markdown-copy-notice.is-error {
@@ -1670,7 +1670,7 @@
     background: var(--color-desk-accent-soft);
     color: var(--color-desk-accent);
     font-family: var(--font-mono);
-    font-size: 1rem;
+    font-size: calc(var(--ui-font-size) * 1.1852);
   }
 .chat-role {
     @apply text-xs font-semibold text-desk-ink;
@@ -1743,7 +1743,7 @@
     gap: 0.5rem;
     padding: 0.375rem 0.625rem;
     min-height: 2rem;
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     cursor: pointer;
     user-select: none;
     transition: background-color var(--default-transition-duration) ease;
@@ -1775,7 +1775,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--color-desk-ink);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     line-height: 1.4;
   }
 .tool-summary-outcome {
@@ -1806,7 +1806,7 @@
     border: 1px solid var(--color-desk-line);
     border-radius: var(--radius-desk-sm);
     color: var(--color-desk-muted);
-    font-size: 10px;
+    font-size: calc(var(--ui-font-size) * 0.7407);
     line-height: 1.3;
     flex-shrink: 0;
   }
@@ -1816,7 +1816,7 @@
     align-items: center;
     justify-content: center;
     font-family: var(--font-sans);
-    font-size: 10.5px;
+    font-size: calc(var(--ui-font-size) * 0.7778);
     font-weight: 600;
     padding: 1px 5px;
     border-radius: var(--radius-desk-sm);
@@ -1844,7 +1844,7 @@
     border: 1px solid var(--color-desk-line);
   }
 .tool-name {
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     color: var(--color-desk-ink);
     flex-shrink: 0;
@@ -1853,7 +1853,7 @@
 .tool-target-param,
 .tool-target-path {
     color: var(--color-desk-muted);
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -1877,7 +1877,7 @@
     gap: 0.3rem;
     padding: 1px 6px;
     border-radius: 9999px;
-    font-size: 10.5px;
+    font-size: calc(var(--ui-font-size) * 0.7778);
     line-height: 1.25;
     background: var(--color-desk-surface-subtle);
     border: 1px solid var(--color-desk-line);
@@ -1885,7 +1885,7 @@
     white-space: nowrap;
   }
 .tool-status-icon {
-    font-size: 10px;
+    font-size: calc(var(--ui-font-size) * 0.7407);
     line-height: 1;
   }
 .tool-status-text {
@@ -1903,7 +1903,7 @@
     @apply shrink-0;
     padding-left: 0.3rem;
     border-left: 1px solid var(--color-desk-line);
-    font-size: 10px;
+    font-size: calc(var(--ui-font-size) * 0.7407);
   }
 /* 文件类工具的改动量：新增与删除各自着色，数值用等宽数字避免变化时抖动。
      整组不拆行：窄消息列里 `+n −m` 与「推断」标记必须待在同一行，否则会读成两组数据。 */
@@ -1913,7 +1913,7 @@
     border-radius: var(--radius-desk-sm);
     background: var(--color-desk-surface-subtle);
     border: 1px solid var(--color-desk-line);
-    font-size: 10.5px;
+    font-size: calc(var(--ui-font-size) * 0.7778);
   }
 .tool-change-add {
     color: var(--color-desk-success);
@@ -1926,7 +1926,7 @@
 /* 推断标记：改动量不是真实 Diff 统计时给一个可见的弱化标签，不只靠悬停提示。 */
 .tool-change-inferred {
     @apply rounded-full border border-desk-line px-1 text-2xs text-desk-muted;
-    font-size: 9.5px;
+    font-size: calc(var(--ui-font-size) * 0.7037);
   }
 .tool-card-body {
     @apply space-y-2 border-t border-desk-line px-3 py-2.5;
@@ -1943,7 +1943,7 @@
     gap: 0.375rem;
   }
 .tool-result-title {
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
@@ -1973,12 +1973,12 @@
     gap: 0.35rem;
   }
 .tool-result-item-title {
-    font-size: 0.75rem;
+    font-size: var(--text-xs);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
 .tool-result-location {
-    font-size: 10.5px;
+    font-size: calc(var(--ui-font-size) * 0.7778);
     color: var(--color-desk-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -1994,7 +1994,7 @@
   }
 .tool-result-excerpt {
     margin-top: 0.25rem;
-    font-size: 11px;
+    font-size: var(--text-2xs);
     line-height: 1.5;
     white-space: pre-wrap;
     overflow-wrap: anywhere;

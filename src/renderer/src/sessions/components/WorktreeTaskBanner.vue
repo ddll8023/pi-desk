@@ -108,7 +108,7 @@ async function handleConfirmDiscard(): Promise<void> {
   <div v-if="activeWorktree" class="worktree-task-banner px-4 py-2 bg-neutral-900/80 border-t border-neutral-800 flex items-center justify-between text-xs text-neutral-300" :aria-busy="busy">
     <div class="flex items-center gap-2 overflow-hidden">
       <span class="font-medium text-neutral-200">任务工作区：</span>
-      <code class="px-1.5 py-0.5 rounded bg-neutral-800 text-emerald-400 font-mono text-[11px] truncate max-w-[240px]">{{ activeWorktree.branch }}</code>
+      <code class="px-1.5 py-0.5 rounded bg-neutral-800 text-emerald-400 font-mono text-2xs truncate max-w-[240px]">{{ activeWorktree.branch }}</code>
       <span v-if="activeWorktree.phase === 'removed'" class="text-neutral-400">已结束；保留对话历史，不切回主目录</span>
       <span v-else-if="activeWorktree.phase === 'merged'" class="text-neutral-400">已合入，待清理</span>
       <span v-else-if="activeWorktree.phase !== 'ready'" class="text-neutral-400">当前不可执行：{{ activeWorktree.phase }}</span>

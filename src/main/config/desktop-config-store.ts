@@ -22,7 +22,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { app } from 'electron'
 import { readMemoryToken, writeMemoryToken } from '../../shared-process/memory-token'
 import { projectIdForName } from './project-identity'
-import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isExecutionMode, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode } from '../../shared/preferences-api'
+import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isExecutionMode, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode, isUiFontSize } from '../../shared/preferences-api'
 import type { AutoUpdatePreference, ExecutionMode, ExecutionModePreference, ModelDisplayPreference, QuickSendPreference, SubAgentModelPreference, UiPreferences, UiTheme } from '../../shared/preferences-api'
 import {
   DEFAULT_FILE_EXCLUDE_PATTERNS,
@@ -82,6 +82,8 @@ const MAX_STORED_WINDOW = 20_000
 export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   sidebarCollapsed: false,
   theme: 'system',
+  // 界面字号默认 14px：与既有 text-sm 阶梯一致。
+  fontSize: 14,
   expandedProjects: [],
   // 右侧面板默认展开：它是本应用的文件入口，收起后只剩顶部栏一个开关，默认藏起来等于没有；折叠状态会被记住。
   rightPanelOpen: true,
@@ -369,6 +371,9 @@ function sanitizeUiPreferences(value: unknown): UiPreferences {
       ? value.sidebarCollapsed
       : DEFAULT_UI_PREFERENCES.sidebarCollapsed,
     theme: sanitizeTheme(value.theme),
+    fontSize: isUiFontSize(value.fontSize)
+      ? value.fontSize
+      : DEFAULT_UI_PREFERENCES.fontSize,
     expandedProjects: sanitizeExpandedProjects(value.expandedProjects),
     rightPanelOpen: typeof value.rightPanelOpen === 'boolean'
       ? value.rightPanelOpen
