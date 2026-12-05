@@ -1,0 +1,369 @@
+<!-- 子代理模型策略：读取并保存 Desktop 级默认模型和任务覆盖；保存后只影响新建或重新加载的 SDK 会话。 -->
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import type { ModelIdentity, ModelSummary } from '../../../../shared/runtime-api'
+import type { SubAgentModelPreference } from '../../../../shared/preferences-api'
+import type { SubAgentType } from '../../../../shared/sub-agent-types'
+import AppButton from '../../ui/AppButton.vue'
+import { getSubAgentModel, setSubAgentModel } from '../../preferences/services/preferences'
+import { useSessionStore } from '../../sessions/stores/session'
+import ProviderFirstModelPicker from './ProviderFirstModelPicker.vue'
+import type { ModelProviderChoice } from './ProviderFirstModelPicker.vue'
+
+const TASKS: readonly { readonly id: SubAgentType; readonly name: string; readonly description: string }[] = [
+  { id: 'query', name: '代码查询', description: '批量符号与调用链定位' },
+  { id: 'research', name: '技术调研', description: '外部资料与方案对比' },
+  { id: 'review', name: '代码审查', description: '安全、性能与逻辑审查' },
+  { id: 'document', name: '文档编写', description: '受限范围的文档任务' }
+]
+
+const props = defineProps<{
+  readonly models: readonly ModelSummary[]
+  readonly providers: readonly ModelProviderChoice[]
+  readonly currentModel: ModelIdentity | null
+  readonly hasActiveSession: boolean
+}>()
+
+const sessionStore = useSessionStore()
+const loading = ref(false)
+const saving = ref(false)
+const loaded = ref(false)
+const loadError = ref<string | null>(null)
+const saveError = ref<string | null>(null)
+const notice = ref<string | null>(null)
+const overridesExpanded = ref(false)
+const reloadNeeded = ref(false)
+const defaultModel = ref<ModelIdentity | null>(null)
+const taskOverrides = ref<Record<SubAgentType, ModelIdentity | null>>({
+  query: null,
+  research: null,
+  review: null,
+  document: null
+})
+const savedPreference = ref<SubAgentModelPreference | null>(null)
+
+const resolvedDefaultModel = computed(() => defaultModel.value ?? props.currentModel)
+const customOverrideCount = computed(() => Object.values(taskOverrides.value).filter(value => value !== null).length)
+const dirty = computed(() => savedPreference.value !== null && (
+  !sameIdentity(defaultModel.value, savedPreference.value.defaultModel)
+  || TASKS.some(task => !sameIdentity(taskOverrides.value[task.id], savedPreference.value?.taskOverrides[task.id] ?? null))
+))
+const canSave = computed(() => loaded.value && dirty.value && !saving.value)
+
+function sameIdentity(left: ModelIdentity | null, right: ModelIdentity | null): boolean {
+  return left === null ? right === null : right !== null
+    && left.provider === right.provider && left.modelId === right.modelId
+}
+
+function copyPreference(value: SubAgentModelPreference): SubAgentModelPreference {
+  const copyIdentity = (identity: ModelIdentity | null): ModelIdentity | null => identity === null ? null : {
+    provider: identity.provider,
+    modelId: identity.modelId
+  }
+  return {
+    defaultModel: copyIdentity(value.defaultModel),
+    taskOverrides: {
+      query: copyIdentity(value.taskOverrides.query),
+      research: copyIdentity(value.taskOverrides.research),
+      review: copyIdentity(value.taskOverrides.review),
+      document: copyIdentity(value.taskOverrides.document)
+    }
+  }
+}
+
+function applyPreference(value: SubAgentModelPreference): void {
+  const copy = copyPreference(value)
+  defaultModel.value = copy.defaultModel
+  taskOverrides.value = { ...copy.taskOverrides }
+  savedPreference.value = copy
+}
+
+async function loadPreference(): Promise<void> {
+  if (loading.value || saving.value) return
+  loading.value = true
+  loadError.value = null
+  const result = await getSubAgentModel()
+  loading.value = false
+  if (!result.ok) {
+    loadError.value = result.error.message
+    return
+  }
+  applyPreference(result.data)
+  loaded.value = true
+}
+
+async function savePreference(): Promise<void> {
+  if (!canSave.value) return
+  saving.value = true
+  saveError.value = null
+  notice.value = null
+  reloadNeeded.value = false
+  const result = await setSubAgentModel({
+    defaultModel: defaultModel.value,
+    taskOverrides: { ...taskOverrides.value }
+  })
+  saving.value = false
+  if (!result.ok) {
+    saveError.value = result.error.message
+    return
+  }
+  applyPreference(result.data)
+  reloadNeeded.value = props.hasActiveSession
+  notice.value = props.hasActiveSession
+    ? '已保存；当前会话仍使用启动时的策略。重新加载会话后应用。'
+    : '已保存；新会话将使用此策略。'
+}
+
+async function reloadSession(): Promise<void> {
+  if (sessionStore.opening) return
+  const reloaded = await sessionStore.reloadCurrent()
+  if (!reloaded) {
+    notice.value = '当前会话未能重新加载；模型策略会在下次新建或重新加载会话时应用。'
+    return
+  }
+  reloadNeeded.value = false
+  notice.value = '当前会话已重新加载，新的子代理模型策略已应用。'
+}
+
+onMounted(() => { void loadPreference() })
+</script>
+
+<template>
+  <section class="subagent-policy" aria-labelledby="subagent-policy-title" :aria-busy="loading || saving">
+    <header class="subagent-policy__header">
+      <div>
+        <div class="subagent-policy__title-line">
+          <h2 id="subagent-policy-title">子代理模型</h2>
+          <span class="chip">委派任务</span>
+        </div>
+        <p>只影响查询、调研、审查和文档子代理；不改变主对话模型。</p>
+      </div>
+      <span class="subagent-policy__summary">{{ customOverrideCount === 0 ? '默认策略' : `${customOverrideCount} 项任务有独立模型` }}</span>
+    </header>
+
+    <div class="subagent-policy__default">
+      <span class="field-label">默认模型</span>
+      <ProviderFirstModelPicker
+        :model-value="defaultModel"
+        :models="models"
+        :providers="providers"
+        inherit-label="跟随当前会话模型"
+        :resolved-model="currentModel"
+        :disabled="loading || saving || !loaded"
+        :loading="loading"
+        :error="loadError"
+        @update:model-value="defaultModel = $event"
+      />
+      <AppButton
+        variant="compact"
+        class="subagent-policy__expand"
+        :aria-expanded="overridesExpanded"
+        @click="overridesExpanded = !overridesExpanded"
+      >
+        按任务类型覆盖 <span class="subagent-policy__count">{{ customOverrideCount }}</span>
+      </AppButton>
+    </div>
+
+    <p v-if="loadError !== null" role="alert" class="status-notice status-notice-error">
+      子代理模型策略读取失败：{{ loadError }}
+      <AppButton variant="compact" class="ml-2" @click="loadPreference">重试</AppButton>
+    </p>
+
+    <div v-if="overridesExpanded" class="subagent-policy__overrides">
+      <div v-for="task in TASKS" :key="task.id" class="subagent-policy__override-row">
+        <div class="subagent-policy__task-label">
+          <strong>{{ task.name }}</strong>
+          <span>{{ task.description }}</span>
+        </div>
+        <ProviderFirstModelPicker
+          :model-value="taskOverrides[task.id]"
+          :models="models"
+          :providers="providers"
+          inherit-label="继承默认模型"
+          :resolved-model="resolvedDefaultModel"
+          :disabled="loading || saving || !loaded"
+          :loading="loading"
+          :error="loadError"
+          @update:model-value="taskOverrides[task.id] = $event"
+        />
+      </div>
+    </div>
+
+    <div class="subagent-policy__footer">
+      <p v-if="saveError !== null" role="alert" class="status-notice status-notice-error">{{ saveError }}</p>
+      <p v-else-if="notice !== null" role="status" class="status-notice status-notice-info">{{ notice }}</p>
+      <p v-else class="subagent-policy__hint">保存后对新建会话生效；当前会话可按需重新加载。</p>
+      <div class="subagent-policy__actions">
+        <AppButton
+          v-if="reloadNeeded && !sessionStore.opening"
+          variant="compact"
+          @click="reloadSession"
+        >重新加载当前会话</AppButton>
+        <AppButton variant="primary" :disabled="!canSave" @click="savePreference">
+          {{ saving ? '保存中…' : '保存策略' }}
+        </AppButton>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.subagent-policy {
+  display: grid;
+  gap: 0.625rem;
+  border: 1px solid var(--color-desk-line);
+  border-radius: var(--radius-desk-md);
+  background: var(--color-desk-surface);
+  padding: 0.875rem;
+}
+
+.subagent-policy__header,
+.subagent-policy__title-line,
+.subagent-policy__default,
+.subagent-policy__footer,
+.subagent-policy__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.subagent-policy__header,
+.subagent-policy__footer {
+  justify-content: space-between;
+}
+
+.subagent-policy__title-line h2 {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.subagent-policy__header p,
+.subagent-policy__hint {
+  margin: 0.125rem 0 0;
+  color: var(--color-desk-muted);
+  font-size: 0.6875rem;
+}
+
+.subagent-policy__summary {
+  color: var(--color-desk-muted);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
+.subagent-policy__default {
+  flex-wrap: wrap;
+}
+
+.subagent-policy__default > .field-label {
+  flex: 0 0 5.5rem;
+}
+
+.subagent-policy__default > :deep(.provider-first-picker) {
+  min-width: 14rem;
+  flex: 1;
+}
+
+.subagent-policy__expand {
+  flex: none;
+}
+
+.subagent-policy__count {
+  display: inline-grid;
+  min-width: 1.125rem;
+  height: 1.125rem;
+  place-items: center;
+  margin-left: 0.25rem;
+  border-radius: 999px;
+  background: var(--color-desk-surface-subtle);
+  color: var(--color-desk-muted);
+  font-size: 0.625rem;
+}
+
+.subagent-policy__overrides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  border-top: 1px solid var(--color-desk-line);
+  padding-top: 0.625rem;
+}
+
+.subagent-policy__override-row {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(7rem, 0.65fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--color-desk-line);
+  border-radius: var(--radius-desk-sm);
+  padding: 0.5rem;
+}
+
+.subagent-policy__task-label {
+  display: grid;
+  min-width: 0;
+  gap: 0.125rem;
+}
+
+.subagent-policy__task-label strong {
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.subagent-policy__task-label span {
+  color: var(--color-desk-muted);
+  font-size: 0.625rem;
+}
+
+.subagent-policy__footer {
+  align-items: flex-end;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--color-desk-line);
+  padding-top: 0.5rem;
+}
+
+.subagent-policy__footer :deep(.status-notice) {
+  margin: 0;
+  flex: 1 1 16rem;
+}
+
+.subagent-policy__hint {
+  flex: 1;
+}
+
+.subagent-policy__actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 760px) {
+  .subagent-policy__overrides {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .subagent-policy__header,
+  .subagent-policy__default {
+    align-items: flex-start;
+  }
+
+  .subagent-policy__header {
+    flex-direction: column;
+  }
+
+  .subagent-policy__default > .field-label {
+    flex-basis: 100%;
+  }
+
+  .subagent-policy__default > :deep(.provider-first-picker) {
+    min-width: 0;
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .subagent-policy__override-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

@@ -6,8 +6,8 @@ import { parseImageAnnotations } from '../shared/image-annotation'
 import type { ImageAnnotationDocument } from '../shared/image-annotation'
 import { isWorkspaceId } from '../shared/workspace-api'
 import { isExpertId } from '../shared/session-api'
-import { isExecutionMode } from '../shared/preferences-api'
-import type { ExecutionMode } from '../shared/preferences-api'
+import { isExecutionMode, isSubAgentModelPreference } from '../shared/preferences-api'
+import type { ExecutionMode, SubAgentModelPreference } from '../shared/preferences-api'
 import {
   COMPACT_INSTRUCTIONS_MAX_CHARS, RESOURCE_ISSUE_LIMIT,
   isCapabilitiesResult, isMcpCommandResult, isMcpStatusResult, isMemoryInjectionResult, isOutputRate, isProjectionBatch,
@@ -21,10 +21,10 @@ import type {
 } from '../shared/runtime-api'
 
 /**
- * 目标结构新增 `expertId`，旧宿主读到不带它的目标会拒收；`memory-injection` 请求同理，因此升版本而不做兼容。
- * 版本 16 新增 `set-thinking-level` 请求，并给能力清单补上思考档位字段。
+ * 目标结构新增 `expertId`，旧宿主读到不带它的目标会拒收；协议字段有变更时同步递增版本。
+ * 版本 17 在会话目标中加入子代理模型策略；版本 16 新增 `set-thinking-level` 请求与思考档位字段。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 16
+export const SDK_HOST_PROTOCOL_VERSION = 17
 /** 桌面记忆配置推送通道：与扩展侧 host.ts 的常量一致，只传受限配置对象。 */
 export const MEMORY_CONFIGURATION_CHANGED = 'pi-desk:memory-configuration-changed:v1'
 
@@ -64,8 +64,10 @@ export interface SdkSessionTarget {
    * 不改变文件清单审批与运行授权规则。
    */
   readonly mode: ExecutionMode
+  /** 新建或重载本会话时固定的子代理模型默认与任务覆盖策略。 */
+  readonly subAgentModelPreference: SubAgentModelPreference
   /**
-   * 本次会话使用的专家；只影响宿主注入的角色段，不改工具集与权限面。
+   * 本次会话使用的专家;只影响宿主注入的角色段,不改工具集与权限面。
    * 主进程已按持久绑定或打开请求解析完毕，宿主不再自行查找。
    */
   readonly expertId: string | null
@@ -314,7 +316,8 @@ export function isSdkSessionReference(value: unknown): value is SdkSessionRefere
 export function isSdkSessionTarget(value: unknown): value is SdkSessionTarget {
   if (!isRecord(value) || !isPath(value.projectPath) || !isPath(value.sessionDir)
     || typeof value.trusted !== 'boolean'
-    || !isExecutionMode(value.mode)) return false
+    || !isExecutionMode(value.mode)
+    || !isSubAgentModelPreference(value.subAgentModelPreference)) return false
   const targetValid = value.sessionFile === null
     ? value.sessionId === null && value.fileStamp === null
     : isPath(value.sessionFile) && isIdentifier(value.sessionId) && isIdentifier(value.fileStamp)
@@ -322,7 +325,7 @@ export function isSdkSessionTarget(value: unknown): value is SdkSessionTarget {
   const expertValid = value.expertId === null || isExpertId(value.expertId)
   const teamValid = value.teamId === null || isExpertId(value.teamId)
   return targetValid && worktreeValid && expertValid && teamValid && isWorkspaceId(value.workspaceId)
-    && hasKeys(value, ['workspaceId', 'projectPath', 'sessionDir', 'sessionId', 'sessionFile', 'fileStamp', 'trusted', 'mode', 'expertId', 'teamId', 'worktreePath'])
+    && hasKeys(value, ['workspaceId', 'projectPath', 'sessionDir', 'sessionId', 'sessionFile', 'fileStamp', 'trusted', 'mode', 'subAgentModelPreference', 'expertId', 'teamId', 'worktreePath'])
 }
 /** 日志目标只接受绝对路径、会话身份、文件戳与已声明的历史查询；不带信任状态，避免被当成绑定目标。 */
 export function isSdkLogTarget(value: unknown): value is SdkLogTarget {

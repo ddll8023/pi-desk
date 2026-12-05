@@ -108,6 +108,8 @@ export const sessionManager = new SessionManager({
   workspaces: workspaceManager,
   // 执行模式在会话创建期读取，决定宿主裁掉哪些 Skill；读失败按标准模式处理。
   readExecutionMode: async () => (await configStore.readExecutionMode()).mode,
+  // 子代理模型策略随会话目标固定；保存后由新建或重新加载的会话读取。
+  readSubAgentModelPreference: () => configStore.readSubAgentModelPreference(),
   // 删除会话后是否级联清理工作树，由界面偏好决定；读失败按不清理处理，不自作主张删目录。
   readCleanupOnSessionDelete: async () => {
     try {

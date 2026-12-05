@@ -1,15 +1,16 @@
-/** 界面偏好、快捷输入与快捷命令：preload 的 preferences 域，只经固定 channel 与主进程通信，载荷与响应在此重建与校验。 */
+/** 界面偏好、模型展示与子代理模型策略、快捷输入与快捷命令：preload preferences 域只经固定 channel 通信并重建校验载荷。 */
 
 import { ipcRenderer } from 'electron'
-import { PREFERENCES_GET_CHANNEL, PREFERENCES_SET_UI_CHANNEL, PREFERENCES_GET_MODEL_DISPLAY_CHANNEL, PREFERENCES_SET_MODEL_DISPLAY_CHANNEL, PREFERENCES_GET_QUICK_SEND_CHANNEL, PREFERENCES_SET_QUICK_SEND_CHANNEL, PREFERENCES_GET_AUTO_UPDATE_CHANNEL, PREFERENCES_SET_AUTO_UPDATE_CHANNEL, PREFERENCES_GET_EXECUTION_MODE_CHANNEL, PREFERENCES_SET_EXECUTION_MODE_CHANNEL, isPreferencesResult, isModelDisplayResult, isQuickSendResult, isAutoUpdateResult, isExecutionModeResult } from '../shared/preferences-api'
+import { PREFERENCES_GET_CHANNEL, PREFERENCES_SET_UI_CHANNEL, PREFERENCES_GET_MODEL_DISPLAY_CHANNEL, PREFERENCES_SET_MODEL_DISPLAY_CHANNEL, PREFERENCES_GET_SUB_AGENT_MODEL_CHANNEL, PREFERENCES_SET_SUB_AGENT_MODEL_CHANNEL, PREFERENCES_GET_QUICK_SEND_CHANNEL, PREFERENCES_SET_QUICK_SEND_CHANNEL, PREFERENCES_GET_AUTO_UPDATE_CHANNEL, PREFERENCES_SET_AUTO_UPDATE_CHANNEL, PREFERENCES_GET_EXECUTION_MODE_CHANNEL, PREFERENCES_SET_EXECUTION_MODE_CHANNEL, isPreferencesResult, isModelDisplayResult, isSubAgentModelResult, isQuickSendResult, isAutoUpdateResult, isExecutionModeResult } from '../shared/preferences-api'
 import { QUICK_COMMANDS_GET_CHANNEL, QUICK_COMMANDS_SET_CHANNEL, isQuickCommandsResult } from '../shared/quick-commands-api'
-import type { AutoUpdatePreference, AutoUpdateResult, ExecutionModePreference, ExecutionModeResult, ModelDisplayPreference, ModelDisplayResult, PreferencesResult, QuickSendPreference, QuickSendResult, UiPreferences } from '../shared/preferences-api'
+import type { AutoUpdatePreference, AutoUpdateResult, ExecutionModePreference, ExecutionModeResult, ModelDisplayPreference, ModelDisplayResult, SubAgentModelPreference, SubAgentModelResult, PreferencesResult, QuickSendPreference, QuickSendResult, UiPreferences } from '../shared/preferences-api'
 import type { QuickCommand, QuickCommandsPreference, QuickCommandsResult } from '../shared/quick-commands-api'
 import type { PreferencesApi } from '../shared/preferences-api'
 import type { QuickCommandsApi } from '../shared/quick-commands-api'
 
 const INVALID_PREFERENCES_RESPONSE = '桌面接口返回了无法识别的界面偏好。'
 const INVALID_MODEL_DISPLAY_RESPONSE = '桌面接口返回了无法识别的对话页模型展示偏好。'
+const INVALID_SUB_AGENT_MODEL_RESPONSE = '桌面接口返回了无法识别的子代理模型策略。'
 const INVALID_QUICK_SEND_RESPONSE = '桌面接口返回了无法识别的快捷发送短语。'
 const INVALID_QUICK_COMMANDS_RESPONSE = '桌面接口返回了无法识别的快捷命令清单。'
 const INVALID_AUTO_UPDATE_RESPONSE = '桌面接口返回了无法识别的扩展自动更新开关。'
@@ -21,6 +22,10 @@ function invalidPreferencesResponse(): PreferencesResult {
 
 function invalidModelDisplayResponse(): ModelDisplayResult {
   return { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_MODEL_DISPLAY_RESPONSE } }
+}
+
+function invalidSubAgentModelResponse(): SubAgentModelResult {
+  return { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_SUB_AGENT_MODEL_RESPONSE } }
 }
 
 function invalidQuickSendResponse(): QuickSendResult {
@@ -57,6 +62,28 @@ export const preferencesApi = {
     }
     const response: unknown = await ipcRenderer.invoke(PREFERENCES_SET_MODEL_DISPLAY_CHANNEL, payload)
     return isModelDisplayResult(response) ? response : invalidModelDisplayResponse()
+  },
+
+  async getSubAgentModel(): Promise<SubAgentModelResult> {
+    const response: unknown = await ipcRenderer.invoke(PREFERENCES_GET_SUB_AGENT_MODEL_CHANNEL)
+    return isSubAgentModelResult(response) ? response : invalidSubAgentModelResponse()
+  },
+
+  async setSubAgentModel(preference: SubAgentModelPreference): Promise<SubAgentModelResult> {
+    const payload: SubAgentModelPreference = {
+      defaultModel: preference.defaultModel === null ? null : {
+        provider: preference.defaultModel.provider,
+        modelId: preference.defaultModel.modelId
+      },
+      taskOverrides: {
+        query: preference.taskOverrides.query === null ? null : { ...preference.taskOverrides.query },
+        research: preference.taskOverrides.research === null ? null : { ...preference.taskOverrides.research },
+        review: preference.taskOverrides.review === null ? null : { ...preference.taskOverrides.review },
+        document: preference.taskOverrides.document === null ? null : { ...preference.taskOverrides.document }
+      }
+    }
+    const response: unknown = await ipcRenderer.invoke(PREFERENCES_SET_SUB_AGENT_MODEL_CHANNEL, payload)
+    return isSubAgentModelResult(response) ? response : invalidSubAgentModelResponse()
   },
 
   async getQuickSend(): Promise<QuickSendResult> {

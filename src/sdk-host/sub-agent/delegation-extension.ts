@@ -2,6 +2,7 @@
  * 子代理委派工具：把一次调查／调研／审查／文档修改交给独立 Pi 子进程执行，返回结构化结果。
  *
  * 隔离方式：独立进程 + `--tools` 白名单 + 不携带父会话历史；子进程只看得到传入的任务说明与项目文件。
+ * 模型按任务覆盖、子代理默认、当前会话模型的顺序选择，并通过 CLI 参数固定到本次子进程。
  * 文档任务额外受限：写入范围由宿主注入的守卫扩展按绝对路径强制执行，越界写入被阻断。
  * 不下发 bash，子进程没有本工具因而不能再委派。
  * 工具边界由进程参数强制，不是提示词劝阻；但子进程仍能读取项目内文件，不构成文件系统隔离。
@@ -16,6 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { Type } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { SUB_AGENT_WRITE_POLICY } from '../../shared/sub-agent-types'
+import type { SubAgentModelPreference } from '../../shared/preferences-api'
 import { SUB_AGENT_VIEW_LIMITS } from '../../shared/sub-agent-view'
 import { toAbsoluteWriteScope } from '../write-scope'
 import type { SubAgentControl } from './control'
@@ -30,6 +32,8 @@ export interface SubAgentWorkerConfig {
   readonly guardPath: string
   /** 产品自己的 Pi agent 目录；调研任务据此定位首启导入的 pi-web-access 扩展入口。 */
   readonly agentDir: string
+  /** 会话授权时固定的子代理模型策略；子进程启动时按任务类型解析。 */
+  readonly modelPreference: SubAgentModelPreference
 }
 
 /** 委派工具名：宿主按专家工具范围裁剪激活集合时也用它，避免两边各写一份字符串。 */
@@ -1022,6 +1026,21 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         const { spec, trace } = state
         const profile = TASK_PROFILES[spec.type]
         const taskStart = Date.now()
+        const taskOverride = config.modelPreference.taskOverrides[spec.type]
+        const selectedModel = taskOverride ?? config.modelPreference.defaultModel
+          ?? (ctx.model === undefined ? null : { provider: ctx.model.provider, modelId: ctx.model.id })
+        if (selectedModel === null) {
+          const message = '当前会话没有可继承的模型；请在模型设置中为子代理指定默认模型。'
+          state.phase = 'failed'
+          state.extra = { errorCode: 'model_unavailable', errorMessage: message }
+          return failure(spec.type, spec.taskId, 'model_unavailable', message, Date.now() - taskStart)
+        }
+        if (selectedModel.provider === 'antigravity-acp') {
+          const message = 'Google Antigravity 由扩展提供，子代理隔离进程未加载扩展；请为子代理选择其他供应商模型。'
+          state.phase = 'failed'
+          state.extra = { errorCode: 'model_unavailable', errorMessage: message }
+          return failure(spec.type, spec.taskId, 'model_unavailable', message, Date.now() - taskStart)
+        }
         const request = {
           subagent_type: spec.type,
           task_id: spec.taskId,
@@ -1040,7 +1059,8 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'skill_missing', errorMessage: `未找到规范：${profile.skill}` }
           return failure(spec.type, spec.taskId, 'skill_missing', `未找到规范：${profile.skill}`, Date.now() - taskStart)
         }
-        const workerArgs = ['--mode', 'json', buildPrompt(skillBody, request), '--tools', profile.tools.join(','), ...ISOLATION_ARGS]
+        const workerArgs = ['--mode', 'json', buildPrompt(skillBody, request), '--tools', profile.tools.join(','),
+          '--provider', selectedModel.provider, '--model', selectedModel.modelId, ...ISOLATION_ARGS]
         // 调研的联网工具由产品 agent 目录中的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
         if (spec.type === 'research') {
           const webAccessPath = resolveWebAccessPath(config.agentDir)

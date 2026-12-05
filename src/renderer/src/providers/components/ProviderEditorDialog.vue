@@ -1,5 +1,5 @@
-<!-- 供应商条目编辑弹窗：承载 models.json 条目的新增与编辑，表单由 ProviderDefinitionSection 提供。
-     未保存的改动不叠加第二层弹窗：关闭请求先在本弹窗内切换确认视图，Escape 只回退本层；
+<!-- 供应商条目编辑抽屉：承载 models.json 条目的新增与编辑，表单由 ProviderDefinitionSection 提供。
+     保存期间不接受关闭请求；放弃未保存改动的确认在抽屉内完成，不叠加第二层弹窗；
      焦点移入、Tab 循环、背景 inert 与关闭归还由 use-dialog-focus 统一提供。 -->
 <script setup lang="ts">
 import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
@@ -53,6 +53,7 @@ const submitLabel = computed(() => (props.mode === 'create' ? '新增供应商' 
 
 /** 有关闭请求时先确认未保存的改动；确认视图内按 Escape 回到编辑，不直接关闭。 */
 function requestClose(): void {
+  if (busy.value) return
   if (section.value?.dirty === true) {
     confirmingDiscard.value = true
     void nextTick(() => panel.value?.focus())
@@ -69,7 +70,9 @@ function submit(): void {
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   // 只关闭本层：确认视图先退回编辑，再按一次才请求关闭。
+  event.preventDefault()
   event.stopPropagation()
+  if (busy.value) return
   if (confirmingDiscard.value) confirmingDiscard.value = false
   else requestClose()
 }
@@ -100,10 +103,10 @@ onUnmounted(() => {
     <Transition name="dialog-fade">
       <div
         v-if="open"
-        class="dialog-overlay"
+        class="dialog-overlay provider-editor-overlay"
         @click.self="requestClose"
       >
-        <Transition name="dialog-panel-motion" appear>
+        <Transition name="provider-editor-slide" appear>
           <div
             ref="panel"
             role="dialog"
@@ -111,7 +114,7 @@ onUnmounted(() => {
             :aria-labelledby="titleId"
             tabindex="-1"
             class="dialog-panel provider-editor-panel"
-            :class="mode === 'edit' ? 'max-w-3xl' : 'max-w-2xl'"
+            :aria-busy="busy"
           >
             <div class="provider-editor-header">
               <div>
@@ -150,7 +153,7 @@ onUnmounted(() => {
                 <p v-else-if="saveBlockReason !== null" class="mr-auto hint-text">{{ saveBlockReason }}</p>
                 <AppButton :disabled="busy" @click="requestClose">取消</AppButton>
                 <AppButton variant="primary" :disabled="!canSave" @click="submit">
-                  {{ submitLabel }}
+                  {{ busy ? '正在保存…' : submitLabel }}
                 </AppButton>
               </template>
             </div>
@@ -162,9 +165,30 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.provider-editor-overlay {
+  display: flex;
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: 0;
+}
+
 .provider-editor-panel {
-  max-height: min(90vh, 64rem);
+  width: min(100%, 48rem);
+  max-height: none;
+  border-radius: 0;
   border-color: var(--color-desk-line-strong);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .provider-editor-slide-enter-active,
+  .provider-editor-slide-leave-active {
+    transition: transform 160ms ease-out;
+  }
+
+  .provider-editor-slide-enter-from,
+  .provider-editor-slide-leave-to {
+    transform: translateX(100%);
+  }
 }
 
 .provider-editor-header {

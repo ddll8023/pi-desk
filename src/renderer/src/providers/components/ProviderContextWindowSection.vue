@@ -143,7 +143,7 @@ async function resetWindow(model: ModelSummary): Promise<void> {
 async function savePercent(model: ModelSummary): Promise<void> {
   const window = model.contextWindow
   if (!writable.value || !tuningReady.value || busyKeys.has(model.id) || window === null || window <= 0) return
-  const percent = Number(percentInput(model).trim())
+  const percent = Number(percentInput(model).trim().replace(/%$/, ''))
   if (!Number.isFinite(percent) || percent <= 0 || percent >= 100) {
     rowError.value = { key: model.id, message: '压缩触发比例必须大于 0 且小于 100。' }
     return
@@ -342,7 +342,11 @@ async function resetPercent(model: ModelSummary): Promise<void> {
 
 @media (min-width: 700px) {
   .model-tuning__row {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .model-tuning__identity {
+    grid-column: 1 / -1;
     align-items: start;
   }
 

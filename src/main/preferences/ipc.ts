@@ -1,4 +1,4 @@
-/** 界面偏好与快捷命令的 IPC：界面主题与面板偏好、对话页模型展示偏好、快捷发送短语、全局与项目范围快捷命令、扩展自动更新与执行模式。未知字段与非法取值一律拒绝。 */
+/** 界面偏好与快捷命令的 IPC：界面主题与面板偏好、模型展示与子代理模型策略、快捷发送短语、全局与项目范围快捷命令、扩展自动更新与执行模式。未知字段与非法取值一律拒绝。 */
 
 import type { IpcMainInvokeEvent } from 'electron'
 import {
@@ -6,6 +6,8 @@ import {
   PREFERENCES_SET_UI_CHANNEL,
   PREFERENCES_GET_MODEL_DISPLAY_CHANNEL,
   PREFERENCES_SET_MODEL_DISPLAY_CHANNEL,
+  PREFERENCES_GET_SUB_AGENT_MODEL_CHANNEL,
+  PREFERENCES_SET_SUB_AGENT_MODEL_CHANNEL,
   PREFERENCES_GET_QUICK_SEND_CHANNEL,
   PREFERENCES_SET_QUICK_SEND_CHANNEL,
   PREFERENCES_GET_AUTO_UPDATE_CHANNEL,
@@ -17,6 +19,7 @@ import type {
   AutoUpdateResult,
   ExecutionModeResult,
   ModelDisplayResult,
+  SubAgentModelResult,
   PreferencesErrorCode,
   PreferencesResult,
   QuickSendResult
@@ -26,6 +29,7 @@ import {
   isExecutionModePreference,
   isUiPreferences,
   isModelDisplayPreference,
+  isSubAgentModelPreference,
   isQuickSendPreference
 } from '../../shared/preferences-api'
 import {
@@ -46,6 +50,30 @@ export function preferencesFailure(code: PreferencesErrorCode, message: string):
 /** 界面偏好、对话页模型展示偏好、快捷发送短语与扩展自动更新开关分开读写；未知字段、任意启动参数一律拒绝。
  * 快捷命令是一个可停用的能力插件，它的通道在 `registerQuickCommandHandlers` 里单独注册。 */
 export function registerPreferencesHandlers(pageUrl: string): void {
+  handle(
+    PREFERENCES_GET_SUB_AGENT_MODEL_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SubAgentModelResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+      }
+      if (args.length !== 0) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '子代理模型策略读取接口不接受参数。' } }
+      }
+      return preferencesManager.getSubAgentModel()
+    }
+  )
+  handle(
+    PREFERENCES_SET_SUB_AGENT_MODEL_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<SubAgentModelResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+      }
+      if (args.length !== 1 || !isSubAgentModelPreference(args[0])) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '子代理模型策略包含非法模型身份或任务类型。' } }
+      }
+      return preferencesManager.setSubAgentModel(args[0])
+    }
+  )
   handle(
     PREFERENCES_GET_QUICK_SEND_CHANNEL,
     async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<QuickSendResult> => {

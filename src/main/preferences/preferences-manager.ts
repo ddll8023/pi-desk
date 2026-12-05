@@ -1,5 +1,5 @@
 /**
- * 界面偏好、对话页模型展示偏好、快捷发送短语、快捷命令与扩展自动更新开关的读写入口：
+ * 界面偏好、模型展示与子代理模型策略、快捷发送短语、快捷命令与扩展自动更新开关的读写入口：
  * 把同一配置存储的独立字段转换为页面契约，不写 Pi 配置。
  * 界面偏好含侧栏折叠状态、主题、侧栏展开的项目路径列表、右侧面板的开合状态、宽度和当前页签、
  * Markdown 文件新标签的默认视图、终端点击链接打开模式、文件树排除规则与显隐模式，
@@ -11,7 +11,7 @@
  * 五类偏好共用错误码。
  * IPC 契约与响应校验在 shared/preferences-api.ts，请求参数与调用者校验在 main/index.ts。
  */
-import type { AutoUpdatePreference, AutoUpdateResult, ExecutionModePreference, ExecutionModeResult, ModelDisplayPreference, ModelDisplayResult, PreferencesError, PreferencesResult, QuickSendPreference, QuickSendResult, UiPreferences } from '../../shared/preferences-api'
+import type { AutoUpdatePreference, AutoUpdateResult, ExecutionModePreference, ExecutionModeResult, ModelDisplayPreference, ModelDisplayResult, PreferencesError, PreferencesResult, QuickSendPreference, QuickSendResult, SubAgentModelPreference, SubAgentModelResult, UiPreferences } from '../../shared/preferences-api'
 import type { QuickCommandsPreference, QuickCommandsResult } from '../../shared/quick-commands-api'
 import type { DesktopConfigStore } from '../config/desktop-config-store'
 import { DesktopConfigStorageError } from '../config/desktop-config-store'
@@ -57,6 +57,24 @@ export class PreferencesManager {
       return { ok: true, data: await this.options.store.saveModelDisplay(preference) }
     } catch (error) {
       return this.failure(error, '保存对话页模型展示偏好时发生未预期的内部错误。')
+    }
+  }
+
+  /** 读取子代理模型策略；缺失或非法时跟随当前会话模型。 */
+  async getSubAgentModel(): Promise<SubAgentModelResult> {
+    try {
+      return { ok: true, data: await this.options.store.readSubAgentModelPreference() }
+    } catch (error) {
+      return this.failure(error, '读取子代理模型策略时发生未预期的内部错误。')
+    }
+  }
+
+  /** 保存子代理模型策略；只影响新建或重新加载后的 SDK 会话。 */
+  async setSubAgentModel(preference: SubAgentModelPreference): Promise<SubAgentModelResult> {
+    try {
+      return { ok: true, data: await this.options.store.saveSubAgentModelPreference(preference) }
+    } catch (error) {
+      return this.failure(error, '保存子代理模型策略时发生未预期的内部错误。')
     }
   }
 

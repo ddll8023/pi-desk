@@ -103,8 +103,14 @@ function close(): void {
   emit('close')
 }
 
-async function cancelApiKey(): Promise<void> {
-  await authStore.cancel()
+async function requestClose(): Promise<void> {
+  if (props.method === 'api_key') {
+    if (sending.value || snapshot.value?.phase === 'cancelling') return
+    if (active.value) {
+      await authStore.cancel()
+      if (active.value) return
+    }
+  }
   close()
 }
 
@@ -130,7 +136,7 @@ function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape') return
   event.preventDefault()
   event.stopPropagation()
-  close()
+  void requestClose()
 }
 
 // 焦点移入、Tab 循环、背景 inert 与关闭归还统一由 useDialogFocus 提供；初始落点在首个可输入的 prompt 控件上。
@@ -196,7 +202,7 @@ onUnmounted(() => {
 <template>
   <Teleport to="body">
     <Transition name="dialog-fade">
-      <div v-if="open" class="dialog-overlay" @click.self="close">
+      <div v-if="open" class="dialog-overlay" @click.self="requestClose">
         <Transition name="dialog-panel-motion" appear>
           <section
             ref="panel"
@@ -212,7 +218,7 @@ onUnmounted(() => {
                 <h2 :id="titleId" class="dialog-title">{{ providerName || providerId }} · {{ method === 'oauth' ? '账户登录' : 'API Key' }}</h2>
                 <p :id="descriptionId" class="dialog-subtitle">{{ subtitle }}</p>
               </div>
-              <AppButton variant="icon" aria-label="收起认证弹窗" @click="close">×</AppButton>
+              <AppButton variant="icon" :aria-label="method === 'oauth' ? '收起认证弹窗' : '关闭密钥录入'" :disabled="method === 'api_key' && (sending || snapshot?.phase === 'cancelling')" @click="requestClose">×</AppButton>
             </header>
 
             <div class="dialog-body scroll-area auth-dialog__body">
@@ -290,9 +296,9 @@ onUnmounted(() => {
                 <AppButton
                   v-if="active"
                   :disabled="sending || snapshot?.phase === 'cancelling'"
-                  @click="cancelApiKey"
+                  @click="requestClose"
                 >取消</AppButton>
-                <AppButton v-else @click="close">关闭</AppButton>
+                <AppButton v-else :disabled="sending" @click="requestClose">关闭</AppButton>
                 <AppButton v-if="active && prompt !== null" type="submit" :form="formId" variant="primary" :disabled="!canRespond">
                   {{ sending ? '正在提交…' : '保存密钥' }}
                 </AppButton>

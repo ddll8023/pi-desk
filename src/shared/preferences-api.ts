@@ -1,12 +1,15 @@
-/** 定义界面偏好（含文件排除规则、显隐模式与 Git 清理策略）、对话页模型展示偏好、快捷发送短语、扩展自动更新开关与执行模式的受限 IPC；窗口状态由主进程独占，不经过 IPC。 */
+/** 定义界面偏好（含文件排除规则、显隐模式与 Git 清理策略）、模型展示与子代理模型策略、快捷发送短语、扩展自动更新开关与执行模式的受限 IPC；窗口状态由主进程独占，不经过 IPC。 */
 import type { DesktopErrorCode } from './desktop-api'
 import type { ModelIdentity } from './runtime-api'
+import type { SubAgentType } from './sub-agent-types'
 import { isModelIdentity } from './runtime-api'
 
 export const PREFERENCES_GET_CHANNEL = 'desktop:preferences-get'
 export const PREFERENCES_SET_UI_CHANNEL = 'desktop:preferences-set-ui'
 export const PREFERENCES_GET_MODEL_DISPLAY_CHANNEL = 'desktop:preferences-get-model-display'
 export const PREFERENCES_SET_MODEL_DISPLAY_CHANNEL = 'desktop:preferences-set-model-display'
+export const PREFERENCES_GET_SUB_AGENT_MODEL_CHANNEL = 'desktop:preferences-get-sub-agent-model'
+export const PREFERENCES_SET_SUB_AGENT_MODEL_CHANNEL = 'desktop:preferences-set-sub-agent-model'
 export const PREFERENCES_GET_QUICK_SEND_CHANNEL = 'desktop:preferences-get-quick-send'
 export const PREFERENCES_SET_QUICK_SEND_CHANNEL = 'desktop:preferences-set-quick-send'
 export const PREFERENCES_GET_AUTO_UPDATE_CHANNEL = 'desktop:preferences-get-auto-update'
@@ -204,6 +207,22 @@ export type ModelDisplayResult =
   | { readonly ok: true; readonly data: ModelDisplayPreference }
   | { readonly ok: false; readonly error: PreferencesError }
 
+/** 子代理模型策略：默认模型为空时跟随发起委派的当前会话模型；任务覆盖为空时继承默认策略。 */
+export interface SubAgentModelPreference {
+  readonly defaultModel: ModelIdentity | null
+  readonly taskOverrides: Readonly<Record<SubAgentType, ModelIdentity | null>>
+}
+
+/** 旧桌面配置缺少该项时沿用当前会话模型，所有任务类型默认继承。 */
+export const DEFAULT_SUB_AGENT_MODEL_PREFERENCE: SubAgentModelPreference = {
+  defaultModel: null,
+  taskOverrides: { query: null, research: null, review: null, document: null }
+}
+
+export type SubAgentModelResult =
+  | { readonly ok: true; readonly data: SubAgentModelPreference }
+  | { readonly ok: false; readonly error: PreferencesError }
+
 /** 快捷发送下拉里的短语；数组顺序即下拉展示顺序。 */
 export interface QuickSendPreference {
   readonly messages: readonly string[]
@@ -258,6 +277,10 @@ export interface PreferencesApi {
   readonly getModelDisplay: () => Promise<ModelDisplayResult>
   /** 保存对话页模型展示偏好；返回主进程确认后的结果，不修改 Pi 配置。 */
   readonly setModelDisplay: (preference: ModelDisplayPreference) => Promise<ModelDisplayResult>
+  /** 读取 Desktop 保存的子代理模型策略，不修改 Pi 默认模型。 */
+  readonly getSubAgentModel: () => Promise<SubAgentModelResult>
+  /** 保存子代理模型策略；对新建或重新加载后的会话生效。 */
+  readonly setSubAgentModel: (preference: SubAgentModelPreference) => Promise<SubAgentModelResult>
   readonly getPreferences: () => Promise<PreferencesResult>
   /** 读取快捷发送短语；配置缺失或非法时主进程返回默认列表。 */
   readonly getQuickSend: () => Promise<QuickSendResult>
@@ -329,6 +352,25 @@ export function isQuickSendResult(value: unknown): value is QuickSendResult {
 export function isModelDisplayResult(value: unknown): value is ModelDisplayResult {
   if (!isRecord(value)) return false
   if (value.ok === true) return isModelDisplayPreference(value.data)
+  if (value.ok !== false || !isRecord(value.error)) return false
+  return typeof value.error.message === 'string'
+    && typeof value.error.code === 'string'
+    && PREFERENCES_ERROR_CODES.includes(value.error.code)
+}
+
+/** 子代理模型策略只接受已声明的任务键与模型身份，拒绝多余字段和部分映射。 */
+export function isSubAgentModelPreference(value: unknown): value is SubAgentModelPreference {
+  if (!isRecord(value) || !Object.keys(value).every((key) => key === 'defaultModel' || key === 'taskOverrides')) return false
+  if (!(value.defaultModel === null || isModelIdentity(value.defaultModel)) || !isRecord(value.taskOverrides)) return false
+  const taskTypes: readonly SubAgentType[] = ['query', 'research', 'review', 'document']
+  return Object.keys(value.taskOverrides).every((key) => taskTypes.includes(key as SubAgentType))
+    && taskTypes.every((type) => Object.hasOwn(value.taskOverrides, type)
+      && (value.taskOverrides[type] === null || isModelIdentity(value.taskOverrides[type])))
+}
+
+export function isSubAgentModelResult(value: unknown): value is SubAgentModelResult {
+  if (!isRecord(value)) return false
+  if (value.ok === true) return isSubAgentModelPreference(value.data)
   if (value.ok !== false || !isRecord(value.error)) return false
   return typeof value.error.message === 'string'
     && typeof value.error.code === 'string'

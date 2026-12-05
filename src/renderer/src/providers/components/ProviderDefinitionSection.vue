@@ -1,9 +1,9 @@
-<!-- 自定义供应商条目编辑器：编辑 Pi 的 models.json 里 `providers` 下的一个供应商条目，作为弹窗内容挂载。
-     表单与「原始 JSON」是同一份内容的两种视图：原始 JSON 文本是唯一事实来源，表单字段读写它。
+<!-- 自定义供应商条目编辑器：作为抽屉内容编辑 Pi 的 models.json 中的单个供应商条目。
+     「连接」「模型定义」「高级 JSON」共用一份草稿；原始 JSON 文本是唯一事实来源，表单字段读写它。
      支持依据当前填写的 Base URL 与 API Key 向兼容端点探测并自动填充模型列表。
      密钥不回显：apiKey 与 headers 的值由主进程以哨兵文本回传，保存时按位置还原为磁盘上的原值。
      本区块只提交这一个条目，不提供 modelOverrides 的专用表单（仍可在原始 JSON 里编辑）；
-     保存与取消按钮由弹窗 footer 承载，这里把提交入口、校验结论与脏状态暴露给弹窗。 -->
+     保存与取消按钮由抽屉底栏承载，这里把提交入口、校验结论与脏状态暴露给抽屉。 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -55,8 +55,14 @@ const fetchModelsError = ref<string | null>(null)
 const providerId = ref(props.providerId)
 /** 条目的 JSON 文本；唯一事实来源。 */
 const rawText = ref(props.initialRawText)
-/** 原始 JSON 编辑区是否展开。 */
-const rawOpen = ref(false)
+const sections = [
+  { id: 'connection', label: '连接' },
+  { id: 'models', label: '模型定义' },
+  { id: 'json', label: '高级 JSON' }
+] as const
+const activeSection = ref<(typeof sections)[number]['id']>('connection')
+const modelQuery = ref('')
+const focusedModelIndex = ref<number | null>(null)
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -159,11 +165,19 @@ const modelList = computed<readonly unknown[]>(() => {
   return Array.isArray(value) ? value : []
 })
 
-/** 模型行的索引列表；模板只需要索引来读写条目，不需要再持有一份数据。 */
-const modelIndexes = computed(() => modelList.value.map((_, index) => index))
+/** 筛选保留原索引，编辑和删除仍指向 JSON 中的对应条目。 */
+const modelIndexes = computed(() => {
+  const query = modelQuery.value.trim().toLowerCase()
+  return modelList.value.map((_, index) => index).filter((index) => (
+    !query || index === focusedModelIndex.value || [modelField(index, 'id'), modelField(index, 'name')]
+      .some((value) => value.toLowerCase().includes(query))
+  ))
+})
 
-function toggleRaw(): void {
-  rawOpen.value = !rawOpen.value
+function onModelFocusOut(event: FocusEvent): void {
+  if (event.currentTarget instanceof HTMLElement && event.relatedTarget instanceof Node
+    && event.currentTarget.contains(event.relatedTarget)) return
+  focusedModelIndex.value = null
 }
 
 function modelField(index: number, key: string): string {
@@ -240,6 +254,7 @@ function writeModelImage(index: number, value: boolean): void {
 }
 
 function addModel(): void {
+  modelQuery.value = ''
   updateDraft((draft) => {
     const list = Array.isArray(draft.models) ? [...draft.models] : []
     list.push({ id: '' })
@@ -248,6 +263,7 @@ function addModel(): void {
 }
 
 function removeModel(index: number): void {
+  focusedModelIndex.value = null
   updateDraft((draft) => {
     const list = Array.isArray(draft.models) ? [...draft.models] : []
     list.splice(index, 1)
@@ -412,12 +428,22 @@ async function submit(): Promise<void> {
   emit('saved', id)
 }
 
-// 弹窗 footer 承载保存与取消：这里只暴露提交入口与校验结论，按钮布局与文案由弹窗决定。
+// 抽屉底栏承载保存与取消；本区块只暴露提交入口和表单状态。
 defineExpose({ submit, canSave, saveBlockReason, dirty })
 </script>
 
 <template>
   <div class="provider-definition">
+    <nav aria-label="供应商编辑分区" class="flex flex-wrap gap-2">
+      <AppButton
+        v-for="section in sections"
+        :key="section.id"
+        :variant="activeSection === section.id ? 'primary' : 'default'"
+        :aria-pressed="activeSection === section.id"
+        @click="activeSection = section.id; focusedModelIndex = null"
+      >{{ section.label }}</AppButton>
+    </nav>
+    <template v-if="activeSection === 'connection'">
     <div class="provider-definition__fields">
       <label class="space-y-1">
         <span class="field-label">供应商 ID</span>
@@ -512,8 +538,10 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
       </div>
     </div>
 
+    </template>
+
     <!-- 模型：表单只覆盖常用字段，其余字段在原始 JSON 里编辑。 -->
-    <div class="provider-definition__block">
+    <div v-else-if="activeSection === 'models'" class="provider-definition__block">
       <div class="provider-definition__block-heading">
         <h3 class="provider-definition__block-title">模型</h3>
         <div class="flex items-center gap-2">
@@ -527,17 +555,27 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           <AppButton variant="compact" :disabled="!formReady" @click="addModel">添加模型</AppButton>
         </div>
       </div>
-      <p v-if="fetchModelsNotice !== null" class="hint-text text-desk-accent mb-2">
+      <label class="mb-3 grid gap-1">
+        <span class="field-label">筛选模型</span>
+        <input v-model="modelQuery" type="search" class="text-control" placeholder="模型 ID 或显示名">
+      </label>
+      <p v-if="fetchModelsNotice !== null" role="status" class="hint-text text-desk-accent mb-2">
         {{ fetchModelsNotice }}
       </p>
       <p v-if="fetchModelsError !== null" role="alert" class="status-notice status-notice-error mb-2">
         {{ fetchModelsError }}
       </p>
       <p v-if="modelList.length === 0" class="hint-text">还没有模型；一个供应商至少需要一个模型。</p>
+      <div v-else-if="modelIndexes.length === 0" class="flex items-center gap-2">
+        <p class="hint-text">没有匹配的模型。</p>
+        <AppButton variant="compact" @click="modelQuery = ''">清空筛选</AppButton>
+      </div>
       <div
         v-for="index in modelIndexes"
         :key="`model-${index}`"
         class="provider-definition__model"
+        @focusin="focusedModelIndex = index"
+        @focusout="onModelFocusOut"
       >
         <div class="flex items-start gap-2">
           <input
@@ -561,7 +599,9 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
             :disabled="!formReady"
             @input="writeModelField(index, 'name', inputValue($event))"
           >
-          <div class="flex items-center gap-4 pt-1 text-xs">
+          <details class="text-xs sm:col-span-2 sm:row-start-3">
+            <summary class="cursor-pointer">模型能力</summary>
+            <div class="flex flex-wrap items-center gap-4 pt-1">
             <button
               type="button"
               role="checkbox"
@@ -588,7 +628,8 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
               </span>
               <span>支持图片输入</span>
             </button>
-          </div>
+            </div>
+          </details>
           <label class="space-y-1">
             <span class="field-label">上下文窗口（token）</span>
             <input
@@ -618,17 +659,9 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
     </div>
 
     <!-- 原始 JSON：高级字段（compat、thinkingLevelMap、cost、modelOverrides 等）在这里编辑。 -->
-    <div class="provider-definition__block">
-      <div class="provider-definition__block-heading">
-        <h3 class="provider-definition__block-title">原始 JSON</h3>
-        <AppButton variant="compact" @click="toggleRaw">
-          {{ rawOpen ? '收起' : '展开' }}
-        </AppButton>
-      </div>
-      <p v-if="!rawOpen" class="hint-text">
-        高级字段（compat、thinkingLevelMap、cost、modelOverrides 等）需要在这里编辑。
-      </p>
-      <template v-else>
+    <div v-else class="provider-definition__block grid gap-2">
+      <h3 class="provider-definition__block-title">高级供应商字段</h3>
+      <p class="hint-text">在此编辑 compat、thinkingLevelMap、cost、modelOverrides 等高级字段。</p>
         <p v-if="jsonError !== null" role="alert" class="status-notice status-notice-error">{{ jsonError }}</p>
         <textarea
           v-model="rawTextInput"
@@ -640,7 +673,6 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           条目里已有的密钥显示为 <span class="font-mono">{{ MODELS_CONFIG_SECRET_SENTINEL }}</span>；
           保留它表示沿用原值，改成别的字面值才会替换。
         </p>
-      </template>
     </div>
   </div>
 </template>

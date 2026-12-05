@@ -1,4 +1,4 @@
-/** 封装界面偏好、对话页模型展示偏好、快捷发送短语、扩展自动更新开关与执行模式的读写，重建普通载荷并保留桥接失败原因。 */
+/** 封装界面偏好、模型展示与子代理模型策略、快捷发送短语、扩展自动更新开关与执行模式的读写。 */
 import type {
   AutoUpdatePreference,
   AutoUpdateResult,
@@ -6,6 +6,8 @@ import type {
   ExecutionModeResult,
   ModelDisplayPreference,
   ModelDisplayResult,
+  SubAgentModelPreference,
+  SubAgentModelResult,
   PreferencesError,
   PreferencesResult,
   QuickSendPreference,
@@ -87,6 +89,39 @@ export async function setModelDisplay(preference: ModelDisplayPreference): Promi
   try {
     return await bridge.setModelDisplay({
       hiddenModels: preference.hiddenModels.map((model) => ({ provider: model.provider, modelId: model.modelId }))
+    })
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 读取子代理模型策略；读取失败时由页面保留上一份选择并提示重试。 */
+export async function getSubAgentModel(): Promise<SubAgentModelResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.getSubAgentModel !== 'function') return unavailable()
+  try {
+    return await bridge.getSubAgentModel()
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 保存子代理模型策略；只搬运已声明模型身份与任务覆盖。 */
+export async function setSubAgentModel(preference: SubAgentModelPreference): Promise<SubAgentModelResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.setSubAgentModel !== 'function') return unavailable()
+  try {
+    return await bridge.setSubAgentModel({
+      defaultModel: preference.defaultModel === null ? null : {
+        provider: preference.defaultModel.provider,
+        modelId: preference.defaultModel.modelId
+      },
+      taskOverrides: {
+        query: preference.taskOverrides.query === null ? null : { ...preference.taskOverrides.query },
+        research: preference.taskOverrides.research === null ? null : { ...preference.taskOverrides.research },
+        review: preference.taskOverrides.review === null ? null : { ...preference.taskOverrides.review },
+        document: preference.taskOverrides.document === null ? null : { ...preference.taskOverrides.document }
+      }
     })
   } catch (error) {
     return callFailed(error)

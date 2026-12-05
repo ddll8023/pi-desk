@@ -31,13 +31,13 @@
 | `src/renderer/src/providers/services/pi-settings.ts` | 默认模型与压缩预算桥接 |
 | `src/renderer/src/providers/provider-status.ts` | 供应商配置／认证状态文案 |
 | `src/renderer/src/providers/components/ModelSettingsView.vue` | 模型工作区编排：供应商导航、模型目录、筛选与显示状态、单模型检视、供应商设置抽屉和子代理模型策略；认证、复杂定义编辑与确认流程交给专用组件 |
-| `src/renderer/src/providers/components/AuthFlowDialog.vue` | 密钥与验证码输入、设备授权、认证结果、错误与重试及弹窗焦点管理 |
+| `src/renderer/src/providers/components/AuthFlowDialog.vue` | 密钥与验证码输入、设备授权、认证结果与重试；关闭 API Key 弹窗时先取消活跃流程，OAuth 可收起后继续 |
 | `src/renderer/src/providers/components/ProviderListItem.vue` | 供应商导航项：展示身份、配置状态与模型数量，并把配置入口交回工作区 |
 | `src/renderer/src/providers/components/ProviderEntrySummary.vue` | 自定义条目摘要与从云端刷新模型入口 |
 | `src/renderer/src/providers/components/ProviderCredentialSection.vue` | 凭据摘要、发起／继续认证与删除已保存凭据入口 |
-| `src/renderer/src/providers/components/ProviderDefinitionSection.vue` | 供应商定义与模型条目编辑，支持从端点拉取模型 |
+| `src/renderer/src/providers/components/ProviderDefinitionSection.vue` | 连接、模型定义与高级 JSON 共用条目草稿，支持按模型 ID 或显示名筛选及从端点拉取模型 |
 | `src/renderer/src/providers/components/ProviderContextWindowSection.vue` | 单模型检视中的上下文窗口与压缩触发比例编辑，含来源标记、生效值说明与恢复默认 |
-| `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑弹层及关闭保护 |
+| `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑抽屉，保存期间禁止关闭，放弃未保存改动在抽屉内确认 |
 | `src/renderer/src/providers/components/ModelInspector.vue` | 单模型目录信息、本地运行参数与对话页显示状态的检视入口 |
 | `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 供应商凭据、端点摘要、自定义定义入口与只读扩展状态 |
 | `src/renderer/src/providers/components/SubagentModelPolicySection.vue` | 子代理默认模型与按任务类型覆盖的 Desktop 偏好设置 |
@@ -77,8 +77,8 @@
 | 查询 OpenCode Go 额度 | 用量与额度弹窗 → auth 服务 → IPC → AuthManager → 辅助进程 → 官方额度接口 | 展示快照仅在内存短期缓存；API Key 只由辅助进程从 SDK 解析 |
 | Antigravity 状态／登录／额度 | 插件面板／“用量与额度”弹窗（仅当前会话为 `antigravity-acp` 时）→ antigravity 服务 → IPC → AntigravityManager → 本机 `agy` CLI | 凭据由 `agy` 持有，状态与额度仅内存 60s 缓存 |
 | ACP 连接诊断 | 插件面板手动点击「诊断连接」→ 渲染端服务 → preload → IPC → AntigravityManager → 隔离启动器 → 本机 `agy` | 不缓存、不落盘；只回传诊断状态及适用的协议版本 |
-| 定义供应商 | 条目弹层 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；按单个 provider 修改 |
-| 探测端点模型 | 条目编辑弹窗 → models-config 服务 → IPC → ModelsConfigManager → 端点 `/models` 探测 | 仅在表单草稿填充，保存后写入 models.json |
+| 定义供应商 | 条目编辑抽屉 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；按单个 provider 修改 |
+| 探测端点模型 | 条目编辑抽屉 → models-config 服务 → IPC → ModelsConfigManager → 端点 `/models` 探测 | 仅在表单草稿填充，保存后写入 models.json |
 | 删除供应商 | 供应商设置抽屉危险操作 → 确认对话框 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；只删该 provider 的条目 |
 | 上下文窗口覆盖 | 单模型检视栏「本地运行参数」→ models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json` 的 `providers.<id>.modelOverrides`；只写目标模型的窗口值，空对象逐级清理 |
 | 压缩触发比例 | 单模型检视栏「本地运行参数」→ model-tuning Store → pi-settings 服务 → IPC → PiSettingsManager | agent 目录 `settings.json` 的 `compaction.modelOverrides`；按 `provider/modelId` 定点写入预留值 |

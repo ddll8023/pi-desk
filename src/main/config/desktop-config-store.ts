@@ -1,6 +1,6 @@
 /**
  * 本地 Desktop 配置的唯一读写者：最近项目的添加/移除、当前项目、界面偏好、窗口状态、各项目信任决定（Project Trust）
- * 与安装级 UUID、对话页模型展示偏好、快捷发送短语、扩展自动更新开关、`pi-agy-acp` 包化安装标记、执行模式、
+ * 与安装级 UUID、对话页模型展示偏好、子代理模型策略、快捷发送短语、扩展自动更新开关、`pi-agy-acp` 包化安装标记、执行模式、
  * 记忆开关、快捷命令、手机设备授权、会话专家绑定及能力插件启停的加载、保存与降级处理。
  *
  * 配置位于 Electron userData 目录下的 desktop-config.json。写入采用同目录临时文件加改名替换，
@@ -22,8 +22,8 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { app } from 'electron'
 import { readMemoryToken, writeMemoryToken } from '../../shared-process/memory-token'
 import { projectIdForName } from './project-identity'
-import { isExecutionMode, isMarkdownDefaultView, isRightPanelTab, isTerminalLinkOpenMode } from '../../shared/preferences-api'
-import type { AutoUpdatePreference, ExecutionMode, ExecutionModePreference, ModelDisplayPreference, QuickSendPreference, UiPreferences, UiTheme } from '../../shared/preferences-api'
+import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isExecutionMode, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode } from '../../shared/preferences-api'
+import type { AutoUpdatePreference, ExecutionMode, ExecutionModePreference, ModelDisplayPreference, QuickSendPreference, SubAgentModelPreference, UiPreferences, UiTheme } from '../../shared/preferences-api'
 import {
   DEFAULT_FILE_EXCLUDE_PATTERNS,
   DEFAULT_QUICK_SEND_MESSAGES,
@@ -135,6 +135,8 @@ interface StoredConfig {
   readonly authDeviceId: string | null
   /** 对话页模型切换器里要隐藏的模型；缺失或非法时不做过滤。 */
   readonly hiddenModels: readonly ModelIdentity[]
+  /** 子代理默认模型与任务覆盖；旧配置缺失时跟随当前会话模型。 */
+  readonly subAgentModelPreference: SubAgentModelPreference
   /** 快捷发送下拉里的短语；缺失、非法或规范化后为空时回落默认列表。 */
   readonly quickSendMessages: readonly string[]
   /** 快捷命令清单；缺失或非法条目逐条丢弃，缺失字段按空清单处理。 */
@@ -204,6 +206,8 @@ interface PersistPayload {
   readonly authDeviceId: string | null
   /** 未显式更新时保留当前值，避免其他配置写入将展示偏好清除。 */
   readonly hiddenModels?: readonly ModelIdentity[]
+  /** 未显式更新时保留当前值，避免其他配置写入将子代理模型策略清除。 */
+  readonly subAgentModelPreference?: SubAgentModelPreference
   /** 未显式更新时保留当前值，避免其他配置写入将快捷发送短语清除。 */
   readonly quickSendMessages?: readonly string[]
   /** 未显式更新时保留当前值，避免其他配置写入将快捷命令清除。 */
@@ -234,6 +238,22 @@ export class DesktopConfigStorageError extends Error {}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 配置缺失或非法时回到跟随当前会话模型，并逐项复制，避免共享可变对象。 */
+function sanitizeSubAgentModelPreference(value: unknown): SubAgentModelPreference {
+  if (!isSubAgentModelPreference(value)) {
+    return { defaultModel: null, taskOverrides: { ...DEFAULT_SUB_AGENT_MODEL_PREFERENCE.taskOverrides } }
+  }
+  return {
+    defaultModel: value.defaultModel === null ? null : { ...value.defaultModel },
+    taskOverrides: {
+      query: value.taskOverrides.query === null ? null : { ...value.taskOverrides.query },
+      research: value.taskOverrides.research === null ? null : { ...value.taskOverrides.research },
+      review: value.taskOverrides.review === null ? null : { ...value.taskOverrides.review },
+      document: value.taskOverrides.document === null ? null : { ...value.taskOverrides.document }
+    }
+  }
 }
 
 /** 设备记录独立降级为空授权；重复身份或摘要不保留，避免损坏配置扩大授权。 */function sanitizeLanDevices(value: unknown): LanStoredDevice[] {
@@ -598,6 +618,7 @@ export class DesktopConfigStore {
   private currentProjectId: string | null = null
   private ui: UiPreferences = DEFAULT_UI_PREFERENCES
   private hiddenModels: ModelIdentity[] = []
+  private subAgentModelPreference: SubAgentModelPreference = sanitizeSubAgentModelPreference(DEFAULT_SUB_AGENT_MODEL_PREFERENCE)
   private quickSendMessages: string[] = [...DEFAULT_QUICK_SEND_MESSAGES]
   private quickCommands: QuickCommand[] = []
   private extensionAutoUpdate = false
@@ -811,6 +832,34 @@ export class DesktopConfigStore {
       })
       this.hiddenModels = next
       return { hiddenModels: [...next] }
+    })
+  }
+
+  /** 读取子代理模型策略；返回副本，缺失或非法时跟随当前会话模型。 */
+  readSubAgentModelPreference(): Promise<SubAgentModelPreference> {
+    return this.enqueue(async () => {
+      await this.loadFromDisk()
+      return sanitizeSubAgentModelPreference(this.subAgentModelPreference)
+    })
+  }
+
+  /** 保存子代理模型策略；只影响新建或重新加载后的 SDK 会话。 */
+  saveSubAgentModelPreference(preference: SubAgentModelPreference): Promise<SubAgentModelPreference> {
+    return this.enqueue(async () => {
+      await this.loadFromDisk()
+      if (this.readOnly) throw new DesktopConfigStorageError('本地配置处于只读状态，子代理模型策略未保存。')
+      const next = sanitizeSubAgentModelPreference(preference)
+      await this.persist({
+        projects: this.projects,
+        currentProjectId: this.currentProjectId,
+        ui: this.ui,
+        windowState: this.windowState,
+        projectTrust: this.projectTrust,
+        authDeviceId: this.deviceIdForPersist(),
+        subAgentModelPreference: next
+      })
+      this.subAgentModelPreference = next
+      return sanitizeSubAgentModelPreference(next)
     })
   }
 
@@ -1451,6 +1500,7 @@ export class DesktopConfigStore {
       this.currentProjectId = parsed.currentProjectId
       this.ui = parsed.ui
       this.hiddenModels = [...parsed.hiddenModels]
+      this.subAgentModelPreference = sanitizeSubAgentModelPreference(parsed.subAgentModelPreference)
       this.quickSendMessages = [...parsed.quickSendMessages]
       this.quickCommands = parsed.quickCommands.map((command) => ({ ...command }))
       this.extensionAutoUpdate = parsed.extensionAutoUpdate
@@ -1473,6 +1523,7 @@ export class DesktopConfigStore {
     this.currentProjectId = parsed.currentProjectId
     this.ui = parsed.ui
     this.hiddenModels = [...parsed.hiddenModels]
+    this.subAgentModelPreference = sanitizeSubAgentModelPreference(parsed.subAgentModelPreference)
     this.quickSendMessages = [...parsed.quickSendMessages]
     this.quickCommands = parsed.quickCommands.map((command) => ({ ...command }))
     this.extensionAutoUpdate = parsed.extensionAutoUpdate
@@ -1509,6 +1560,7 @@ export class DesktopConfigStore {
       currentProjectId,
       ui: sanitizeUiPreferences(value.ui),
       hiddenModels: sanitizeHiddenModels(value.hiddenModels),
+      subAgentModelPreference: sanitizeSubAgentModelPreference(value.subAgentModelPreference),
       quickSendMessages: sanitizeQuickSendMessages(value.quickSendMessages),
       quickCommands: sanitizeQuickCommands(value.quickCommands),
       extensionAutoUpdate: value.extensionAutoUpdate === true,
@@ -1591,6 +1643,7 @@ export class DesktopConfigStore {
       projectTrust: next.projectTrust,
       authDeviceId: next.authDeviceId,
       hiddenModels: next.hiddenModels === undefined ? this.hiddenModels : [...next.hiddenModels],
+      subAgentModelPreference: sanitizeSubAgentModelPreference(next.subAgentModelPreference ?? this.subAgentModelPreference),
       quickSendMessages: next.quickSendMessages === undefined ? this.quickSendMessages : [...next.quickSendMessages],
       quickCommands: next.quickCommands === undefined
         ? this.quickCommands.map((command) => ({ ...command }))

@@ -15,8 +15,7 @@
  * 需显式中断确认），释放成功后才删文件；任一步失败都会保留会话原样，不产生半删状态。
  * 会话文件删除后，按界面偏好清理该会话独占且无未提交改动的任务工作树；清理失败不回滚删除，也不影响列表返回。
  * 有活动操作而重载请求未确认时直接拒绝，不自动中断、不排队、不重放已提交的内容。
- * 执行模式在授权时读一次随目标下发，宿主据此裁剪 Skill 集合；读失败按标准模式处理，
- * 执行模式插件在本次启动被停用时同样固定标准模式（偏好值保留，重新启用并重启后生效）。
+ * 执行模式与子代理模型策略在授权时读一次随目标下发，当前 SDK 会话使用启动快照；执行模式读失败按标准模式处理，执行模式插件在本次启动停用时同样固定标准模式；子代理模型策略读失败回落为跟随当前会话模型。
  * 专家绑定只存标识：已存在的会话以持久绑定为准，新建时用打开请求里的值并在打开成功时立即落盘
  * （会话身份那一刻才确定，页面取不到），宿主装载定义后才注入角色段。
  * IPC 契约与校验在 shared/session-api.ts。
@@ -37,7 +36,8 @@ import type {
 } from '../../shared/session-api'
 import { isExpertId, isSessionOpenRequest } from '../../shared/session-api'
 import type { RuntimeStatus } from '../../shared/runtime-api'
-import type { ExecutionMode } from '../../shared/preferences-api'
+import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE } from '../../shared/preferences-api'
+import type { ExecutionMode, SubAgentModelPreference } from '../../shared/preferences-api'
 import type { WorkspaceManager } from '../workspaces/workspace-manager'
 import { WorktreeOperationError } from '../workspaces/workspace-manager'
 import { WorkspaceStorageError } from '../workspaces/workspace-store'
@@ -105,6 +105,8 @@ export interface SessionManagerOptions {
   }
   /** 执行模式：由主进程读配置后交给宿主裁剪 Skill 集合，不改变任何授权规则。 */
   readonly readExecutionMode: () => Promise<ExecutionMode>
+  /** 子代理模型策略：由主进程读取并固定进本次会话目标。 */
+  readonly readSubAgentModelPreference: () => Promise<SubAgentModelPreference>
   /** 删除会话后是否清理该会话关联且无未提交改动的工作树；由界面偏好决定，读不到时按不清理处理。 */
   readonly readCleanupOnSessionDelete?: () => Promise<boolean>
   /** 按会话清理其独占的工作树；实现自己负责跳过共享、脏工作树等情况。 */
@@ -168,6 +170,7 @@ export class SessionManager {
       const bindings = await this.sessionBindings(projectPath, identity?.sessionId ?? null, workspaceId)
       return { projectPath, workspaceId, sessionDir: getProjectSessionDir(projectPath), trusted: trust.decision === 'trusted',
         mode: await this.executionMode(),
+        subAgentModelPreference: await this.subAgentModelPreference(),
         expertId: bindings.expertId,
         teamId: bindings.teamId,
         worktreePath: workspace.kind === 'task' ? workspace.rootPath : null,
@@ -177,6 +180,15 @@ export class SessionManager {
       if (error instanceof SdkTargetFailure) throw error
       if (error instanceof SessionStorageError) throw new SdkTargetFailure('SESSION_NOT_FOUND')
       throw new SdkTargetFailure('AUTHORIZATION_FAILED')
+    }
+  }
+
+  /** 子代理模型偏好读取失败时回落为跟随当前会话，不阻止用户打开会话。 */
+  private async subAgentModelPreference(): Promise<SubAgentModelPreference> {
+    try {
+      return await this.options.readSubAgentModelPreference()
+    } catch {
+      return DEFAULT_SUB_AGENT_MODEL_PREFERENCE
     }
   }
 

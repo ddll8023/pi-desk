@@ -1194,7 +1194,8 @@ export class SdkSessionRuntime {
               entryPath: resolve(this.options.productResourcesDir, '../pi-cli.mjs'),
               skillsDir: resolve(this.options.productResourcesDir, 'skills'),
               guardPath: resolve(this.options.productResourcesDir, '../sub-agent-write-guard.mjs'),
-              agentDir: this.options.agentDir
+              agentDir: this.options.agentDir,
+              modelPreference: target.subAgentModelPreference
             }, this.subAgentControl) },
           { name: 'mcp', factory: this.sdk.createMcpExtension({
             // 许可集只减不增：范围外的服务器改成停用，仍留在清单里供 `/mcp` 查看，
