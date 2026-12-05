@@ -18,6 +18,8 @@ const props = withDefaults(defineProps<{
   readonly searchable?: boolean
   readonly searchPlaceholder?: string
   readonly emptyLabel?: string
+  /** 按钮文案可独立于列表选中值；不改变候选项、键盘导航或选中事件。 */
+  readonly triggerLabel?: string | undefined
   readonly emptyResultsLabel?: string
   /** 触发键里模型名前的 provider 小字；缺失时不渲染，用于分层展示。 */
   readonly selectedMeta?: string | undefined
@@ -52,7 +54,7 @@ const list = ref<InstanceType<typeof AppSelectList> | null>(null)
 const selectedOption = computed(() => props.groups
   .flatMap((group) => group.options)
   .find((option) => option.value === props.modelValue))
-const selectedLabel = computed(() => selectedOption.value?.label ?? props.emptyLabel)
+const buttonLabel = computed(() => props.triggerLabel ?? selectedOption.value?.label ?? props.emptyLabel)
 const popupStyle = computed(() => ({
   left: `${popupPosition.value.left}px`,
   top: `${popupPosition.value.top}px`,
@@ -131,7 +133,7 @@ function onTriggerKeydown(event: KeyboardEvent): void {
         aria-hidden="true"
       >{{ props.selectedBadge }}</span>
       <span v-if="props.selectedMeta" class="app-select-meta">{{ props.selectedMeta }}</span>
-      <span class="app-select-name">{{ selectedLabel }}</span>
+      <span class="app-select-name">{{ buttonLabel }}</span>
     </span>
     <svg
       class="app-select-chevron"

@@ -198,6 +198,27 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   const newChatInputKeys = computed<ReadonlySet<string>>(() => new Set(Object.values(newChats.value).map(state => state.inputKey)))
   const newChatInputBindings = computed(() => Object.values(newChats.value).filter(state => state.phase === 'bound'))
 
+  /** 普通空标签也能在绑定前配置首发，但不参与 `/new` 的关闭与绑定状态机。 */
+  const isUnboundChatDraft = computed(() => {
+    const tabKey = activeTab.value
+    const record = tabKey === null ? undefined : chatTabs.value[tabKey]
+    return record !== undefined && record.sessionId === null && record.runId === null && !record.hasMessages
+  })
+  const isNewConversationDraft = computed(() => isChatNewDraft.value || isUnboundChatDraft.value)
+
+  /** 首发选择键跨绑定保持稳定；已有正式消息或换了原位草稿后不再读取旧选择。 */
+  const firstPromptSelectionKey = computed(() => {
+    const tabKey = activeTab.value
+    const record = tabKey === null ? undefined : chatTabs.value[tabKey]
+    if (record === undefined) return null
+    if (newChatInputKey.value !== null) return newChatInputKey.value
+    if (record.hasMessages) return null
+    return activeNewChat.value?.phase === 'bound' ? activeNewChat.value.inputKey : tabKey
+  })
+  const liveFirstPromptSelectionKeys = computed<ReadonlySet<string>>(() => new Set([
+    ...Object.keys(chatTabs.value), ...newChatInputKeys.value
+  ]))
+
   /** 活动标签是否是对话标签；对话面板只在此时可见。 */
   const isChatActive = computed(() => activeTab.value !== null && isChatKey(activeTab.value))
 
@@ -1266,6 +1287,9 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     isChatLogPreview,
     isChatInteractive,
     isChatNewDraft,
+    isNewConversationDraft,
+    firstPromptSelectionKey,
+    liveFirstPromptSelectionKeys,
     isChatResetting,
     isChatBinding,
     newChatInputKey,

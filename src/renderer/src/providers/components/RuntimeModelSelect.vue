@@ -1,5 +1,5 @@
-<!-- 原位新建使用默认模型预读，不把旧实例的模型当作新会话模型；结束旧实例期间禁止模型操作。
-     输入坞内的模型胶囊：未选项目时也读全局模型目录；选中只切换当前会话或草稿模型，候选项里的「设为默认」才写 Pi 自身默认模型（settings.json），会话切换与默认模型写入互不联动；候选项排除设置中隐藏的模型，且 `antigravity-acp` 不提供「设为默认」并在预读态豁免默认模型不可用告警。 -->
+<!-- 输入坞内的模型胶囊：普通空标签与 `/new` 草稿使用模型目录预读，不把旧实例的模型用作新会话模型；未选项目时预读全局目录。
+     草稿选择只用于首发，绑定后仍可更正尚未发送的首发选择；通常切换只作用于当前会话，只有候选项里的「设为默认」才写 Pi 默认模型（settings.json）。候选项排除设置中隐藏的模型，且 `antigravity-acp` 不提供「设为默认」并在预读态豁免默认模型不可用告警。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -47,7 +47,7 @@ const identity = computed(() => {
       ? { provider: info.value.modelProvider, modelId: info.value.modelId } : null
   }
   // 未就绪时：优先展示当前草稿所选模型；未选时展示 Pi 默认；再未设置时退回 Pi 自动选择的结果，仅作展示。
-  return sessionViewStore.currentDraftModel
+  return sessionViewStore.currentFirstSelection?.model
     ?? (canPrepare.value ? piDefaultModel.value ?? preview.value?.defaultModel ?? null : null)
 })
 
@@ -77,6 +77,12 @@ const currentKey = computed(() => {
   }
   return identity.value ? modelKey(identity.value.provider, identity.value.modelId) : ''
 })
+const firstModelSelection = computed(() => ready.value ? sessionViewStore.currentFirstSelection?.model ?? null : null)
+const optionKey = computed(() => {
+  const selection = firstModelSelection.value
+  return selection === null ? currentKey.value : modelKey(selection.provider, selection.modelId)
+})
+const pendingModel = computed(() => optionKey.value !== currentKey.value ? firstModelSelection.value : null)
 const currentModel = computed(() => models.value.find(model => (
   model.provider === identity.value?.provider && model.id === identity.value?.modelId
 )) ?? null)
@@ -99,6 +105,22 @@ const currentLabel = computed(() => {
 })
 const currentIdentity = computed(() => identity.value
   ? `${identity.value.provider} / ${identity.value.modelId}` : currentLabel.value)
+const pendingLabel = computed(() => {
+  const selection = pendingModel.value
+  if (selection === null) return undefined
+  const target = models.value.find(model => model.provider === selection.provider && model.id === selection.modelId)
+  const targetName = target?.name ?? selection.modelId
+  const currentName = currentModel.value?.name ?? identity.value?.modelId
+  // 同名时用完整身份区分两个模型；候选尚未返回也能展示明确的待应用值。
+  if (targetName === currentName) {
+    return `待应用：${selection.provider} / ${selection.modelId} · 当前：${currentIdentity.value}`
+  }
+  return `待应用：${targetName} · 当前：${currentName ?? '未知'}`
+})
+const triggerProvider = computed(() => pendingModel.value?.provider ?? (currentKey.value ? identity.value?.provider : undefined))
+const accessibilityLabel = computed(() => pendingLabel.value === undefined
+  ? `${ready.value ? '当前会话模型' : '新会话模型'}：${currentIdentity.value}`
+  : `会话模型：${pendingLabel.value}`)
 /** 无论会话是否就绪均可写 Pi 默认模型（只影响新建会话）；默认模型没读到或正在保存时不给这个动作。 */
 const canSetDefault = computed(() => piDefaultModelLoaded.value
   && piDefaultModelView.value.phase !== 'saving')
@@ -164,7 +186,7 @@ const error = computed(() => {
 })
 const sessionChanging = computed(() => sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt)
 const disabledReason = computed(() => {
-  if (props.resetting) return '正在准备新对话，稍后可选择模型'
+  if (props.resetting || sessionViewStore.pendingPrompt?.phase === 'starting') return '正在准备发送，稍后可选择模型'
   if (sessionChanging.value) return '正在处理会话切换'
   if (!ready.value) {
     if (!canPrepare.value) return 'Pi 正在启动或关闭'
@@ -215,21 +237,23 @@ const busy = computed(() => props.resetting || (ready.value && modelSwitchView.v
 
 /**
  * 模型选择按当前对话的实际绑定状态决定写入目标：
- * 已绑定时只切当前会话模型，不隐式持久化全局默认；
- * 未绑定或原位新草稿记录为当前草稿的选择，不改动全局默认配置；
- * 另设全局默认均走候选项的次级动作（见 chooseDefaultModel）。
+ * 未绑定的普通空标签与原位新草稿只记录首发选择；
+ * 已绑定时切换当前会话模型，也可更正保留的首发选择；
+ * 另设全局默认只走候选项的次级动作（见 chooseDefaultModel）。
  * 反馈以实际结果为准，不在请求提交时宣告切换成功。
  */
 async function chooseModel(value: string): Promise<void> {
   if (disabledReason.value !== null) return
   const model = models.value.find(candidate => modelKey(candidate.provider, candidate.id) === value)
   if (model === undefined) return
+  const selection = { provider: model.provider, modelId: model.id }
   if (ready.value) {
+    // 首发失败后允许用户更正选择；不能让重试重新应用已被替换的模型。
+    if (sessionViewStore.currentFirstSelection !== null) sessionViewStore.updateFirstSelection({ model: selection })
     void runtimeStore.switchModel(model.provider, model.id)
     return
   }
-  // 未就绪或新草稿时：仅记录为当前草稿的选择，绝不调用 setPiDefaultModel 写全局配置。
-  sessionViewStore.setDraftModel(sessionViewStore.key, { provider: model.provider, modelId: model.id })
+  sessionViewStore.updateFirstSelection({ model: selection })
 }
 
 /**
@@ -288,13 +312,14 @@ function refreshModels(): void {
         id="runtime-model-select"
         :label="ready ? '当前会话模型' : '新会话模型'"
         :groups="groups"
-        :model-value="currentKey"
+        :model-value="optionKey"
         :empty-label="currentLabel"
-        :selected-meta="currentKey ? identity?.provider : undefined"
-        :selected-badge="currentKey && identity ? providerBadge(identity.provider) : undefined"
+        :trigger-label="pendingLabel"
+        :selected-meta="triggerProvider"
+        :selected-badge="triggerProvider === undefined ? undefined : providerBadge(triggerProvider)"
         :disabled="disabledReason !== null"
-        :title="error ? `${currentIdentity}；${error}` : disabledReason ? `${currentIdentity}；${disabledReason}` : `${ready ? '当前会话模型' : '新会话模型'}：${currentIdentity}；点击选择模型，设为默认请点击候选项右侧按钮`"
-        :aria-label="`${ready ? '当前会话模型' : '新会话模型'}：${currentIdentity}`"
+        :title="`${accessibilityLabel}；${error ?? disabledReason ?? '点击选择模型，设为默认请点击候选项右侧按钮'}`"
+        :aria-label="accessibilityLabel"
         :aria-describedby="error ? 'runtime-model-error' : progress ? 'runtime-model-progress' : undefined"
         searchable
         search-placeholder="搜索供应商或模型…"

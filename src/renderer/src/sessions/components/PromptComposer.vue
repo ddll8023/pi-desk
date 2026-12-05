@@ -494,6 +494,7 @@ const canSubmit = computed(() => {
     || sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt) return false
   if (workspaceTabsStore.isChatNewDraft) return canStartRuntime.value && projectStore.currentProject !== null
   if (sending.value || preparingPrompt.value || modelSwitchView.value.phase === 'switching'
+    || (sessionViewStore.currentFirstSelection !== null && runtimeStore.thinkingLevelView.phase === 'switching')
     || rewindView.value.phase === 'requesting' || compactView.value.phase === 'requesting'
     || (rewindView.value.phase === 'error' && rewindView.value.blocked)) return false
   if (runtimeReady.value) {
@@ -1265,13 +1266,13 @@ async function submit(): Promise<void> {
   pendingImages.value = []
 
   if (!runtimeReady.value) {
-    // 原位新草稿不从旧挂起身份恢复；启动完成后只补发上面固定的快照。
+    // 普通空标签与 `/new` 草稿都不恢复旧挂起会话；启动后只处理点击发送时固定的快照。
     startupProjectPath = projectPath
     startupTabKey = tabKey
     startupPromptId = pending.id
     startupRequested.value = true
     try {
-      await sessionStore.open(workspaceTabsStore.isChatNewDraft ? null : runtimeStore.suspendedSessionId,
+      await sessionStore.open(workspaceTabsStore.isNewConversationDraft ? null : runtimeStore.suspendedSessionId,
         false, projectPath, tabKey)
       if (startupPromptId === pending.id && sessionStore.actionError !== null) cancelStartup()
     } catch (error) {
@@ -1330,13 +1331,54 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
     restorePendingPrompt(id)
     return
   }
+  const target = runtimeView.value.snapshot
+  const originKey = sessionViewStore.key
+  const firstSelection = pending.firstSelection
+  if (firstSelection !== null) {
+    // 每次异步切换后核对原绑定，防止把首发设置或消息应用到切换后的标签。
+    const stillBound = (): boolean => {
+      const view = runtimeView.value
+      return mounted && props.active && workspaceTabsStore.isChatInteractive
+        && projectStore.currentProject?.path === pending.projectPath && workspaceTabsStore.activeTab === pending.tabKey
+        && workspaceTabsStore.firstPromptSelectionKey === firstSelection.key && sessionViewStore.key === originKey
+        && sessionViewStore.pendingPrompt?.id === id && view.phase === 'ready'
+        && view.snapshot.runId === target.runId && view.snapshot.runtimeId === target.runtimeId
+        && view.snapshot.info?.sessionId === target.info?.sessionId
+    }
+    const keepInput = (hint?: string): void => {
+      if (hint !== undefined && stillBound()) showCommandHint(hint)
+      restorePendingPrompt(id)
+    }
+    if (!stillBound()) return keepInput()
+    try {
+      const model = firstSelection.model
+      if (model !== null) {
+        const matchesModel = (): boolean => {
+          const view = runtimeView.value
+          const info = view.phase === 'ready' ? view.snapshot.info : null
+          return info?.modelProvider === model.provider && info.modelId === model.modelId
+        }
+        if (!matchesModel()) await runtimeStore.switchModel(model.provider, model.modelId)
+        if (!stillBound()) return keepInput()
+        if (!matchesModel()) return keepInput('所选模型未能应用，输入和选择已保留。')
+      }
+      const level = firstSelection.thinkingLevel
+      if (level !== null) {
+        await runtimeStore.refreshCapabilities()
+        if (!stillBound()) return keepInput()
+        if (runtimeStore.thinkingLevel !== level) await runtimeStore.switchThinkingLevel(level)
+        if (!stillBound()) return keepInput()
+        if (runtimeStore.thinkingLevel !== level) return keepInput('思考程度未能应用，输入和选择已保留。')
+      }
+    } catch {
+      return keepInput('首发设置未能应用，输入和选择已保留。')
+    }
+  }
   if (pending.input.images.length > 0 && imageSupported.value === false) {
     restorePendingPrompt(id)
     showCommandHint('当前模型不支持图片，提示词和图片资料已保留。')
     return
   }
-  const target = runtimeView.value.snapshot
-  const originKey = sessionViewStore.key
   sessionViewStore.updatePendingPrompt(id, { phase: 'sending', inputKey: originKey,
     target: target.runId === null ? null : { runId: target.runId, runtimeId: target.runtimeId },
     sessionId: target.info?.sessionId ?? null,
@@ -1365,6 +1407,7 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
       return
     }
     const result = await runtimeStore.send(pending.input.draft, images)
+    if (firstSelection !== null && (result?.ok || projected)) sessionViewStore.clearFirstSelection(firstSelection.key)
     if (result?.ok) {
       if (result.data.disposition === 'handled' && pending.input.images.length > 0) {
         // 命令已消费提示词，但没有启动本轮；图片资料不因此被清空或成为命令参数。
@@ -1379,8 +1422,10 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
     }
     if (mounted && props.active && workspaceTabsStore.activeTab === pending.tabKey) editor.value?.focus()
   } catch (error) {
-    if (projected) sessionViewStore.finishPendingPrompt(id)
-    else restorePendingPrompt(id)
+    if (projected) {
+      if (firstSelection !== null) sessionViewStore.clearFirstSelection(firstSelection.key)
+      sessionViewStore.finishPendingPrompt(id)
+    } else restorePendingPrompt(id)
     if (mounted && runtimeView.value.phase === 'ready' && runtimeView.value.snapshot.runId === target.runId
       && runtimeView.value.snapshot.runtimeId === target.runtimeId
       && runtimeView.value.snapshot.info?.sessionId === target.info?.sessionId) {
@@ -1494,49 +1539,17 @@ function stop(): void {
   void runtimeStore.stopOperation()
 }
 
-/** 首条消息发送前应用新会话草稿的模型与思考档位；只有 Runtime 回报档位生效后才派发输入。 */
+/** 启动只等待原标签绑定就绪；首发和已绑定后的重试共用同一派发入口。 */
 watch(
   () => startupRequested.value && runtimeReady.value && projectionSync.value === 'synced'
     && !sessionStore.opening && !sessionStore.awaitingTrust && !sessionStore.awaitingInterrupt
     && props.active && workspaceTabsStore.activeTab === startupTabKey
     && canSubmit.value,
-  async (pending) => {
+  (pending) => {
     if (!pending || startupPromptId === null) return
     const id = startupPromptId
     startupPromptId = null
     startupRequested.value = false
-    const pendingPrompt = sessionViewStore.getPendingPrompt(id)
-    const draftModel = pendingPrompt ? sessionViewStore.getDraftModel(pendingPrompt.inputKey) : null
-    const draftThinkingLevel = pendingPrompt
-      ? sessionViewStore.getDraftThinkingLevel(pendingPrompt.inputKey) : null
-    if (draftModel !== null) {
-      let info = runtimeView.value.phase === 'ready' ? runtimeView.value.snapshot.info : null
-      if (info && (info.modelProvider !== draftModel.provider || info.modelId !== draftModel.modelId)) {
-        await runtimeStore.switchModel(draftModel.provider, draftModel.modelId)
-        info = runtimeView.value.phase === 'ready' ? runtimeView.value.snapshot.info : null
-      }
-      if (!info || info.modelProvider !== draftModel.provider || info.modelId !== draftModel.modelId) {
-        restorePendingPrompt(id)
-        showCommandHint('所选模型未能应用，输入已恢复；请重试。')
-        return
-      }
-    }
-    if (draftThinkingLevel !== null) {
-      // 模型切换会异步刷新能力清单；先读回当前档位，避免用旧模型缓存误判已生效。
-      await runtimeStore.refreshCapabilities()
-      if (runtimeStore.thinkingLevel !== draftThinkingLevel) {
-        await runtimeStore.switchThinkingLevel(draftThinkingLevel)
-      }
-      if (runtimeStore.thinkingLevel !== draftThinkingLevel) {
-        restorePendingPrompt(id)
-        showCommandHint('思考程度未能应用，输入已恢复；请重试。')
-        return
-      }
-    }
-    if (pendingPrompt) {
-      sessionViewStore.clearDraftModel(pendingPrompt.inputKey)
-      sessionViewStore.clearDraftThinkingLevel(pendingPrompt.inputKey)
-    }
     void dispatchPendingPrompt(id)
   }
 )
@@ -2128,11 +2141,11 @@ onMounted(() => {
           <!-- 模型与思考程度：常驻输入行右侧、发送键之前；新会话可在首条消息前选档位。 -->
           <div class="prompt-composer-runtime-capsules">
             <RuntimeModelSelect
-              :new-conversation="workspaceTabsStore.isChatNewDraft"
+              :new-conversation="workspaceTabsStore.isNewConversationDraft"
               :resetting="workspaceTabsStore.isChatResetting || workspaceTabsStore.isChatBinding"
             />
             <RuntimeThinkingSelect
-              :new-conversation="workspaceTabsStore.isChatNewDraft"
+              :new-conversation="workspaceTabsStore.isNewConversationDraft"
               :resetting="workspaceTabsStore.isChatResetting || workspaceTabsStore.isChatBinding"
             />
           </div>

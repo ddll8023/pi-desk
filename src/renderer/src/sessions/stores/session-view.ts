@@ -3,7 +3,7 @@
  *
  * 待发送消息按标签保存，独立于权威投影；受理后有限核对同步，未确认时保留输入，不自动重发。
  * 恢复期间锁定原目标并记住正式消息是否到达，避免结束运行后把已发送内容重复交回输入。
- * 草稿模型与思考档位按输入键隔离，不写入全局 settings.json；新会话绑定后、首条消息派发前应用，成功后清空。
+ * 首发模型与思考档位按标签或 `/new` 草稿隔离，不写全局 settings.json；绑定后、首条消息派发前应用。
  * 状态只在内存中保留，不写磁盘；渲染层同一时刻只显示当前会话的那一份，离开会话时写入、
  * 切回时取走，因此切换会话不会把上一个会话的草稿、附件或阅读位置带进下一个会话。
  *
@@ -42,6 +42,11 @@ export interface SessionInput {
   readonly images: PendingImage[]
 }
 
+interface FirstPromptSelection {
+  readonly model: ModelIdentity | null
+  readonly thinkingLevel: ThinkingLevel | null
+}
+
 /** 点击发送时固定的本地提交、同步核对与恢复快照；不生成正式投影消息或历史身份。 */
 export interface PendingPrompt {
   readonly id: number
@@ -49,6 +54,7 @@ export interface PendingPrompt {
   readonly tabKey: string
   readonly inputKey: string
   readonly input: SessionInput
+  readonly firstSelection: (FirstPromptSelection & { readonly key: string }) | null
   readonly phase: 'starting' | 'sending' | 'accepted' | 'unconfirmed' | 'recovering' | 'cancelled'
   readonly target: RuntimeTarget | null
   readonly sessionId: string | null
@@ -90,14 +96,12 @@ export const useSessionViewStore = defineStore('session-view', () => {
   const boundSessionId = ref<string | null>(null)
   /** 会话与独立新草稿的输入留底；阅读状态只按实际会话保存，切回时取走。 */
   const inputs = new Map<string, SessionInput>()
-  /** 用户在未绑定或新草稿状态挑选的临时模型；按输入键隔离，不修改全局默认。 */
-  const draftModels = ref<Record<string, ModelIdentity>>({})
-  /** 用户在新会话绑定前挑选的思考档位；按输入键隔离，不写全局默认。 */
-  const draftThinkingLevels = ref<Record<string, ThinkingLevel>>({})
-  /** 当前活动输入上下文选中的草稿模型；未显式选过时为 null。 */
-  const currentDraftModel = computed<ModelIdentity | null>(() => draftModels.value[key.value] ?? null)
-  /** 当前活动输入上下文选中的思考档位草稿；未显式选择时为 null。 */
-  const currentDraftThinkingLevel = computed<ThinkingLevel | null>(() => draftThinkingLevels.value[key.value] ?? null)
+  /** 仅记录用户明确选择的首发配置；预读默认值不落草稿。 */
+  const firstSelections = reactive(new Map<string, FirstPromptSelection>())
+  const currentFirstSelection = computed(() => {
+    const selectionKey = workspace.firstPromptSelectionKey
+    return selectionKey === null ? null : firstSelections.get(selectionKey) ?? null
+  })
   const readings = new Map<string, SessionReading>()
   const pendingPrompts = ref<readonly PendingPrompt[]>([])
   let promptSequence = 0
@@ -133,21 +137,17 @@ export const useSessionViewStore = defineStore('session-view', () => {
     stopRuntimeWatch = watch(() => [runtime.foregroundRunId, reportedSessionId.value] as const, applyIdentity,
       { flush: 'sync' })
     // 等输入框完成旧身份留底后再清理，避免迟到的保存把已关闭标签的附件重新留下。
-    stopDraftWatch = watch(() => workspace.newChatInputKeys, keys => {
-      for (const [inputKey, input] of inputs) {
-        if (!inputKey.startsWith(NEW_CHAT_INPUT_PREFIX) || keys.has(inputKey)) continue
-        releaseImages(input.images)
-        inputs.delete(inputKey)
-      }
-      for (const inputKey of Object.keys(draftModels.value)) {
-        if (!inputKey.startsWith(NEW_CHAT_INPUT_PREFIX) || keys.has(inputKey)) continue
-        clearDraftModel(inputKey)
-      }
-      for (const inputKey of Object.keys(draftThinkingLevels.value)) {
-        if (!inputKey.startsWith(NEW_CHAT_INPUT_PREFIX) || keys.has(inputKey)) continue
-        clearDraftThinkingLevel(inputKey)
-      }
-    }, { flush: 'post' })
+    stopDraftWatch = watch(() => [workspace.newChatInputKeys, workspace.liveFirstPromptSelectionKeys] as const,
+      ([keys, selectionKeys]) => {
+        for (const [inputKey, input] of inputs) {
+          if (!inputKey.startsWith(NEW_CHAT_INPUT_PREFIX) || keys.has(inputKey)) continue
+          releaseImages(input.images)
+          inputs.delete(inputKey)
+        }
+        for (const selectionKey of firstSelections.keys()) {
+          if (!selectionKeys.has(selectionKey)) firstSelections.delete(selectionKey)
+        }
+      }, { flush: 'post' })
     stopPendingWatch = watch(() => [runtime.messages, runtime.view, pendingPrompts.value, workspace.tabs] as const, () => {
       for (const prompt of pendingPrompts.value) {
         if (!workspace.hasChatTabKey(prompt.projectPath, prompt.tabKey)) {
@@ -178,7 +178,7 @@ export const useSessionViewStore = defineStore('session-view', () => {
     pendingPrompts.value = []
     for (const input of inputs.values()) releaseImages(input.images)
     inputs.clear()
-    draftModels.value = {}
+    firstSelections.clear()
     readings.clear()
     if (requestedInput.value !== null) {
       releaseImages(requestedInput.value.images)
@@ -236,7 +236,10 @@ export const useSessionViewStore = defineStore('session-view', () => {
     // 标注也必须固定快照，后续编辑不能改变已经点击发送的这份资料。
     const snapshot: SessionInput = { draft: input.draft, images: input.images.map(image => ({ ...image,
       ...(image.annotations === undefined ? {} : { annotations: cloneImageAnnotations(image.annotations) }) })) }
-    const prompt: PendingPrompt = { id: ++promptSequence, projectPath, tabKey, inputKey, input: snapshot,
+    const selectionKey = workspace.firstPromptSelectionKey
+    const selection = currentFirstSelection.value
+    const firstSelection = selectionKey === null || selection === null ? null : { ...selection, key: selectionKey }
+    const prompt: PendingPrompt = { id: ++promptSequence, projectPath, tabKey, inputKey, input: snapshot, firstSelection,
       phase: 'starting', target: null, sessionId: null, previousUserIds: [], checking: false, notice: null, projected: false }
     pendingPrompts.value = [...pendingPrompts.value, prompt]
     return prompt
@@ -345,44 +348,16 @@ export const useSessionViewStore = defineStore('session-view', () => {
       && key.value === inputKey
   }
 
-  function getDraftModel(inputKey: string): ModelIdentity | null {
-    return draftModels.value[inputKey] ?? null
+  function updateFirstSelection(patch: Partial<FirstPromptSelection>): void {
+    const selectionKey = workspace.firstPromptSelectionKey
+    if (selectionKey === null) return
+    const next = { ...(firstSelections.get(selectionKey) ?? { model: null, thinkingLevel: null }), ...patch }
+    if (next.model === null && next.thinkingLevel === null) firstSelections.delete(selectionKey)
+    else firstSelections.set(selectionKey, next)
   }
 
-  function setDraftModel(inputKey: string, model: ModelIdentity | null): void {
-    if (model === null) {
-      if (draftModels.value[inputKey] !== undefined) {
-        const next = { ...draftModels.value }
-        delete next[inputKey]
-        draftModels.value = next
-      }
-    } else {
-      draftModels.value = { ...draftModels.value, [inputKey]: model }
-    }
-  }
-
-  function clearDraftModel(inputKey: string): void {
-    setDraftModel(inputKey, null)
-  }
-
-  function getDraftThinkingLevel(inputKey: string): ThinkingLevel | null {
-    return draftThinkingLevels.value[inputKey] ?? null
-  }
-
-  function setDraftThinkingLevel(inputKey: string, level: ThinkingLevel | null): void {
-    if (level === null) {
-      if (draftThinkingLevels.value[inputKey] !== undefined) {
-        const next = { ...draftThinkingLevels.value }
-        delete next[inputKey]
-        draftThinkingLevels.value = next
-      }
-    } else {
-      draftThinkingLevels.value = { ...draftThinkingLevels.value, [inputKey]: level }
-    }
-  }
-
-  function clearDraftThinkingLevel(inputKey: string): void {
-    setDraftThinkingLevel(inputKey, null)
+  function clearFirstSelection(selectionKey: string): void {
+    firstSelections.delete(selectionKey)
   }
 
   /** 后台失败恢复到原输入身份；已有草稿与新附件均保留，不被旧提交覆盖。 */
@@ -477,14 +452,8 @@ export const useSessionViewStore = defineStore('session-view', () => {
     setTurnExpansion,
     createImage,
     releaseImages,
-    draftModels,
-    currentDraftModel,
-    getDraftModel,
-    setDraftModel,
-    clearDraftModel,
-    currentDraftThinkingLevel,
-    getDraftThinkingLevel,
-    setDraftThinkingLevel,
-    clearDraftThinkingLevel
+    currentFirstSelection,
+    updateFirstSelection,
+    clearFirstSelection
   }
 })
