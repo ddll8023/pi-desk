@@ -161,7 +161,6 @@ onBeforeUnmount(() => {
   <div class="settings-section-stack" :aria-busy="loading || busy">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">手机访问</h1>
-      <p class="mt-1 text-sm text-desk-muted">手机与电脑连接同一 Wi-Fi，扫码继续对话。</p>
     </header>
 
     <section class="settings-section" aria-labelledby="lan-connect-title">
@@ -178,6 +177,7 @@ onBeforeUnmount(() => {
         >{{ action === 'start' ? '正在开启…' : action === 'stop' ? '正在关闭…' : running ? '关闭手机访问' : '开启手机访问' }}</AppButton>
       </div>
 
+      <p class="mt-2 text-xs text-desk-muted">手机与电脑需连接同一 Wi-Fi。</p>
       <div v-if="serviceError" class="mt-4 status-notice status-notice-error" role="alert">
         <p>{{ serviceError }}</p>
         <AppButton v-if="!state" variant="compact" class="mt-2" :disabled="loading" @click="refresh">重新读取状态</AppButton>

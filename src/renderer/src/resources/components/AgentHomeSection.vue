@@ -57,10 +57,6 @@ onMounted(() => { void refresh() })
     <div class="settings-section-heading">
       <div>
         <h2 id="agent-home-title" class="panel-section-title">Pi 运行目录</h2>
-        <p class="mt-1 max-w-prose text-xs leading-5 text-desk-muted">
-          桌面用自己的一份 agent 目录保存凭据、设置、模型、MCP、会话与已装包，与终端 CLI 互不覆盖；
-          CLI 目录只用于只读加载 <code>AGENTS.md</code> 与 <code>skills/</code>，因此同一份规则与技能在两个宿主里都生效。
-        </p>
       </div>
     </div>
 
@@ -69,11 +65,11 @@ onMounted(() => { void refresh() })
 
     <template v-if="snapshot !== null">
       <div class="settings-row">
-        <span class="text-sm font-medium">产品运行目录</span>
+        <span class="text-sm font-medium">产品运行目录（桌面读写）</span>
         <p class="break-all text-2xs text-desk-muted">{{ snapshot.productDir }}</p>
       </div>
       <div class="settings-row">
-        <span class="text-sm font-medium">只读共享目录</span>
+        <span class="text-sm font-medium">共享目录（只读规则与技能）</span>
         <p class="break-all text-2xs text-desk-muted">
           {{ snapshot.sharedDir }}
           <template v-if="!snapshot.sharedDirExists">（当前不存在）</template>

@@ -481,7 +481,7 @@ defineExpose({ focusInitial, chooseActiveOption })
   background: var(--color-desk-surface);
   padding: 0.45rem 0.65rem 0.25rem;
   color: var(--color-desk-muted);
-  font-size: 0.625rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -499,7 +499,7 @@ defineExpose({ focusInitial, chooseActiveOption })
   border-radius: var(--radius-desk-sm);
   padding: 0 0.65rem;
   color: var(--color-desk-ink);
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   line-height: 1.4;
   cursor: pointer;
   transition: background var(--motion-duration-fast) ease;
@@ -545,7 +545,7 @@ defineExpose({ focusInitial, chooseActiveOption })
 .app-select-option-label {
   display: block;
   font-family: var(--font-mono);
-  font-size: 0.78125rem;
+  font-size: var(--text-xs);
   overflow-wrap: anywhere;
 }
 
@@ -553,7 +553,7 @@ defineExpose({ focusInitial, chooseActiveOption })
   display: block;
   margin-top: 0.1rem;
   color: var(--color-desk-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
 }
 
 /* 能力标签有最小宽度并居中：选项行右端不会因标签长短左右移动。 */
@@ -564,7 +564,7 @@ defineExpose({ focusInitial, chooseActiveOption })
   border-radius: 4px;
   padding: 0 0.3rem;
   color: var(--color-desk-muted);
-  font-size: 0.625rem;
+  font-size: var(--text-2xs);
   line-height: 1.6;
   text-align: center;
 }
@@ -681,6 +681,6 @@ defineExpose({ focusInitial, chooseActiveOption })
   margin: 0;
   padding: 0.75rem;
   color: var(--color-desk-muted);
-  font-size: 0.8rem;
+  font-size: var(--text-md);
 }
 </style>

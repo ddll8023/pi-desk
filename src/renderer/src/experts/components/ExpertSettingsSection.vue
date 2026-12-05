@@ -454,9 +454,6 @@ onMounted(() => {
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">专家与专家团</h1>
-      <p class="mt-1 text-sm text-desk-muted">
-        专家给会话注入一段角色说明与能力范围；专家团把若干专家组成「团长 + 成员」。
-      </p>
       <p class="mt-1 text-2xs text-desk-muted">
         内置专家可直接编辑：保存会生成一份覆盖定义，随包文件保持只读；「恢复默认」即回到内置版本。
       </p>

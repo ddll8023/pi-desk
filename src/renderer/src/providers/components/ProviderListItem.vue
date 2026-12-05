@@ -75,10 +75,10 @@ const emit = defineEmits<{
 .provider-nav-item__status.is-configured{border-color:var(--color-desk-success);background:var(--color-desk-success)}
 .provider-nav-item__identity{display:grid;min-width:0;gap:.0625rem}
 .provider-nav-item__name,.provider-nav-item__id{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.provider-nav-item__name{font-size:.75rem;font-weight:600}
-.provider-nav-item__id{color:var(--color-desk-muted);font-family:var(--font-mono);font-size:.5625rem}
-.provider-nav-item__count{color:var(--color-desk-muted);font-size:.625rem;font-variant-numeric:tabular-nums}
-.provider-nav-item__hidden{grid-column:2 / -1;color:var(--color-desk-muted);font-size:.5625rem}
+.provider-nav-item__name{font-size:var(--text-xs);font-weight:600}
+.provider-nav-item__id{color:var(--color-desk-muted);font-family:var(--font-mono);font-size:var(--text-2xs)}
+.provider-nav-item__count{color:var(--color-desk-muted);font-size:var(--text-2xs);font-variant-numeric:tabular-nums}
+.provider-nav-item__hidden{grid-column:2 / -1;color:var(--color-desk-muted);font-size:var(--text-2xs)}
 .provider-nav-item__configure{width:1.75rem;height:1.75rem;opacity:.72}
 .provider-nav-item__configure:hover,.provider-nav-item__configure:focus-visible{opacity:1}
 </style>

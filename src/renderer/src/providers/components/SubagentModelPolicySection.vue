@@ -136,7 +136,6 @@ onMounted(() => { void loadPreference() })
           <h2 id="subagent-policy-title">子代理模型</h2>
           <span class="chip">委派任务</span>
         </div>
-        <p>只影响查询、调研、审查和文档子代理；不改变主对话模型。</p>
       </div>
       <span class="subagent-policy__summary">{{ customOverrideCount === 0 ? '默认策略' : `${customOverrideCount} 项任务有独立模型` }}</span>
     </header>
@@ -192,7 +191,7 @@ onMounted(() => { void loadPreference() })
     <div class="subagent-policy__footer">
       <p v-if="saveError !== null" role="alert" class="status-notice status-notice-error">{{ saveError }}</p>
       <p v-else-if="notice !== null" role="status" class="status-notice status-notice-info">{{ notice }}</p>
-      <p v-else class="subagent-policy__hint">保存后对新建会话生效；当前会话可按需重新加载。</p>
+      <p v-else class="subagent-policy__hint">仅影响委派子代理，不改变主对话模型；新会话生效，当前会话可重新加载。</p>
       <div class="subagent-policy__actions">
         <AppButton
           v-if="reloadNeeded && !sessionStore.opening"
@@ -234,7 +233,7 @@ onMounted(() => { void loadPreference() })
 
 .subagent-policy__title-line h2 {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--text-md);
   font-weight: 650;
 }
 
@@ -242,12 +241,12 @@ onMounted(() => { void loadPreference() })
 .subagent-policy__hint {
   margin: 0.125rem 0 0;
   color: var(--color-desk-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
 }
 
 .subagent-policy__summary {
   color: var(--color-desk-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   white-space: nowrap;
 }
 
@@ -277,7 +276,7 @@ onMounted(() => { void loadPreference() })
   border-radius: 999px;
   background: var(--color-desk-surface-subtle);
   color: var(--color-desk-muted);
-  font-size: 0.625rem;
+  font-size: var(--text-2xs);
 }
 
 .subagent-policy__overrides {
@@ -306,13 +305,13 @@ onMounted(() => { void loadPreference() })
 }
 
 .subagent-policy__task-label strong {
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: 600;
 }
 
 .subagent-policy__task-label span {
   color: var(--color-desk-muted);
-  font-size: 0.625rem;
+  font-size: var(--text-2xs);
 }
 
 .subagent-policy__footer {

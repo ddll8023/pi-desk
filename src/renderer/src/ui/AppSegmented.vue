@@ -157,7 +157,7 @@ function onKeydown(event: KeyboardEvent): void {
   padding: 0 0.8125rem;
   color: var(--color-desk-muted);
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--text-md);
   line-height: 1.5;
   white-space: nowrap;
   cursor: pointer;

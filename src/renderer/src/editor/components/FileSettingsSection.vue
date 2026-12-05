@@ -96,7 +96,6 @@ function onKeydown(event: KeyboardEvent): void {
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">文件</h1>
-      <p class="mt-1 text-sm text-desk-muted">管理右侧面板文件树的排除与隐藏规则，以及文件打开默认偏好。</p>
     </header>
 
     <!-- 1. 文件树显隐控制 -->
@@ -104,9 +103,6 @@ function onKeydown(event: KeyboardEvent): void {
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-hidden-toggle-title" class="settings-section-title">文件树显示模式</h2>
-          <p class="mt-1 text-xs text-desk-muted">
-            是否在右侧文件树与检索中展示已被排除的文件与文件夹。也可在文件树顶部通过眼睛按钮快速切换。
-          </p>
         </div>
       </div>
       <div class="settings-row">
@@ -133,7 +129,6 @@ function onKeydown(event: KeyboardEvent): void {
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-presets-title" class="settings-section-title">常见排除规则</h2>
-          <p class="mt-1 text-xs text-desk-muted">常用开发产物、版本控制与操作系统临时文件，点击可开启或禁用。</p>
         </div>
       </div>
       <div class="mt-3 flex flex-wrap gap-2">
@@ -158,9 +153,6 @@ function onKeydown(event: KeyboardEvent): void {
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-custom-rules-title" class="settings-section-title">自定义排除规则</h2>
-          <p class="mt-1 text-xs text-desk-muted">
-            支持完整文件名（如 secret.env）、相对路径（如 docs/draft/）或通配符模式（如 *.tmp）。也可在文件树右键条目选择「隐藏此项」。
-          </p>
         </div>
         <span class="text-2xs text-desk-muted">{{ fileExcludePatterns.length }} / {{ MAX_FILE_EXCLUDE_PATTERNS }}</span>
       </div>
@@ -184,6 +176,7 @@ function onKeydown(event: KeyboardEvent): void {
           添加规则
         </AppButton>
       </div>
+      <p class="mt-2 text-xs text-desk-muted">支持文件名、相对路径或通配符。</p>
       <p v-if="inputError !== null" class="mt-2 text-xs text-desk-danger" role="alert">{{ inputError }}</p>
 
       <div class="mt-4">
@@ -217,13 +210,10 @@ function onKeydown(event: KeyboardEvent): void {
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-markdown-view-title" class="settings-section-title">Markdown 默认视图</h2>
-          <p class="mt-1 text-xs text-desk-muted">
-            打开 Markdown 文件时默认进入哪个视图；已打开的标签保持它当前的视图，不受影响。
-          </p>
         </div>
       </div>
       <div class="settings-row">
-        <span class="text-sm font-medium">默认打开视图</span>
+        <span class="text-sm font-medium">默认打开视图（已打开的标签不变）</span>
         <div class="segment w-full sm:w-80" role="group" aria-label="Markdown 默认视图">
           <AppButton
             v-for="option in markdownViewOptions"

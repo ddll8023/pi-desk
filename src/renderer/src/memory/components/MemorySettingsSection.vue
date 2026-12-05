@@ -168,9 +168,6 @@ onMounted(() => {
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">记忆</h1>
-      <p class="mt-1 text-sm text-desk-muted">
-        记忆的权威库保存在服务器记忆 API，所有项目与设备共用，不写入项目目录。
-      </p>
     </header>
 
     <p v-if="loading" role="status" class="text-xs text-desk-muted">读取记忆状态…</p>
@@ -189,7 +186,7 @@ onMounted(() => {
             {{ snapshot.enabled ? '已开启' : '已停用' }}
           </h2>
           <p class="min-w-0 flex-1 text-xs leading-5 text-desk-muted">
-            回答前可读取历史记录与偏好；关闭只停用这项能力，服务器上已保存的记录仍然保留。
+            所有项目与设备共用记忆库；关闭后已保存的记录仍保留。
           </p>
           <div class="segment w-full sm:w-48" role="group" aria-label="全局记忆开关">
             <AppButton

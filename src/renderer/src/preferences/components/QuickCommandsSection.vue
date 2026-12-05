@@ -1,10 +1,10 @@
 <!--
   设置页的快捷命令区块：按作用域分组列出全部命令，支持搜索、添加、编辑与删除。
 
-  作用域是清单的第一分层：全局组恒在首位（0 条时也保留，作为按组新增的落点），其后按侧栏项目顺序列出有条目的项目；
+  分组视图中全局组位于首位（有命令时即使全局组为空也保留），其后按侧栏项目顺序列出有条目的项目；
   项目已不在列表中时用路径作组名单独列出，避免残留命令找不到归属。分组只影响展示，保存仍是原数组顺序的整份替换。
   搜索会跨作用域得到扁平结果，此时结构丢失，范围改由每行的徽标表达。
-  列表是唯一的管理入口，因此每条命令都直接给出编辑与删除；删除走确认弹窗，确认后提交整份清单。
+  列表中每条命令都提供编辑与删除；删除走确认弹窗，确认后提交整份清单。
   编辑与新增都用同一个弹窗（QuickCommandDialog），这里只负责持有「正在编辑哪一条」与「待删除哪一条」。
   保存失败时保留清单并就地展示主进程原因，不把失败当成已保存。
 -->
@@ -167,16 +167,12 @@ async function confirmRemoval(): Promise<void> {
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">快捷命令</h1>
-      <p class="mt-1 text-sm text-desk-muted">
-        保存常用命令，在标签栏的「命令」菜单或终端右键里一键运行；运行时新开一个终端标签执行。
-      </p>
     </header>
 
     <section class="settings-section" aria-labelledby="settings-quick-commands-title">
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-quick-commands-title" class="settings-section-title">命令清单</h2>
-          <p class="mt-1 text-xs text-desk-muted">命令按作用域分组；搜索会跨全局与所有项目。</p>
         </div>
         <div class="flex items-center gap-3">
           <span class="text-2xs text-desk-muted">{{ store.commands.length }} / {{ MAX_QUICK_COMMANDS }}</span>
@@ -196,9 +192,10 @@ async function confirmRemoval(): Promise<void> {
           v-model="query"
           class="text-control sm:max-w-64"
           type="search"
-          placeholder="搜索命令…"
+          placeholder="搜索全局与所有项目的命令…"
           aria-label="搜索命令"
         >
+        <p class="mt-2 text-xs text-desk-muted">命令从菜单运行时会新开终端标签。</p>
       </div>
 
       <p v-if="saveError !== null" role="alert" class="mt-3 text-xs text-desk-danger">

@@ -3,6 +3,15 @@
 .settings-page-content {
     @apply mx-auto w-full max-w-4xl space-y-6 p-6 sm:p-8;
   }
+  .settings-page-content--wide {
+    max-width: 70rem;
+  }
+  .settings-page-content--reading :where(header > p, .settings-section-heading p) {
+    max-inline-size: 60ch;
+  }
+  .settings-page-content--reading .settings-row {
+    max-inline-size: 44rem;
+  }
 .settings-section-stack {
     @apply space-y-6;
   }
@@ -130,6 +139,9 @@
   }
 .plugin-pane {
     min-width: 0;
+  }
+.plugin-pane--compact {
+    max-inline-size: 44rem;
   }
 .plugin-list-pane {
     @apply rounded-desk-lg border border-desk-line bg-desk-surface p-3 shadow-desk-raise;

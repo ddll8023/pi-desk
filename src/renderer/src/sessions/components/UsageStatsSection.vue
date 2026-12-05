@@ -81,13 +81,6 @@ const rangeLabel = computed(
   () => USAGE_RANGE_OPTIONS.find(option => option.value === range.value)?.label ?? ''
 )
 
-/** 趋势指标的展示名，副标题、读数行与单位标签共用同一处说法。 */
-const metricLabel = computed(() => {
-  if (metric.value === 'cost') return '费用'
-  if (metric.value === 'messages') return '回复条数'
-  return 'Token 量'
-})
-
 /** 读数行右侧的单位，与指标一一对应；回复数不带短格式，直接给条数。 */
 const metricUnit = computed(() => {
   if (metric.value === 'cost') return '美元'
@@ -322,9 +315,6 @@ onUnmounted(() => {
     <div class="settings-section-header flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-xl font-semibold tracking-tight">用量统计</h1>
-        <p class="mt-1 text-sm text-desk-muted">
-          统计当前桌面已登记项目的所有本地会话 Token 与上下文用量（进行中的会话在结束落盘后计入）。
-        </p>
       </div>
       <div class="flex items-center gap-3">
         <span v-if="viewState.phase === 'ready'" class="text-2xs tabular-nums text-desk-muted">
@@ -439,7 +429,7 @@ onUnmounted(() => {
             <div>
               <h2 id="usage-trend-title" class="settings-section-title">用量趋势</h2>
               <p class="mt-1 text-2xs text-desk-muted">
-                {{ rangeLabel }}按自然日结算，无消耗的日子不画柱；柱高为当日{{ metricLabel }}。
+                {{ rangeLabel }}按自然日统计，无消耗的日子不画柱；进行中的会话结束落盘后计入。
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">

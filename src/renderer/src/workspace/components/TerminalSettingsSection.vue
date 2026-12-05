@@ -101,22 +101,16 @@ async function stopDaemon(): Promise<void> {
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">终端</h1>
-      <p class="mt-1 text-sm text-desk-muted">
-        终端由独立守护进程持有，关闭应用窗口不会结束终端与其中运行的命令；重新打开应用时会接回原来的终端与保留窗口内的滚动历史。
-      </p>
     </header>
 
     <section class="settings-section" aria-labelledby="settings-terminal-link-title">
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-terminal-link-title" class="settings-section-title">终端链接</h2>
-          <p class="mt-1 text-xs text-desk-muted">
-            在终端中点击 HTTP/HTTPS 链接时的打开行为；按住 Ctrl/Cmd 单击可快捷反转路由。
-          </p>
         </div>
       </div>
       <div class="settings-row">
-        <span class="text-sm font-medium">点击链接行为</span>
+        <span class="text-sm font-medium">点击链接行为（Ctrl/Cmd 单击反转）</span>
         <div class="segment w-full sm:w-80" role="group" aria-label="点击链接行为">
           <AppButton
             v-for="option in linkOpenOptions"

@@ -86,7 +86,6 @@ async function save(): Promise<void> {
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">快捷输入</h1>
-      <p class="mt-1 text-sm text-desk-muted">输入坞 ＋ 菜单「常用消息」里的短语，点一下就用该短语直接发送。</p>
     </header>
 
     <p v-if="pluginDisabled" role="status" class="status-notice status-notice-warn">
@@ -99,6 +98,7 @@ async function save(): Promise<void> {
         <span class="text-2xs text-desk-muted">{{ draft.length }} / {{ MAX_QUICK_SEND_MESSAGES }}</span>
       </div>
 
+      <p class="mt-2 text-xs text-desk-muted">从输入坞「常用消息」点选即发送。</p>
       <ul v-if="draft.length > 0" class="mt-4 space-y-2">
         <li v-for="(message, index) in draft" :key="index" class="flex items-center gap-2">
           <input

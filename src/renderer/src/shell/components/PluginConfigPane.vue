@@ -61,7 +61,10 @@ const settingsView = computed<Component | null>(() => (
 </script>
 
 <template>
-  <div class="plugin-pane">
+  <div
+    class="plugin-pane"
+    :class="{ 'plugin-pane--compact': ['files', 'terminal', 'git', 'quick-send', 'execution-mode'].includes(pluginId) }"
+  >
     <div v-if="phase === 'error'" class="plugin-pane-notice">
       <p role="alert" class="text-xs text-desk-danger">{{ error ?? '插件清单读取失败。' }}</p>
       <AppButton variant="compact" class="mt-2" @click="emit('reload')">重试</AppButton>

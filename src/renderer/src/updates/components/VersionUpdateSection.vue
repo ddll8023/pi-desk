@@ -230,9 +230,6 @@ function toggleAutoUpdate(enabled: boolean): void {
   <div class="settings-section-stack">
     <header>
       <h1 id="settings-versions-title" class="text-xl font-semibold tracking-tight">版本与更新</h1>
-      <p class="mt-1 text-sm text-desk-muted">
-        应用与内置 Pi agent 的版本，以及 Pi 包（扩展）的已安装版本与远端最新版本。
-      </p>
     </header>
 
     <section class="settings-section" aria-labelledby="settings-versions-title">

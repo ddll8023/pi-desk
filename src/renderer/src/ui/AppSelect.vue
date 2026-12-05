@@ -229,7 +229,7 @@ function onTriggerKeydown(event: KeyboardEvent): void {
 .app-select-meta {
   flex: none;
   color: var(--color-desk-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
 }
 
 .app-select-name {
@@ -238,7 +238,7 @@ function onTriggerKeydown(event: KeyboardEvent): void {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 0.71875rem;
+  font-size: var(--text-xs);
   font-weight: 500;
   color: var(--color-desk-ink);
 }
@@ -253,7 +253,7 @@ function onTriggerKeydown(event: KeyboardEvent): void {
   border-radius: 5px;
   background: var(--color-desk-accent-soft);
   color: var(--color-desk-accent);
-  font-size: 0.625rem;
+  font-size: var(--text-2xs);
   font-weight: 700;
 }
 

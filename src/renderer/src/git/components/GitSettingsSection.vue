@@ -326,9 +326,6 @@ onMounted(() => {
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">Git</h1>
-      <p class="mt-1 text-sm text-desk-muted">
-        管理任务工作树与临时分支的残留，并回收仓库空间。这里只处理应用自己建立的资源，不触碰你的普通分支与工作树。
-      </p>
     </header>
 
     <!-- 0. 盘点目标项目 -->
@@ -336,9 +333,6 @@ onMounted(() => {
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-git-target-title" class="settings-section-title">当前查看的项目</h2>
-          <p class="mt-1 text-xs text-desk-muted">
-            选择要盘点的项目；这里切换只改变本页的清理对象，不改变应用当前项目。
-          </p>
         </div>
       </div>
 
@@ -346,7 +340,7 @@ onMounted(() => {
         还没有任何项目，请先在左侧添加项目。
       </p>
       <div v-else class="mt-4 space-y-1">
-        <span class="field-label">项目</span>
+        <span class="field-label">项目（仅改变本页清理对象）</span>
         <AppSelect
           id="git-cleanup-project"
           v-model="selectedPath"
@@ -411,13 +405,11 @@ onMounted(() => {
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-git-worktrees-title" class="settings-section-title">任务工作树</h2>
-          <p class="mt-1 text-xs text-desk-muted">
-            应用为隔离任务建在 <code class="font-mono">.pi/worktrees/</code> 下的工作树。孤立表示没有任何会话登记它，通常可以安全清理。
-          </p>
         </div>
         <span class="text-2xs text-desk-muted">{{ summary?.orphanWorktrees ?? 0 }} 个孤立 · {{ summary?.prunableWorktrees ?? 0 }} 个失效登记</span>
       </div>
 
+      <p class="mt-2 text-xs text-desk-muted">仅处理应用创建的工作树；孤立表示没有会话登记。</p>
       <p v-if="worktrees.length === 0" class="mt-3 text-xs text-desk-muted" role="status">没有托管任务工作树。</p>
       <template v-else>
         <ul class="mt-3 max-h-80 space-y-1.5 overflow-y-auto scroll-area">
@@ -481,13 +473,11 @@ onMounted(() => {
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-git-branches-title" class="settings-section-title">临时任务分支</h2>
-          <p class="mt-1 text-xs text-desk-muted">
-            <code class="font-mono">pi/task-*</code> 分支。已被工作树占用的分支无法删除，已合入的分支可以安全清理。
-          </p>
         </div>
         <span class="text-2xs text-desk-muted">{{ summary?.mergedTaskBranches ?? 0 }} 个已合入</span>
       </div>
 
+      <p class="mt-2 text-xs text-desk-muted">仅处理应用创建的任务分支；工作树占用的分支无法删除。</p>
       <p v-if="taskBranches.length === 0" class="mt-3 text-xs text-desk-muted" role="status">没有临时任务分支。</p>
       <template v-else>
         <ul class="mt-3 max-h-80 space-y-1.5 overflow-y-auto scroll-area">
@@ -538,13 +528,11 @@ onMounted(() => {
       <div class="settings-section-heading">
         <div>
           <h2 id="settings-git-maintenance-title" class="settings-section-title">仓库维护</h2>
-          <p class="mt-1 text-xs text-desk-muted">
-            垃圾回收会重写打包文件并清理不可达对象；仓库很大时耗时较长，期间不要关闭应用。
-          </p>
         </div>
         <AppButton variant="compact" :disabled="inFlight" @click="runGc">立即回收空间</AppButton>
       </div>
 
+      <p class="mt-2 text-xs text-desk-muted">回收会清理不可达对象；大仓库耗时较长，期间不要关闭应用。</p>
       <div class="settings-row">
         <div class="min-w-0">
           <p class="text-sm font-medium">合入后默认清理工作树</p>

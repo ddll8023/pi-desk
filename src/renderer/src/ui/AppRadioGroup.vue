@@ -118,7 +118,7 @@ function onKeydown(event: KeyboardEvent): void {
   display: block;
   margin-bottom: 0.375rem;
   color: var(--color-desk-muted);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 
 /* 卡片几何对齐 .check-cell：同一对话框里的勾选格与单选项保持同一种落点尺寸。 */
@@ -165,13 +165,13 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 .radio-option-label {
-  font-size: 0.8125rem;
+  font-size: var(--text-md);
   line-height: 1.4;
 }
 
 .radio-option-description {
   color: var(--color-desk-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.45;
 }
 

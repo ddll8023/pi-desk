@@ -132,7 +132,7 @@ const batchElapsed = computed(() => {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
 }
 .subagent-batch-title {
@@ -155,7 +155,7 @@ const batchElapsed = computed(() => {
   background: var(--color-desk-surface);
   color: inherit;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   text-align: left;
   cursor: pointer;
   transition: border-color var(--default-transition-duration) ease, box-shadow var(--default-transition-duration) ease;
@@ -180,7 +180,7 @@ const batchElapsed = computed(() => {
   border-radius: var(--radius-desk-sm);
   background: var(--color-desk-surface-subtle);
   color: var(--color-desk-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.6;
 }
 .subagent-objective {
@@ -194,7 +194,7 @@ const batchElapsed = computed(() => {
 .subagent-calls {
   flex: none;
   color: var(--color-desk-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
 }
 .subagent-status {
   flex: none;
@@ -212,6 +212,6 @@ const batchElapsed = computed(() => {
   flex: none;
   color: var(--color-desk-muted);
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
 }
 </style>

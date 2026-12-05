@@ -286,9 +286,6 @@ onUnmounted(() => {
     <div class="settings-section-heading">
       <div>
         <h2 id="antigravity-settings-title" class="panel-section-title">Google Antigravity</h2>
-        <p class="mt-1 max-w-prose text-xs leading-5 text-desk-muted">
-          使用 Google Antigravity 订阅额度运行会话模型；能力由 Antigravity 帐户与 agy CLI 提供，不经 Pi 认证存储，模型切换仍在对话输入区完成。
-        </p>
       </div>
       <AppButton
         v-if="!disabledAtStartup"

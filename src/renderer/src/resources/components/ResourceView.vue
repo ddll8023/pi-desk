@@ -374,9 +374,6 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">Pi 资源</h1>
-      <p class="mt-1 text-sm text-desk-muted">
-        资源与 MCP 配置在会话建立或重载时读取；改动配置后需要重新加载会话才会生效。
-      </p>
     </header>
 
     <!-- 资源：清单来源与 MCP 一样只有一个当前生效的口径，未启动时才降级为磁盘预读。 -->
@@ -397,6 +394,7 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
         </template>
       </p>
 
+      <p class="hint-text">资源与 MCP 配置改动后需重新加载会话才生效。</p>
       <div class="flex flex-wrap items-center gap-2">
         <AppButton
           :disabled="listLoading || resourceActionsDisabled"
@@ -792,7 +790,6 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
         </div>
 
         <h3 class="panel-section-title">Extension 运行时错误</h3>
-        <p class="hint-text">本代际收到的 Extension 运行时错误，只保留最近的若干条。</p>
         <p v-if="extensionErrors.length === 0" class="hint-text">没有 Extension 运行时错误。</p>
         <ul v-else class="space-y-1.5">
           <li

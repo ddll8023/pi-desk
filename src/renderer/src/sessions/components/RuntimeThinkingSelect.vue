@@ -154,7 +154,7 @@ function chooseLevel(value: string): void {
   background: var(--color-desk-surface);
   box-shadow: var(--shadow-desk-raise);
   padding: 0 0.55rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   transition: border-color var(--default-transition-duration) ease,
     background-color var(--default-transition-duration) ease,
     box-shadow var(--default-transition-duration) ease;

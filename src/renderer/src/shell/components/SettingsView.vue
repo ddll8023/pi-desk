@@ -3,8 +3,7 @@
      能力自己的设置项不占分节：它们收在「插件」分节，分节内部再分两栏——左边是插件列表，右边直接渲染选中项
      自己的设置组件，选中即切换，没有独立的详情页与返回路径。本页仍是插件清单的唯一持有者，两栏不会各读一份
      而出现状态分叉；进入分节时若还没有选中项，清单读成后自动选中第一项，右侧始终有内容。
-     页面标题在左栏顶部，内容区每个分节自带一层页头（h1 加一句描述），其后按分节需要组织内容。
-     内容区沿用统一的水平内边距，模型页的粘性认证摘要与正文在同一内容列对齐。 -->
+     页面标题在左栏顶部，内容区按各分节需要组织页头与内容；模型和资源分节使用较宽的内容区。 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -212,18 +211,20 @@ watch(
         />
       </div>
 
-      <div v-else class="settings-page-content">
+      <div
+        v-else
+        class="settings-page-content"
+        :class="activeSection === 'model' || activeSection === 'resources' ? 'settings-page-content--wide' : 'settings-page-content--reading'"
+      >
         <template v-if="activeSection === 'appearance'">
           <header>
             <h1 class="text-xl font-semibold tracking-tight">外观</h1>
-            <p class="mt-1 text-sm text-desk-muted">选择界面的颜色主题与视觉偏好。</p>
           </header>
 
           <section class="settings-section" aria-labelledby="settings-theme-title">
             <div class="settings-section-heading">
               <div>
                 <h2 id="settings-theme-title" class="settings-section-title">主题</h2>
-                <p class="mt-1 text-xs text-desk-muted">跟随系统时使用操作系统的浅色或深色设置。</p>
               </div>
             </div>
             <div class="settings-row">
@@ -252,7 +253,6 @@ watch(
             <div class="settings-section-heading">
               <div>
                 <h2 id="settings-font-title" class="settings-section-title">字体大小</h2>
-                <p class="mt-1 text-xs text-desk-muted">数值为界面正文字号，其他层级按比例变化；控件与间距不变。</p>
               </div>
             </div>
             <div class="settings-row">
@@ -268,7 +268,7 @@ watch(
                 />
               </div>
             </div>
-            <p class="mt-3 text-xs text-desk-muted">编辑器、终端与 Markdown 预览有各自的字号设置，不随此项变化。</p>
+            <p class="mt-3 text-xs text-desk-muted">界面文字按比例缩放，控件与间距不变；编辑器、终端与 Markdown 预览使用独立字号。</p>
           </section>
         </template>
 

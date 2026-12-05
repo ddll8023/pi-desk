@@ -57,7 +57,6 @@ async function select(mode: ExecutionMode): Promise<void> {
   <div class="settings-section-stack">
     <header>
       <h1 class="text-xl font-semibold tracking-tight">执行模式</h1>
-      <p class="mt-1 text-sm text-desk-muted">新建会话按哪一档加载规范 Skill、是否先讨论方案；已打开的会话保持原能力集。</p>
     </header>
 
     <section class="settings-section" aria-labelledby="settings-execution-mode-title">

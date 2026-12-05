@@ -294,7 +294,7 @@ async function resetPercent(model: ModelSummary): Promise<void> {
 .model-tuning__name {
   overflow-wrap: anywhere;
   color: var(--color-desk-ink);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
@@ -302,7 +302,7 @@ async function resetPercent(model: ModelSummary): Promise<void> {
   overflow-wrap: anywhere;
   color: var(--color-desk-muted);
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
 }
 
 .model-tuning__field {
@@ -317,7 +317,7 @@ async function resetPercent(model: ModelSummary): Promise<void> {
   background: var(--color-desk-accent-soft);
   padding: 0.0625rem 0.3125rem;
   color: var(--color-desk-accent);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-weight: 500;
 }
 
@@ -335,14 +335,14 @@ async function resetPercent(model: ModelSummary): Promise<void> {
 
 .model-tuning__hint {
   color: var(--color-desk-muted);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 
 .model-tuning__error {
   margin: 0;
   color: var(--color-desk-danger);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 

@@ -1174,14 +1174,14 @@ async function saveTeamDefinition(): Promise<void> {
 }
 .present-card-title {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-desk-ink);
 }
 .present-card-subtitle {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--color-desk-muted);
 }
@@ -1197,7 +1197,7 @@ async function saveTeamDefinition(): Promise<void> {
   column-gap: 0.75rem;
   row-gap: 0.375rem;
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 /* 行包装盒不参与布局，让 dt / dd 直接对齐到两列网格。 */
 .present-card-field {
@@ -1265,7 +1265,7 @@ async function saveTeamDefinition(): Promise<void> {
 .present-card-edit-hint,
 .present-card-team-hint {
   margin: 0;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.5;
   color: var(--color-desk-muted);
 }
@@ -1281,7 +1281,7 @@ async function saveTeamDefinition(): Promise<void> {
   flex: 1 1 auto;
   padding: 0.25rem 0.375rem;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 /* 正文编辑框：尺寸与行高留在场景类，边框与表面由 .text-control-inline 统一。 */
@@ -1330,7 +1330,7 @@ async function saveTeamDefinition(): Promise<void> {
 }
 .present-card-team-lead :deep(.app-select-trigger) {
   min-height: 1.75rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
 }
 .present-card-team-members {
   display: flex;
@@ -1357,7 +1357,7 @@ async function saveTeamDefinition(): Promise<void> {
   background: none;
   padding: 0;
   cursor: pointer;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--color-desk-ink);
 }
 .present-card-team-check:focus-visible {
@@ -1374,7 +1374,7 @@ async function saveTeamDefinition(): Promise<void> {
 .present-card-team-tag,
 .present-card-team-unavailable {
   flex: none;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
 }
 .present-card-team-unavailable {
@@ -1395,7 +1395,7 @@ async function saveTeamDefinition(): Promise<void> {
 }
 .present-card-file-group-title {
   margin: 0 0 0.25rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-desk-ink);
@@ -1420,7 +1420,7 @@ async function saveTeamDefinition(): Promise<void> {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.6;
   color: var(--color-desk-ink);
 }
@@ -1433,7 +1433,7 @@ async function saveTeamDefinition(): Promise<void> {
   background: transparent;
   color: var(--color-desk-ink);
   font: inherit;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.4;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
@@ -1448,13 +1448,13 @@ async function saveTeamDefinition(): Promise<void> {
 }
 .present-card-file-error {
   margin: 0.125rem 0 0;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.5;
   color: var(--color-desk-danger);
   overflow-wrap: anywhere;
 }
 .present-card-body {
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
 }
 /* 记忆候选段：与文件段同一面板基调；条目内是可编辑表单，勾选与编辑在写库后锁定。 */
@@ -1468,14 +1468,14 @@ async function saveTeamDefinition(): Promise<void> {
 }
 .present-card-candidates-title {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1.4;
   color: var(--color-desk-ink);
 }
 .present-card-candidates-note {
   margin: 0;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.5;
   color: var(--color-desk-muted);
 }
@@ -1515,7 +1515,7 @@ async function saveTeamDefinition(): Promise<void> {
 .present-card-candidate-head :deep(.app-select-trigger) {
   min-height: 1.5rem;
   padding-inline: 0.375rem;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
 }
 /* 状态是三档短标签，平铺后跟卡片字段同一行。 */
 .present-card-candidate-status-select {
@@ -1527,7 +1527,7 @@ async function saveTeamDefinition(): Promise<void> {
   min-height: 1.5rem;
   padding: 0.125rem 0.375rem;
   font-family: var(--font-mono);
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   line-height: 1.4;
 }
 .present-card-candidate-topic {
@@ -1536,7 +1536,7 @@ async function saveTeamDefinition(): Promise<void> {
   min-height: 1.5rem;
   padding: 0.125rem 0.375rem;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 .present-card-candidate-content {
@@ -1544,7 +1544,7 @@ async function saveTeamDefinition(): Promise<void> {
   box-sizing: border-box;
   padding: 0.25rem 0.375rem;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.6;
   resize: vertical;
   min-height: 3.5rem;
@@ -1568,7 +1568,7 @@ async function saveTeamDefinition(): Promise<void> {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
 }
 .present-card-candidate-status-label {
@@ -1576,7 +1576,7 @@ async function saveTeamDefinition(): Promise<void> {
   color: var(--color-desk-muted);
 }
 .present-card-candidate-hint {
-  font-size: 0.6875rem;
+  font-size: var(--text-2xs);
   color: var(--color-desk-muted);
   overflow-wrap: anywhere;
 }
@@ -1604,7 +1604,7 @@ async function saveTeamDefinition(): Promise<void> {
   background: var(--color-desk-panel);
   color: var(--color-desk-ink);
   font-family: var(--font-mono);
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.7;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1624,7 +1624,7 @@ async function saveTeamDefinition(): Promise<void> {
   background: transparent;
   color: var(--color-desk-ink);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   line-height: 1.4;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease;
@@ -1645,13 +1645,13 @@ async function saveTeamDefinition(): Promise<void> {
 .present-card-notice {
   margin: 0;
   padding: 0 0.875rem 0.625rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--color-desk-muted);
 }
 .present-card-error {
   margin: 0;
   padding: 0 0.875rem 0.625rem;
-  font-size: 0.75rem;
+  font-size: var(--text-xs);
   color: var(--color-desk-danger);
 }
 /* 窄容器下字段改为纵向堆叠，标签与值不抢固定列宽。 */
