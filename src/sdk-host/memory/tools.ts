@@ -370,9 +370,9 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
         return { ...row, status: row.status ?? 'active',
           source: { store: runtime.engine.store, date: row.date, source_project: row.project_id ?? null, id: row.id } }
       })
-      // 纯读取不再写统计；会话内留下「已读未标注」身份，供背景尾部的读后提醒使用。
+      // 纯读取不再写统计；会话内留下「已读未标注」身份，随本次读取结果返回提醒，避免在系统提示里变动。
       runtime.markRead(lease.state, params.ids)
-      return result({ ...data, records, reinforce_hint: REINFORCE_HINT })
+      return result({ ...data, records, reinforce_hint: runtime.reinforceReminder(lease.state) })
     }
   })
   pi.registerTool({

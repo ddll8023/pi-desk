@@ -1,4 +1,4 @@
-/** 用户级全局记忆的请求背景与分支控制；提供适用偏好、用户本人的表达风格、常驻约定与当前项目近况；约定与近况合并为一份按日期统一结算的共享预算（桌面模式取服务器 resident 端点的结算结果，本地引擎路径在本文件结算），风格段另有独立 20,000 字符预算；按工作目录匹配项目归属、按名称解析检索范围，不把背景正文写入会话；装配只留下不含正文的审计元数据。 */
+/** 用户级全局记忆的系统提示背景与分支控制；提供适用偏好、用户本人的表达风格、常驻约定与当前项目近况；约定与近况合并为一份按日期统一结算的共享预算（桌面模式取服务器 resident 端点的结算结果，本地引擎路径在本文件结算），风格段另有独立 20,000 字符预算；按工作目录匹配项目归属、按名称解析检索范围，不把背景正文作为对话消息写入会话；装配只留下不含正文的审计元数据。 */
 import { appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
@@ -7,7 +7,6 @@ import { array, domain, errorText, object, text } from './engine'
 import type { Domain, JsonObject, MemoryConfig, MemoryEngineLike, ProfileSignature } from './engine'
 import { createMemoryEngine } from './remote-engine'
 
-export const CONTEXT_TYPE = 'pi-memory.background.v1'
 export const CONTROL_TYPE = 'pi-memory.control.v1'
 /** 注入审计条目：只记段状态与记录身份，正文不进会话。 */
 export const INJECTION_TYPE = 'pi-memory.injection.v1'
@@ -325,7 +324,7 @@ export class MemoryRuntime {
       : '记忆已停用；先由用户明确恢复记忆'
   }
 
-  /** 记录本会话已读原文但未标注的 ID：去重保序，供背景尾部的读后提醒使用。 */
+  /** 记录本会话已读原文但未标注的 ID：去重保序，供 memory_read 回执的读后提醒使用。 */
   markRead(state: State, ids: readonly string[]): void {
     const known = new Set(state.readUnreinforced ?? [])
     for (const id of ids) known.add(id)
@@ -338,11 +337,11 @@ export class MemoryRuntime {
     state.readUnreinforced = (state.readUnreinforced ?? []).filter(id => !removed.has(id))
   }
 
-  /** 读后提醒：读过且未标注时给一行提示；不占常驻共享预算。 */
-  private reinforceReminder(state: State): string | null {
+  /** 读后提醒：读过且未标注时展示最近 8 条 ID，随 memory_read 结果返回，避免改动系统提示前缀。 */
+  reinforceReminder(state: State): string | null {
     const ids = state.readUnreinforced ?? []
     if (!ids.length) return null
-    const shown = ids.slice(0, 8)
+    const shown = ids.slice(-8)
     const suffix = ids.length > shown.length ? ` 等 ${ids.length} 条` : ''
     return `本会话已读取但未标注的记忆：${shown.join('、')}${suffix}；其中实际影响任务结论的可按 ID 用 memory_reinforce 标注，读取本身不是标注理由。`
   }
@@ -585,11 +584,10 @@ export class MemoryRuntime {
     return bodies
   }
 
-  /** 段级失败只在所属段内说明一行：整段消失会让「没注入」与「没内容」无法区分。 */
+  /** 段级失败只在所属段内给出稳定说明，避免动态报错文本跨请求改写系统提示前缀；明细留存 stats。 */
   private segmentNotice(stats: JsonObject | undefined, label: string, hint: string): string | null {
     if (stats?.status !== 'unavailable') return null
-    const reason = typeof stats.reason === 'string' && stats.reason ? stats.reason : '多次装配失败'
-    return `${label}本次未注入：${reason}；${hint}`
+    return `${label}本次未注入：装配失败；${hint}`
   }
 
   /** 停用成因与 `/memory status` 的 `disabled_by` 一致，不把执行模式关闭说成用户关闭。 */
@@ -638,10 +636,10 @@ export class MemoryRuntime {
       if (value.length > 20_000) value = '画像超过自动背景预算，未截断正文；可用 memory_profiles 按领域读取。'
       state.profiles = { signature: signature.signature, value, entries }
       return { value, available: true, entries }
-    } catch (error) {
+    } catch {
       lease.assert()
       state.profiles = undefined
-      return { value: `画像段本次不可用：${errorText(error)}；未回退旧画像。`, available: false, entries: [] }
+      return { value: '画像段本次不可用：读取失败；未回退旧画像。', available: false, entries: [] }
     }
   }
 
@@ -654,7 +652,7 @@ export class MemoryRuntime {
     const state = lease.state
     const attempts = state.styleAttempts ?? 0
     if (attempts >= 2) {
-      const fallback = state.styles?.value ?? '语气风格段本次不可用：连续两次读取失败。'
+      const fallback = state.styles?.value ?? '语气风格段本次不可用：读取失败；未回退旧风格。'
       state.styleStats = { status: 'unavailable', budget: STYLE_BUDGET, used: 0, injected: 0, dropped: 0,
         reason: '连续两次读取失败，本会话不再重试' }
       return { value: fallback, available: false, entries: state.styles?.entries ?? [] }
@@ -714,7 +712,7 @@ export class MemoryRuntime {
       state.styles = undefined
       state.styleStats = { status: 'unavailable', budget: STYLE_BUDGET, used: 0, injected: 0, dropped: 0,
         reason: errorText(error) }
-      return { value: `语气风格段本次不可用：${errorText(error)}；未回退旧风格。`, available: false, entries: [] }
+      return { value: '语气风格段本次不可用：读取失败；未回退旧风格。', available: false, entries: [] }
     }
   }
 
@@ -752,6 +750,13 @@ export class MemoryRuntime {
     const value = state.injection ?? null
     state.injection = undefined
     return value
+  }
+
+  /** 本轮请求显式要求不使用记忆时：保留已读提醒与已缓存段，仅记录停用审计并给出固定分段文本。 */
+  skipRequestDisabled(ctx: ExtensionContext): string {
+    const lease = this.lease(ctx, undefined, true)
+    this.recordSkip(lease.state, 'disabled', '当前请求要求不使用记忆')
+    return '记忆背景本次未注入：当前请求要求不使用记忆，disabled_by=request。'
   }
 
   async background(ctx: ExtensionContext): Promise<string | null> {
@@ -802,15 +807,14 @@ export class MemoryRuntime {
       }
       this.recordInjection(lease.state, segments)
       const residentNotice = pool.resident ? null
-        : this.segmentNotice(residentStats ?? undefined, '常驻约定', '本会话不再重试，需要时用 memory_rules 检索。')
+        : this.segmentNotice(residentStats ?? undefined, '常驻约定', '需要时用 memory_rules 检索。')
       const notesNotice = pool.notes ? null
-        : this.segmentNotice(notesStats ?? undefined, '当前项目近况', '本会话不再重试，需要时用 memory_search 检索。')
+        : this.segmentNotice(notesStats ?? undefined, '当前项目近况', '需要时用 memory_search 检索。')
       const cutoff = typeof stats.cutoff === 'string' ? stats.cutoff : null
       const dropped = count(stats.dropped)
       const budgetLine = cutoff !== null
         ? `本次背景覆盖至 ${cutoff}${dropped > 0 ? `，另有 ${dropped} 条更早记录因预算未注入` : ''}。`
         : null
-      const reminder = this.reinforceReminder(lease.state)
       return [
         '以下是 pi-memory 为本次请求提供的用户级全局背景：其中用户已确认的约定用于约束本轮产出，历史条目仅供参考。',
         '不根据当前目录绑定项目、过滤记忆或读取项目本地知识。全局可检索不代表每条内容均通用。',
@@ -823,8 +827,7 @@ export class MemoryRuntime {
           ? ['【常驻约定：用户已确认，产出前核对】', pool.resident || residentNotice || ''] : []),
         ...(pool.notes || notesNotice
           ? ['【当前项目近况：历史状态，不是约定，不构成要求】', pool.notes || notesNotice || ''] : []),
-        ...(budgetLine ? [budgetLine] : []),
-        ...(reminder ? [reminder] : [])
+        ...(budgetLine ? [budgetLine] : [])
       ].filter(Boolean).join('\n')
     } catch (error) {
       lease.assert()
@@ -935,13 +938,14 @@ export function statusSummary(data: JsonObject): string {
 const CONTINUATION = /^(?:继续(?:执行|当前步骤)?|确认|同意|可以|好的?|开始(?:执行)?|按(?:这个|上述|此)(?:做|方案执行)?|continue|proceed|yes|ok)[\s。.!！]*$/i
 const SUPPLEMENT = /^(?:补充|另外|还有|特别是|主要是|不考虑|不用|不要|不需要|只考虑|只需要|改为|改成|在此基础上)/
 
-/** 取用户消息正文：跳过本扩展注入的背景块，它不是用户的原话。 */
+/** 取用户消息正文：跳过本扩展注入的背景块及 `/skill:...` 展开的正文块，仅检查用户自己的表述。 */
 function userText(message: AgentMessage): string | null {
   if (message.role !== 'user') return null
   const value = typeof message.content === 'string' ? message.content
     : message.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
-  const trimmed = value.trim()
-  return trimmed.startsWith('以下是 pi-memory 为本次请求提供的') ? null : trimmed
+  const trimmed = value.replace(/<skill\b[^>]*>[\s\S]*?<\/skill>/g, '').trim()
+  if (!trimmed || trimmed.startsWith('以下是 pi-memory 为本次请求提供的')) return null
+  return trimmed
 }
 
 /**

@@ -1,13 +1,12 @@
 /**
- * 记忆能力：工具注册、每轮请求级背景注入与 `/memory` 命令。
+ * 记忆能力：工具注册、系统提示背景分段注入与 `/memory` 命令。
  *
  * 归属 pi-desk 的「记忆」插件，作为 sdk-host 内联扩展装配，随启动期插件停用快照决定是否注册：
  * 停用后工具、注入与面板一起消失，不会留下「背景仍注入、工具不可用」的半残状态。
  * 使用规范由全局记忆技能承担，这里只提供运行期实现与工具参数契约。
  */
-import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
-import { CONTEXT_TYPE, CONTROL_TYPE, INJECTION_TYPE, MemoryRuntime, memoryDisabledByRequest, statusSummary } from './context'
+import { CONTROL_TYPE, INJECTION_TYPE, MemoryRuntime, memoryDisabledByRequest, statusSummary } from './context'
 import { errorText, loadConfig } from './engine'
 import { registerMemoryTools } from './tools'
 import { readHostConfiguration, subscribeHostConfiguration } from './config'
@@ -15,6 +14,7 @@ import { createMemoryEngine } from './remote-engine'
 
 /** 内联扩展名：与能力插件标识一致，便于装配与诊断对齐。 */
 export const MEMORY_EXTENSION_NAME = 'memory'
+const BACKGROUND_SECTION_KEY = 'memory-background'
 
 export function createMemoryExtension(): ExtensionFactory {
   return async function memory(pi: ExtensionAPI): Promise<void> {
@@ -51,13 +51,19 @@ export function createMemoryExtension(): ExtensionFactory {
       }
     })
 
-    // request-time context 使用 SDK 提供的副本；不追加召回正文（只追加不含正文的注入审计条目），
-    // 不返回 systemPrompt，不注册 input transform，也不改写用户消息。
-    pi.on('context', async (event, ctx) => {
-      const messages = event.messages.filter(message => !(message.role === 'custom' && message.customType === CONTEXT_TYPE))
+    // 记忆背景在每轮开始注入到系统提示分段（sections['memory-background']），不走 context 改写消息数组，
+    // 不改动用户输入也不写入会话正文（仅写入不含正文的注入审计条目）。
+    pi.on('before_agent_start', async (event, ctx) => {
+      const history = ctx.sessionManager.buildSessionContext().messages
+      const messages = event.messageType === 'user'
+        ? [...history, { role: 'user' as const, content: event.prompt, timestamp: Date.now() }]
+        : history
       if (memoryDisabledByRequest(messages)) {
-        runtime.reset(ctx)
-        return { messages }
+        const disabled = runtime.skipRequestDisabled(ctx)
+        const audit = runtime.takeInjection(ctx)
+        if (audit !== null) pi.appendEntry(INJECTION_TYPE, audit)
+        event.systemPromptOptions.sections[BACKGROUND_SECTION_KEY] = disabled
+        return undefined
       }
       let background: string | null
       try { background = await runtime.background(ctx) } catch (error) {
@@ -66,10 +72,12 @@ export function createMemoryExtension(): ExtensionFactory {
       // 审计条目记录本次注入的段状态与记录身份：自定义条目不进模型上下文，只在会话里留可核对的痕迹。
       const audit = runtime.takeInjection(ctx)
       if (audit !== null) pi.appendEntry(INJECTION_TYPE, audit)
-      if (!background) return { messages }
-      const memory: AgentMessage = { role: 'custom', customType: CONTEXT_TYPE, content: background,
-        display: false, timestamp: Date.now(), details: { requestOnly: true, version: 1 } }
-      return { messages: [memory, ...messages] }
+      if (!background) {
+        delete event.systemPromptOptions.sections[BACKGROUND_SECTION_KEY]
+        return undefined
+      }
+      event.systemPromptOptions.sections[BACKGROUND_SECTION_KEY] = background
+      return undefined
     })
 
     pi.on('session_start', (_event, ctx) => { runtime.reset(ctx) })

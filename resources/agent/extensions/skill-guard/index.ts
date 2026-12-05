@@ -208,14 +208,26 @@ export default function skillGuard(pi: ExtensionAPI): void {
     if (event.messageType === 'user') {
       state.prompt = event.prompt
       state.explicit = explicitSkillName(event.prompt)
-      if (state.explicit) {
-        state.required = [{ name: state.explicit, reason: '用户显式加载该技能', origin: 'explicit' }]
-        state.references = []
-        state.subjects = []
-        state.stacks = []
-        invalidateSelection(state, '用户显式加载技能，请核对必读引用后重新登记')
-      } else if (state.selection) {
-        // 同一会话的新请求默认沿用上一次登记；证据、版本与技术栈仍由后续核对决定是否撤销。
+    } else {
+      state.explicit = undefined
+      if (!state.prompt) state.prompt = latestUserPrompt(ctx)
+    }
+    state.taskHash = fingerprint(state.prompt)
+    state.runId = randomUUID()
+    state.context.reset()
+    state.pending.clear()
+    state.firstMutation = false
+    state.lastContextAudit = ''
+    if (state.explicit) {
+      state.required = [{ name: state.explicit, reason: '用户显式加载该技能', origin: 'explicit' }]
+      state.references = []
+      state.subjects = []
+      state.stacks = []
+      invalidateSelection(state, '用户显式加载技能，请核对必读引用后重新登记')
+    } else {
+      changedSelection(state, ctx)
+      if (state.selection) {
+        // 同一会话的新请求（含自定义消息触发轮）默认沿用上一次登记；证据、版本与技术栈仍由后续核对决定是否撤销。
         state.inherited = true
         state.selectionNotice = ''
         audit(state, ctx, 'selection-inherited', { generation: state.context.generation, toolCallId: state.selection.toolCallId,
@@ -226,24 +238,25 @@ export default function skillGuard(pi: ExtensionAPI): void {
         state.references = []
         state.subjects = []
         state.stacks = []
-        invalidateSelection(state, '本轮用户请求尚未登记技能选择')
+        invalidateSelection(state, state.selectionNotice || '本轮用户请求尚未登记技能选择')
       }
-    } else if (!state.prompt) {
-      state.prompt = latestUserPrompt(ctx)
     }
-    state.taskHash = fingerprint(state.prompt)
-    state.runId = randomUUID()
-    state.context.reset()
-    state.pending.clear()
-    state.firstMutation = false
-    state.lastContextAudit = ''
     const registeredLine = state.selection
       ? `当前沿用的登记：${state.required.map(item => item.name).join('、') || '（空清单，无适用技能）'}${state.subjects.length ? `；仅审查：${state.subjects.join('、')}` : ''}${state.references.length ? `；必读引用：${state.references.map(item => item.path).join('、')}` : ''}。若本轮任务需要不同规范，调用 ${SELECTION_TOOL} 替换清单；改动技术栈不同或正文已离开上下文时门禁会要求重新登记。`
       : `本轮尚未登记技能选择：${state.selectionNotice}。`
     const guidance = `本扩展不替你选择具体技能。每轮用户请求先结合当前目标、对话上下文、已确认技术栈和宿主实际提供的 Skill 名称与 description 判断适用性；可先读取与搜索确认事实。首次修改文件前须完整加载执行技能入口，并调用 ${SELECTION_TOOL} 登记完整清单、仅审查对象及依据技能正文判定的必读引用；引用可在登记后补读。同一会话内后续请求默认沿用该登记，仅在改动技术栈不同、已登记正文离开上下文、技能版本变化、会话分支切换或上下文压缩后重新判断并重新登记；不机械重复登记。无适用技能也须提交空清单和理由。\n\n目录、登记和自我声明不证明正文已读。门禁只认当前有效模型上下文中的全文证据，支持用户显式加载、模型读取及带版本的完整宿主注入；读取与新登记都不能作为同批其他调用的放行证据。沿用的登记在正文离开上下文后自动失效。被审查的技能不自动成为执行规范。禁止自动调用的技能只在用户显式加载后允许登记为执行规范。\n\n必读条件由 Skill 自身声明并由模型转为结构化登记，扩展不维护技能名称、业务关键词或引用文件名映射，也不据扩展名判断适用技能。门禁保证已登记内容的加载核对，不保证模型没有漏选、漏登记，也不证明遵守了正文。不得把选择登记或加载核对视为文件修改、测试、构建、启动、重载或其他运行授权；仍须遵守原有人工确认边界。`
-    event.systemPromptOptions.sections[SECTION] = `${guidance}\n\n${registeredLine}\n\n门禁已加载实现：${LOADED_VERSION}（不是磁盘同步状态，也不是 Skill 已读证明）。`
+    // 门禁说明留在静态系统提示分段；每轮登记状态作为隐藏消息跟在触发消息后，避免系统提示前缀跨轮改写。
+    event.systemPromptOptions.sections[SECTION] = `${guidance}\n\n门禁已加载实现：${LOADED_VERSION}（不是磁盘同步状态，也不是 Skill 已读证明）。`
     audit(state, ctx, 'selection-required', { generation: state.context.generation,
       explicit: state.explicit ?? null, registered: state.selection !== null })
+    return {
+      message: {
+        customType: 'skill-guard.status.v1',
+        content: registeredLine,
+        display: false,
+        details: { version: 1 }
+      }
+    }
   })
 
   pi.on('context_with_system', (event, ctx) => {
@@ -272,14 +285,14 @@ export default function skillGuard(pi: ExtensionAPI): void {
     if (!reason && state.selection && !state.inherited && state.context.generation <= state.selection.generation) {
       reason = `新登记尚未进入下一次有效模型请求，${event.toolName} 未执行。不能用同批登记为其他调用放行。`
     }
-    if (!reason && (changed.length || missing.length)) {
+    if (!reason && missing.length) {
       // 沿用的登记在正文离开上下文后不能只补读，须重新加载后重新登记。
-      if (state.inherited && missing.length) {
+      if (state.inherited) {
         invalidateSelection(state, '沿用的技能正文已不在当前上下文，请重新加载并登记')
         audit(state, ctx, 'inheritance-revoked', { tool: event.toolName, toolCallId: event.toolCallId,
           missing: missing.map(item => item.name) })
         reason = selectionRequiredReason(state.selectionNotice, event.toolName)
-      } else reason = missingReason(event.toolName, [...changed, ...missing])
+      } else reason = missingReason(event.toolName, missing)
     }
     const targets = event.toolName === 'edit' || event.toolName === 'write'
       ? extractFileTargets(event.input).map(target => canonicalPath(target.path, ctx.cwd)) : []
@@ -345,6 +358,7 @@ export default function skillGuard(pi: ExtensionAPI): void {
     const state = stateFor(ctx)
     state.context.reset()
     state.pending.clear()
+    state.explicit = undefined
     state.lastContextAudit = ''
     state.stacks = []
     state.inherited = false

@@ -1,12 +1,12 @@
 /**
- * 团队任务账本：一个状态型工具、一份请求级摘要，加一层按需回述。
+ * 团队任务账本：一个状态型工具、一份轮首隐藏摘要，加一层按需回述。
  *
  * 账本只存在工具结果的 `details` 里，随会话分支落盘：rewind 或 fork 之后自然回到当时那份，
  * 不需要额外同步或清理；重建从分支倒查最近一次 `team_board` 结果，压缩掉旧工具结果也能恢复。
  *
  * 只在团队模式的根会话注册：成员会话没有这个工具，任务状态因此只有一个写入方（团长）。
- * 摘要与回述都走 `context` 钩子，状态只追加到请求尾部，不改写系统提示前缀；
- * 回述按工具结果计数节流，间隔比待办清单稀疏，两条回述不会互相挤压。
+ * 摘要在用户轮次开始时追加，回述在工具轮次边界按工具结果计数节流追加，均保持消息前缀只增不改；
+ * 间隔比待办清单稀疏，两条回述不会互相挤压。
  */
 import type { ExtensionAPI, ExtensionFactory, SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { TeamBoardDetails } from '../shared/team-board-api'
@@ -27,7 +27,7 @@ import {
 } from '../shared/team-board-api'
 import type { TeamBoard, TeamBoardItem } from '../shared/team-board-api'
 
-/** 请求级摘要与回述消息类型；仅在模型请求中出现，不进入会话记录。 */
+/** 隐藏摘要与回述消息类型；`display: false` 不进界面气泡，按轮次/边界只增不改。 */
 const SUMMARY_CUSTOM_TYPE = 'team-board.summary.v1'
 export const TEAM_BOARD_EXTENSION_NAME = 'team-board'
 
@@ -102,7 +102,7 @@ function statusMark(status: TeamBoardItem['status']): string {
   return TEAM_BOARD_STATUS_LABELS[status]
 }
 
-/** 一行摘要：目标截断到一句，状态计数按固定顺序给出，供请求级上下文使用。 */
+/** 一行摘要：目标截断到一句，状态计数按固定顺序给出，供轮首隐藏摘要使用。 */
 export function renderBoardSummary(board: TeamBoard): string {
   const counts = teamBoardCounts(board)
   const parts = TEAM_BOARD_STATUSES.filter(status => counts[status] > 0)
@@ -137,22 +137,24 @@ export function readTeamBoard(entries: readonly SessionEntry[]): TeamBoardDetail
     const entry = entries[index]
     if (entry === undefined || entry.type !== 'message') continue
     const message = entry.message
-    if (message.role !== 'toolResult' || message.toolName !== TEAM_BOARD_TOOL_NAME) continue
+    if (message.role !== 'toolResult' || message.toolName !== TEAM_BOARD_TOOL_NAME || message.isError === true) continue
     const parsed = parseTeamBoardDetails(message.details)
-    return parsed
+    if (parsed !== null) return parsed
   }
   return null
 }
 
-/** 本轮自上次提交账本之后产生了多少个工具结果；本轮还没提交过时返回 null。 */
+/** 自上次提交账本或上次账本回述之后产生了多少个工具结果；还没提交过账本时返回 null。 */
 function countToolResultsSinceBoard(entries: readonly SessionEntry[]): number | null {
   let count = 0
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]
-    if (entry === undefined || entry.type !== 'message') continue
+    if (entry === undefined) continue
+    if (entry.type === 'custom_message' && entry.customType === RECITE_CUSTOM_TYPE) return count
+    if (entry.type !== 'message') continue
     const message = entry.message
     if (message.role !== 'toolResult') continue
-    if (message.toolName === TEAM_BOARD_TOOL_NAME) return count
+    if (message.toolName === TEAM_BOARD_TOOL_NAME && message.isError !== true && parseTeamBoardDetails(message.details) !== null) return count
     count += 1
   }
   return null
@@ -215,12 +217,9 @@ export function createTeamBoardExtension(options: {
       parameters: BOARD_PARAMETERS,
       execute: async (_toolCallId, params) => {
         const parsed = parseTeamBoardDetails({ ...(params as Record<string, unknown>), version: TEAM_BOARD_VERSION })
-        // 目标缺失或结构不合法时原样报错，不用空账本冒充已提交。
+        // 目标缺失或结构不合法时直接抛错，标记为 isError=true，避免覆盖已有账本。
         if (parsed === null) {
-          return {
-            content: [{ type: 'text' as const, text: '账本提交失败：至少需要 goal，且条目要有合法的 id 与 title。' }],
-            details: { version: TEAM_BOARD_VERSION, goal: '（未提交）', facts: [], items: [] }
-          }
+          throw new Error('账本提交失败：至少需要 goal，且条目要有合法的 id 与 title。')
         }
         // 成员与依赖在这里才对得上号：形状校验不知道团队名单，也看不到整份条目集合。
         const { board: details, ignored } = bindToTeam(parsed, members)
@@ -241,32 +240,40 @@ export function createTeamBoardExtension(options: {
       }
     })
 
-    /** 请求级摘要：每次模型请求把最新目标与状态计数追加到消息尾部，条目留给回述与工具回执。 */
-    pi.on('context', (event, ctx) => {
+    /** 用户轮次开始时把最新目标与状态计数追加为隐藏消息，之后保持原地不挪动，避免改写缓存前缀。 */
+    pi.on('before_agent_start', (event, ctx) => {
+      if (event.messageType !== 'user') return undefined
+      const board = readTeamBoard(ctx.sessionManager.getBranch())
+      if (board === null) return undefined
+      return {
+        message: {
+          customType: SUMMARY_CUSTOM_TYPE,
+          content: `${renderBoardSummary(board)}\n条目状态、依赖与验收项以 ${TEAM_BOARD_TOOL_NAME} 的最新一次提交为准。`,
+          display: false,
+          details: { version: 1 }
+        }
+      }
+    })
+
+    /** 工具轮次边界按计数节流回述未完成条目；仅在后续仍会请求模型时触发，不触发无工具结尾。 */
+    pi.on('turn_end', (event, ctx) => {
+      if (event.toolResults.length === 0 || ctx.signal?.aborted) return undefined
       const branch = ctx.sessionManager.getBranch()
       const board = readTeamBoard(branch)
       if (board === null) return undefined
-      const summary = {
-        role: 'custom' as const,
-        customType: SUMMARY_CUSTOM_TYPE,
-        content: `${renderBoardSummary(board)}\n条目状态、依赖与验收项以 ${TEAM_BOARD_TOOL_NAME} 的最新一次提交为准。`,
-        display: false,
-        details: { requestOnly: true, version: 1 },
-        timestamp: Date.now()
-      }
       const openItems = teamBoardOpenItems(board)
-      const stale = openItems.length === 0 ? null : countToolResultsSinceBoard(branch)
-      const shouldRecite = stale !== null && stale !== 0 && stale % RECITE_INTERVAL === 0
-      if (!shouldRecite) return { messages: [...event.messages, summary] }
-      const reminder = {
-        role: 'custom' as const,
-        customType: RECITE_CUSTOM_TYPE,
-        content: `${RECITE_PREFIX}\n${renderBoardOpenItems(board)}`,
-        display: false,
-        details: { requestOnly: true, version: 1 },
-        timestamp: Date.now()
+      if (openItems.length === 0) return undefined
+      const stale = countToolResultsSinceBoard(branch)
+      if (stale === null || stale < RECITE_INTERVAL) return undefined
+      return {
+        entries: [...event.entries, {
+          type: 'custom_message' as const,
+          customType: RECITE_CUSTOM_TYPE,
+          content: `${RECITE_PREFIX}\n${renderBoardOpenItems(board)}`,
+          display: false,
+          details: { version: 1 }
+        }]
       }
-      return { messages: [...event.messages, summary, reminder] }
     })
   }
 }

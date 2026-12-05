@@ -7,11 +7,10 @@
  * 清单是按轮的状态：门禁只认本轮提交的清单，分支上更早的清单跨过本轮用户消息就不算数；
  * 空清单是合法提交，用于显式清空，但门禁仍要求本轮存在非空清单。
  *
- * 防注意力衰减靠请求级回述而不是常驻系统提示：清单只在本轮首次写文件前被门禁要求一次，之后
- * 隔着几十个工具结果仍在上下文前部，最易被忽略。`context` 钩子每隔若干个工具结果在消息尾部
- * 追加一条请求级 `custom` 消息重述清单，把它重新顶到上下文末尾，代价只是那一小段 token。
- * 走 `context` 而不是 `before_agent_start` 的分段：改分段会让不接受 mid-conversation system
- * 的模型每次改动都全量重放提示，尾部追加不改前缀，缓存仍可复用。清单取自分支而非活动投影，
+ * 防注意力衰减靠轮次边界回述而不是每次请求重写或改写常驻系统提示：清单只在本轮首次写文件前
+ * 被门禁要求一次，之后隔着若干个工具结果仍在上下文前部，最易被忽略。`turn_end` 边界每隔若干个
+ * 工具结果后追加一条持久化隐藏 `custom_message` 重述清单，把它重新顶到上下文末尾并留在原地，
+ * 不再通过 `context` 钩子改写或挪动消息列表，保持增量缓存前缀稳定。清单取自分支而非活动投影，
  * 因此压缩把旧工具结果摘要掉之后仍能回述。
  *
  * 门禁只拦文件写入类工具，不拦 `bash`：拦住命令会让首轮连只读探索都做不了，
@@ -37,7 +36,7 @@ const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set(['write', 'edit', 'multied
  * 间隔太密会把提醒变成噪音、诱发重复提交，太疏则起不到抗漂移的作用；模型一更新清单计数归零。
  */
 const RECITE_INTERVAL = 3
-/** 请求级回述的消息类型；`display: false` 与 `details.requestOnly` 表示它不落盘、不进界面。 */
+/** 轮次边界回述的消息类型；`display: false` 表示不进对话气泡，写入分支后保持原地。 */
 const RECITE_CUSTOM_TYPE = 'todo-list.recitation.v1'
 /** 回述首句：明确它不是用户新指令，避免模型把提醒当新消息重复回应。 */
 const RECITE_PREFIX = '【自动回述】当前轮待办清单，不是用户的新消息，也不要回复它：据此刻状态校准进度，'
@@ -98,8 +97,9 @@ function latestTodoList(entries: readonly SessionEntry[], stopAtUser: boolean): 
       if (stopAtUser) return null
       continue
     }
-    if (message.role !== 'toolResult' || message.toolName !== TODO_TOOL_NAME) continue
-    return parseTodoListDetails(message.details)
+    if (message.role !== 'toolResult' || message.toolName !== TODO_TOOL_NAME || message.isError === true) continue
+    const parsed = parseTodoListDetails(message.details)
+    if (parsed !== null) return parsed
   }
   return null
 }
@@ -115,18 +115,20 @@ function readLastTodoList(entries: readonly SessionEntry[]): TodoListDetails | n
 }
 
 /**
- * 本轮最近一次提交之后又产生了多少个工具结果；本轮还没提交过清单时返回 null。
- * 回述按这个计数节流，而不是按时间或 token，同一批并行调用不会重复注入。
+ * 本轮最近一次提交或上一次回述之后又产生了多少个工具结果；本轮还没提交过清单时返回 null。
+ * 遇到上一次回述边界时清零计数，使并行工具调用一次跨过阈值时只补一次回述并重新起算。
  */
 function countToolResultsSinceTodo(entries: readonly SessionEntry[]): number | null {
   let count = 0
   for (let index = entries.length - 1; index >= 0; index -= 1) {
     const entry = entries[index]
-    if (entry === undefined || entry.type !== 'message') continue
+    if (entry === undefined) continue
+    if (entry.type === 'custom_message' && entry.customType === RECITE_CUSTOM_TYPE) return count
+    if (entry.type !== 'message') continue
     const message = entry.message
     if (message.role === 'user') return null
     if (message.role !== 'toolResult') continue
-    if (message.toolName === TODO_TOOL_NAME) return count
+    if (message.toolName === TODO_TOOL_NAME && message.isError !== true && parseTodoListDetails(message.details) !== null) return count
     count += 1
   }
   return null
@@ -216,24 +218,25 @@ export function createTodoListExtension(): ExtensionFactory {
     })
 
     /**
-     * 请求级回述：只在清单存在、且本轮又走过整倍数个工具结果时追加一条请求级消息。
-     * 不满足条件时返回 undefined，消息列表原样不动，缓存前缀也就不会被改写。
+     * 轮次边界回述：只在工具执行后（后续还有模型请求）、清单非空且距上次提交或回述已累计足够工具结果时
+     * 通过 `turn_end` 追加一条隐藏条目，写入分支后保持原地，不改写请求消息数组。
      */
-    pi.on('context', (event, ctx) => {
+    pi.on('turn_end', (event, ctx) => {
+      if (event.toolResults.length === 0 || ctx.signal?.aborted) return undefined
       const branch = ctx.sessionManager.getBranch()
       const list = readTodoList(branch)
       if (list === null || list.items.length === 0) return undefined
       const stale = countToolResultsSinceTodo(branch)
-      if (stale === null || stale === 0 || stale % RECITE_INTERVAL !== 0) return undefined
-      const reminder = {
-        role: 'custom' as const,
-        customType: RECITE_CUSTOM_TYPE,
-        content: `${RECITE_PREFIX}\n${renderTodoList(list.items)}`,
-        display: false,
-        details: { requestOnly: true, version: 1 },
-        timestamp: Date.now()
+      if (stale === null || stale < RECITE_INTERVAL) return undefined
+      return {
+        entries: [...event.entries, {
+          type: 'custom_message' as const,
+          customType: RECITE_CUSTOM_TYPE,
+          content: `${RECITE_PREFIX}\n${renderTodoList(list.items)}`,
+          display: false,
+          details: { version: 1 }
+        }]
       }
-      return { messages: [...event.messages, reminder] }
     })
   }
 }

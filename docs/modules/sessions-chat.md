@@ -48,7 +48,7 @@
 | `src/sdk-host/expert-role.ts` | 按会话目标读取选中的专家定义，把正文按上限裁剪后装配成 `expert-role` 系统提示分段，并在段尾说明本次的技能／MCP 范围与写入范围；未选中时不读资源清单；快速模式下专家引用的被剔除规范同样在段尾说明 |
 | `src/sdk-host/expert-write-guard.ts` | 专家写入守卫：仅在专家声明写入范围时装配，拦 `write` 与 `edit` 的目标路径，按真实路径与目录边界判定，越界拒绝并说明专家名与允许范围；`bash` 的重定向不经过这层 |
 | `src/sdk-host/team-role.ts` | 读取选中团队并产出 `team-role` 系统提示分段（身份、团长职责与边界、成员名册、派活与验收规则）；同时给出团长在装配期移出的工具清单 |
-| `src/sdk-host/team-board.ts` | 团队任务账本：`team_board` 状态型工具、从分支重建账本、请求级 context 摘要与按工具结果节流的回述；提交时剔除非本团队成员与悬空依赖 |
+| `src/sdk-host/team-board.ts` | 团队任务账本：`team_board` 状态型工具、从分支重建账本、`before_agent_start` 轮首隐藏摘要与 `turn_end` 按工具结果节流的回述条目；提交时剔除非本团队成员与悬空依赖 |
 | `src/sdk-host/team-dispatch.ts` | 派活与停止工具：派活前校验条目、验收项、依赖、成员与打回上限，中途可停；终态由宿主观测后写入根会话自定义条目 |
 | `src/sdk-host/team-runner.ts` | 成员轮的子进程载体：精确会话 id 新建或复用、专家角色段与写入守卫参数、JSONL 事件收敛成轮次记录、超时与取消收尾 |
 | `src/sdk-host/write-scope.ts` | 写入路径判定的共享实现：真实路径解析（取最近存在祖先）、目录前缀边界比较与绝对范围解析；子代理写入守卫与专家写入守卫共用，不各写一份 |

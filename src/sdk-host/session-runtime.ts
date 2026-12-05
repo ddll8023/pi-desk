@@ -19,7 +19,7 @@ import { createSubAgentDelegationExtension } from './sub-agent/delegation-extens
 import { createPresentCardExtension } from './present-card-extension'
 // 记忆归「记忆」插件：工具、每轮背景注入与 /memory 命令随插件停用快照整体装载或整体不注册。
 import { createMemoryExtension, MEMORY_EXTENSION_NAME } from './memory'
-// 延续判定只用确定性信号；结论进请求级 context 与活动投影。
+// 延续判定只用确定性信号；结论进每轮隐藏消息与活动投影。
 import { judgeContinuation } from './continuation-signal'
 // 标准模式的待办清单与写操作门禁；快速会话不注册。
 import { createTodoListExtension } from './todo-list'
@@ -90,7 +90,7 @@ function toLoadedMcpConfig(config: McpSessionConfig): LoadedMcpShape {
   } as unknown as LoadedMcpShape
 }
 
-/** 静态模式分段与请求级需求理解正文：只描述产出形态与整理要求，不重复授权规则。 */
+/** 静态模式分段与每轮需求理解隐藏消息正文：只描述产出形态与整理要求，不重复授权规则。 */
 const MODE_HINT_EXTENSION_NAME = 'execution-mode-hint'
 const TODO_LIST_EXTENSION_NAME = 'todo-list'
 const MODE_SECTION_KEY = 'execution-mode'
@@ -1109,11 +1109,9 @@ export class SdkSessionRuntime {
         return created
       })()
       const extensionFactories: InlineExtension[] = [
-          // 执行模式留在静态提示分段，需求理解与延续判定走请求尾部 context；能力集差异由记忆配置、记忆工具裁剪与 Skill 集合承担。
+          // 执行模式留在静态提示分段，需求理解与延续判定在每轮开始以隐藏消息追加；能力集差异由记忆配置、记忆工具裁剪与 Skill 集合承担。
           { name: MODE_HINT_EXTENSION_NAME, builtin: true, replaceable: true, factory: pi => {
             let intentSummaryActive = false
-            let continuationContext: string | null = null
-            let requestTurnContext: string | null = null
             // 快速会话整组去掉记忆工具；专家工具范围再把范围外的工具移出激活集合，受保护工具始终补回。
             // 清单外的工具（内建提问、MCP 管理及以后新增的内建工具）不在专家范围里，一律保留。
             // 两处裁剪合并为一次 setActiveTools：各自调用会互相覆盖，最终激活集合就取决于执行顺序。
@@ -1127,18 +1125,21 @@ export class SdkSessionRuntime {
                   || TEAM_TOOL_NAMES.has(name)))
               pi.setActiveTools(remaining)
             })
+            pi.on('session_tree', () => {
+              intentSummaryActive = false
+              this.activity?.setPendingContinuation(null)
+            })
             pi.on('before_agent_start', event => {
-              if (event.messageType !== 'user') return undefined
               event.systemPromptOptions.sections[MODE_SECTION_KEY] = target.mode === 'fast'
                 ? FAST_MODE_SECTION
                 : STANDARD_MODE_SECTION
-              // 专家正文每轮重写：改定义文件在下一轮生效，历史对话不因此被改写。
+              // 专家定义在会话创建期读取，每轮写入相同静态分段，保持系统提示前缀稳定。
               if (expert !== null) {
                 event.systemPromptOptions.sections[EXPERT_SECTION_KEY] = expertRoleSection(expert, {
                   mode: target.mode, scope: capability, writeScope
                 })
               }
-              // 团队段每轮重写：团队定义改了在下一轮生效，历史对话不因此被改写。
+              // 团队定义在会话创建期读取，每轮写入相同静态分段，保持系统提示前缀稳定。
               if (team !== null) {
                 event.systemPromptOptions.sections[TEAM_SECTION_KEY] = teamRoleSection(team)
               }
@@ -1151,34 +1152,29 @@ export class SdkSessionRuntime {
               if (productSection !== '') {
                 event.systemPromptOptions.sections[PRODUCT_TOOLS_SECTION_KEY] = productSection
               }
-              // 判定只在本轮算一次；请求级消息在上下文尾部携带，不改写系统提示前缀。
+              if (event.messageType !== 'user') return undefined
+              // 判定只在本轮算一次；以隐藏消息追加在用户轮次后，不改写系统提示前缀，也不在工具循环间挪动。
               const verdict = judgeContinuation(event.prompt, lastTurnWithWrites(this.activityView))
-              // 保留原分段在会话内的持续语义；每次请求都从消息尾部提供最新有效状态。
               if (verdict?.verdict !== 'continuation') intentSummaryActive = true
-              if (verdict !== null) {
-                continuationContext = verdict.verdict === 'continuation'
+              const continuationContext = verdict === null
+                ? null
+                : verdict.verdict === 'continuation'
                   ? '延续判定：本轮是上一个任务的延续，只对齐增量要求，不重复已确认的需求与方案。'
                   : '延续判定：本轮是新任务，清理上一个任务未确认的假设与待决项，保留技术栈约定与全局偏好。'
-                // 该轮条目此时还没进分支，判定先暂存；投影在轮次出现时按条目 ID 归档并照常推送。
-                this.activity?.setPendingContinuation(verdict)
-              }
-              requestTurnContext = [
+              // 该轮条目此时还没进分支，判定先暂存（含 null 覆盖，防止前置取消残留旧判定）；投影在轮次出现时按条目 ID 归档并照常推送。
+              this.activity?.setPendingContinuation(verdict)
+              const turnContext = [
                 ...(intentSummaryActive ? [INTENT_SUMMARY_SECTION] : []),
                 ...(continuationContext === null ? [] : [continuationContext])
               ].join('\n')
-              return undefined
-            })
-            pi.on('context', event => {
-              if (requestTurnContext === null) return undefined
+              if (turnContext === '') return undefined
               return {
-                messages: [...event.messages, {
-                  role: 'custom' as const,
+                message: {
                   customType: TURN_CONTEXT_CUSTOM_TYPE,
-                  content: requestTurnContext,
+                  content: turnContext,
                   display: false,
-                  details: { requestOnly: true, version: 1 },
-                  timestamp: Date.now()
-                }]
+                  details: { version: 1 }
+                }
               }
             })
           } },

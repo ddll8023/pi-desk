@@ -36,7 +36,7 @@
 | `src/sdk-host/expert-write-guard.ts` | 写入守卫：仅在专家声明写入范围时装配，拦 `write` 与 `edit` 的目标路径，按真实路径与目录边界判定 |
 | `src/sdk-host/write-scope.ts` | 写入路径判定的共享实现：真实路径解析、目录前缀边界比较、绝对范围解析；子代理守卫与专家守卫共用 |
 | `src/sdk-host/team-role.ts` | 团队段装配与团长收窄：注入团长身份、职责、成员名册与派活规则，给出团长要移出的四类工具 |
-| `src/sdk-host/team-board.ts` | 任务账本工具与账本请求级摘要：账本存工具结果 `details` 随分支落盘，摘要经 `context` 钩子追加到请求尾部，按工具结果计数节流回述 |
+| `src/sdk-host/team-board.ts` | 任务账本工具与账本摘要／回述：账本存工具结果 `details` 随分支落盘，用户轮次由 `before_agent_start` 追加隐藏摘要，工具执行后由 `turn_end` 按工具结果计数节流追加回述条目 |
 | `src/sdk-host/team-dispatch.ts` | 派活与停止：派活前置校验（条目、验收项、依赖、负责成员、打回次数），成员一轮的终态由宿主按执行快照追加到根会话并回报团长 |
 | `src/sdk-host/team-runner.ts` | 成员轮的进程载体：`--session-dir` 指向成员会话目录、续派复用同一会话，只带专家角色段与写入守卫参数 |
 | `src/renderer/src/experts/stores/expert.ts`、`src/renderer/src/experts/stores/team.ts` | 设置页的专家与团队清单、诊断、草稿与保存状态 |
