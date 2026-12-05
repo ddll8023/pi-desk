@@ -650,15 +650,18 @@
         "id": "providers-auth",
         "name": "供应商与认证",
         "groupId": "model",
-        "summary": "供应商凭据与 OAuth 登录退出、Codex 与 OpenCode Go 账户额度查询、自定义 models.json 条目与内置模型参数覆盖、默认模型与当前会话模型选择，以及对话页模型可见性。",
+        "summary": "供应商凭据与认证、自定义 models.json 条目、完整模型目录与单模型检视、Pi 模型参数、对话页模型可见性及子代理模型策略；另含 Antigravity 插件设置与订阅额度查询。",
         "features": [
           "认证状态、登录流程与提示回应",
           "复用已有凭据查询 Codex 与 OpenCode Go 账户额度，缓存与手动刷新",
           "认证辅助进程的 JSONL 通信与关闭",
           "自定义供应商条目的脱敏与单条保存",
+          "供应商导航、跨供应商模型目录搜索与单模型检视",
           "内置模型的上下文窗口覆盖与压缩触发比例配置",
+          "模型目录行内控制对话页可见性",
+          "子代理默认模型与按任务类型设置覆盖",
           "默认模型定点写入与当前会话模型切换",
-          "对话页模型可见性偏好"
+          "设置页插件中的 Antigravity 状态、ACP 诊断、登录与订阅额度"
         ],
         "tags": ["Electron 主进程", "认证辅助进程", "Vue 页面"],
         "entries": [
@@ -667,17 +670,24 @@
           {"kind": "关键实现", "label": "Codex 账户额度查询", "path": "src/auth-helper/codex-usage.ts"},
           {"kind": "关键实现", "label": "OpenCode Go 额度查询", "path": "src/auth-helper/opencode-usage.ts"},
           {"kind": "关键实现", "label": "自定义供应商配置", "path": "src/main/providers/models-config-manager.ts"},
-          {"kind": "界面入口", "label": "模型设置页", "path": "src/renderer/src/providers/components/ModelSettingsView.vue"},
-          {"kind": "界面入口", "label": "模型参数区块", "path": "src/renderer/src/providers/components/ProviderContextWindowSection.vue"},
+          {"kind": "界面入口", "label": "模型设置工作区", "path": "src/renderer/src/providers/components/ModelSettingsView.vue"},
+          {"kind": "界面入口", "label": "单模型检视", "path": "src/renderer/src/providers/components/ModelInspector.vue"},
+          {"kind": "界面入口", "label": "供应商设置抽屉", "path": "src/renderer/src/providers/components/ProviderSettingsDrawer.vue"},
+          {"kind": "界面入口", "label": "子代理模型策略", "path": "src/renderer/src/providers/components/SubagentModelPolicySection.vue"},
+          {"kind": "界面入口", "label": "供应商优先模型选择器", "path": "src/renderer/src/providers/components/ProviderFirstModelPicker.vue"},
+          {"kind": "界面入口", "label": "模型运行参数", "path": "src/renderer/src/providers/components/ProviderContextWindowSection.vue"},
           {"kind": "界面入口", "label": "聊天模型选择器", "path": "src/renderer/src/providers/components/RuntimeModelSelect.vue"}
         ],
         "resources": [
           {"name": "认证凭据", "owner": "官方 SDK（经认证辅助进程）", "lifecycle": "Pi agent 目录下的 auth.json；不将密钥快照回传页面"},
-          {"name": "供应商条目、模型参数覆盖与默认模型", "owner": "ModelsConfigManager / PiSettingsManager", "lifecycle": "Pi agent 目录下的 models.json（条目与 modelOverrides）与 settings.json（默认模型与压缩预算），按文件锁与基线写入"}
+          {"name": "供应商条目、模型参数覆盖与默认模型", "owner": "ModelsConfigManager / PiSettingsManager", "lifecycle": "Pi agent 目录下的 models.json（条目与 modelOverrides）与 settings.json（默认模型与压缩预算），按文件锁与基线写入"},
+          {"name": "模型显示与子代理模型策略", "owner": "DesktopConfigStore", "lifecycle": "保存于 Desktop 配置；子代理策略随新建或重新加载的 SDK 会话目标下发"}
         ],
         "constraints": [
-          "凭据、供应商定义、模型参数覆盖、默认模型与压缩预算、展示偏好是五类数据，不共享存储",
+          "凭据、供应商定义、模型参数覆盖、Pi 默认模型与压缩预算、对话页展示偏好及子代理模型策略各由自己的数据所有者持有，不共享存储",
           "默认模型保存不修改当前会话；当前模型切换不隐式改全局默认",
+          "子代理策略在会话授权时形成快照，保存后对新建或重新加载的会话生效",
+          "子代理以 --no-extensions 隔离启动，扩展独有模型不可直接用于子代理；跟随到不兼容模型时返回明确错误",
           "登录成功不意味着已有会话自动加载新凭据",
           "Codex 与 OpenCode Go 额度独立于当前会话模型；凭据留在辅助进程，查询依赖非公开接口",
           "OpenCode Go 只在 Pi 已配置其 API Key 时展示，上游只给已用百分比，不提供金额"
