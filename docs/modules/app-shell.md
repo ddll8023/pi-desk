@@ -22,7 +22,7 @@
 | `src/renderer/src/shell/components/WorkspaceView.vue` | 工作区：标签条、操作失败提示条、对话／终端／文件／浏览器面板层与空态 |
 | `src/renderer/src/shell/components/AppDialogHost.vue` | 应用级弹层宿主：把各 Store 的待确认目标渲染成对话框，并按来源分派确认结果 |
 | `src/renderer/src/shell/use-app-startup.ts` | 展示 Store 的初始化与释放顺序、项目切换与会话落盘后的补读 |
-| `src/renderer/src/shell/components/AppTitleBar.vue` | 自绘标题栏、项目与会话信息、对话导航弹窗与布局切换入口 |
+| `src/renderer/src/shell/components/AppTitleBar.vue` | 自绘标题栏、项目与会话信息、对话导航弹窗、分阶段 Runtime 状态与计时胶囊、布局切换入口 |
 | `src/renderer/src/shell/components/SettingsView.vue` | 设置导航与分节内容分发；外观分节（主题与界面字号）设置入口；插件分节的列表与配置面板宿主 |
 | `src/renderer/src/shell/components/PluginListPane.vue` | 插件分节左栏：搜索、条目选中与启停开关，只派发意图，不直接调用桌面桥接 |
 | `src/renderer/src/shell/components/PluginConfigPane.vue` | 插件分节右栏：按 `PLUGIN_SETTINGS_VIEWS` 渲染选中插件的设置组件，处理读取中、读取失败与清单里无此项 |

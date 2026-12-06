@@ -12,7 +12,7 @@ import { useProjectStore } from '../../projects/stores/project'
 import { useChatNavigationStore } from '../../sessions/stores/chat-navigation'
 import type { ChatNavEntry } from '../../sessions/stores/chat-navigation'
 import { useRuntimeStore } from '../../sessions/stores/runtime'
-import { runtimeStageText } from '../../sessions/runtime-stage-text'
+import { formatElapsedClock, useSessionLiveStatus } from '../../sessions/live-status'
 import { useSessionStore } from '../../sessions/stores/session'
 import { useSessionViewStore } from '../../sessions/stores/session-view'
 import AppButton from '../../ui/AppButton.vue'
@@ -64,20 +64,10 @@ const sessionTitle = computed(() => {
   if (sessionId.value !== null) return `会话 ${sessionId.value.slice(0, 8)}`
   return currentProject.value === null ? '未选择项目' : '新会话'
 })
-const runtimeStatus = computed(() => {
-  const runtime = runtimeView.value
-  if (runtime.phase === 'starting') {
-    // 阶段文案与空态、输入坞共用一份映射，避免同屏出现两种精度。
-    return { label: runtimeStageText(runtime.startupStage).title, kind: 'pending' }
-  }
-  if (runtime.phase === 'stopping') return { label: 'Pi 关闭中', kind: 'pending' }
-  if (runtime.phase === 'failed') return { label: 'Pi 异常', kind: 'error' }
-  if (runtime.phase === 'ready' && runtime.snapshot.info?.isStreaming === true) {
-    return { label: 'Agent 运行中', kind: 'active' }
-  }
-  if (runtime.phase === 'ready') return { label: 'Pi 就绪', kind: 'ready' }
-  return { label: 'Pi 未启动', kind: 'idle' }
-})
+const liveStatus = useSessionLiveStatus()
+const liveElapsedText = computed(() => (
+  liveStatus.value.elapsedMs === null ? null : formatElapsedClock(liveStatus.value.elapsedMs)
+))
 const projectName = computed(() => currentProject.value?.name ?? null)
 const projectPath = computed(() => currentProject.value?.path ?? '尚未选择项目')
 
@@ -350,9 +340,16 @@ watch(navEntries, () => {
       <!-- 窗口拖动区：收敛在右列首部，填满胶囊右侧到控件之间的空白。 -->
       <span class="app-titlebar-drag" aria-hidden="true"></span>
 
-      <span v-if="runtimeStatus.kind !== 'idle'" class="app-runtime-status" :class="`is-${runtimeStatus.kind}`" role="status">
+      <span
+        v-if="liveStatus.phase !== 'idle'"
+        class="app-runtime-status"
+        :class="{ 'is-pulsing': liveStatus.isActive }"
+        :data-phase="liveStatus.phase"
+        role="status"
+      >
         <span class="app-runtime-status-dot" aria-hidden="true"></span>
-        {{ runtimeStatus.label }}
+        <span class="app-runtime-status-label">{{ liveStatus.label }}</span>
+        <span v-if="liveElapsedText !== null" class="app-runtime-status-timer">{{ liveElapsedText }}</span>
       </span>
 
       <AppTooltip

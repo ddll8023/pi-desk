@@ -4,12 +4,13 @@
      每一轮的用户输入摘要与当前所在轮由这里发布给顶部栏的跳转列表，跳转意图也回到这里执行，滚动与折叠仍只有本组件一处权威。
      渲染与折叠都以轮为单位：当前轮与上一轮始终完整展开，更早的轮次只留用户输入、其后的 AI 回答与过程压成一行摘要（见 ChatTurnItem）；开合状态按会话保存，未手动开合时按是否为最后两轮取默认展开。
      卡片（思考、工具、技能、压缩摘要）的手动展开由子组件上报，收到后停止粘底：摘要行留在原处，内容从它下面长出来，只有外层滚动范围变大。
-     滚动位置仍只由本组件决定，子组件不持有滚动逻辑。 -->
+     滚动位置仍只由本组件决定，子组件不持有滚动逻辑；离底时在右下角展示控制层磨砂浮动胶囊（运行中或刚完成时呈现实时阶段与计时，其余时段收敛为「回到底部」）。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createChatViewCache, userMessagePayload } from '../chat-view'
 import { runtimeStageText } from '../runtime-stage-text'
+import { formatElapsedClock, useSessionLiveStatus } from '../live-status'
 import type { ChatMessageView, ChatTurnView, UserMessagePayload } from '../chat-view'
 import type { ResourceIssue, RuntimeRewindRequest } from '../../../../shared/runtime-api'
 import { useProjectStore } from '../../projects/stores/project'
@@ -46,6 +47,14 @@ const conversationKey = computed(() => runtimeStore.conversationKey)
 const scroller = ref<HTMLElement | null>(null)
 const content = ref<HTMLElement | null>(null)
 const stickToBottom = ref(true)
+const liveStatus = useSessionLiveStatus()
+const hudHovering = ref(false)
+const hudElapsedText = computed(() => (
+  liveStatus.value.elapsedMs === null ? null : formatElapsedClock(liveStatus.value.elapsedMs)
+))
+const showLiveHudDetails = computed(() => (
+  liveStatus.value.isActive || liveStatus.value.phase === 'done' || hudHovering.value && liveStatus.value.phase !== 'idle' && liveStatus.value.phase !== 'ready'
+))
 const historyIntent = ref(false)
 const activeNavId = ref<string | null>(null)
 /** 跳转与展开定位保持阅读位置，不被程序滚动或内容收缩产生的 scroll 事件重新开启粘底。 */
@@ -937,10 +946,33 @@ onBeforeUnmount(() => {
 
     <WorktreeTaskBanner />
 
-    <div v-if="!stickToBottom" class="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-      <AppButton variant="compact" class="pointer-events-auto" @click="jumpToBottom">
-        回到底部
-      </AppButton>
+    <div
+      v-if="!stickToBottom"
+      class="chat-floating-hud-wrap"
+    >
+      <div
+        class="chat-floating-hud"
+        :data-phase="showLiveHudDetails ? liveStatus.phase : 'idle'"
+        @mouseenter="hudHovering = true"
+        @mouseleave="hudHovering = false"
+      >
+        <span
+          v-if="showLiveHudDetails"
+          class="chat-floating-hud-status"
+          :class="{ 'is-pulsing': liveStatus.isActive }"
+        >
+          <span class="chat-floating-hud-dot" aria-hidden="true"></span>
+          <span class="chat-floating-hud-label">{{ liveStatus.label }}</span>
+          <span v-if="hudElapsedText !== null" class="chat-floating-hud-timer">{{ hudElapsedText }}</span>
+        </span>
+        <AppButton
+          variant="compact"
+          class="chat-floating-hud-jump"
+          @click="jumpToBottom"
+        >
+          {{ showLiveHudDetails ? '回到最新' : '回到底部' }}
+        </AppButton>
+      </div>
     </div>
   </section>
 </template>

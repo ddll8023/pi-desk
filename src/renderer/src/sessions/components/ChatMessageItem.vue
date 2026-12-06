@@ -2,7 +2,7 @@
      纯过程消息（仅含工具调用或思考且无正文，且不含交付卡片）自动绑定 .chat-message-process，消除多余外层边框与空旷间距，融入一体化执行流；
      含交付卡片的响应即使没有正文也不按过程处理：卡片是成果，头部要保留时间、用量与缓存命中。
      过程块同样保留用量与缓存命中（只省掉时间与生成耗时）：工具循环里每次模型调用都要能逐块比对，否则很难看出哪次调用拉低了会话累计缓存。
-     过程块逐项展示：每段 Thinking 折叠成带思维图标与状态胶囊的轻量抽屉（生成中展开微光流动并跟随最新思考，结束后收起），正文按原位置展示并支持流式呼吸打字光标。
+     过程块逐项展示：每段 Thinking 折叠成带思维图标、折叠头本地意图摘要与状态胶囊的轻量抽屉（生成中展开微光流动并跟随最新思考，结束后收起），正文按原位置展示并支持流式呼吸打字光标。
      工具调用按块相邻关系归组：连续出现的工具调用合成一个「执行记录」面板，面板内每条仍是一张独立折叠的 ToolCard；
      单条工具不套面板，Thinking 与正文都是分组分界，不会被归进工具面板。
      交付卡片的调用不归组、不进面板：卡片是成果，按消息列铺满展示在所属工具组之后，也不计入面板的调用统计。
@@ -20,6 +20,7 @@ import { historyChunkKey } from '../stores/runtime'
 import type { HistoryChunkLoadState } from '../stores/runtime'
 import HistoryLoadSentinel from './HistoryLoadSentinel.vue'
 import { formatDuration, useTickingNow } from '../clock'
+import { summarizeThinkingIntent } from '../live-status'
 import { cacheHitRate, formatTokens } from '../usage-format'
 import { toolGroupStats } from '../tool-summary'
 import MarkdownContent from '../../ui/MarkdownContent.vue'
@@ -577,6 +578,12 @@ function onEditKeydown(event: KeyboardEvent): void {
               </svg>
             </span>
             <span class="chat-thinking-label">思考过程</span>
+            <span
+              v-if="summarizeThinkingIntent(row.block.text) !== null"
+              class="chat-thinking-digest"
+            >
+              {{ summarizeThinkingIntent(row.block.text) }}
+            </span>
             <span v-if="row.block.key === liveThinkingKey" class="chat-thinking-hint">
               <span class="running-wave-bars text-desk-accent" aria-hidden="true"><span></span><span></span><span></span></span>
               思考中
