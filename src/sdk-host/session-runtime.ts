@@ -49,7 +49,7 @@ import type {
   ProjectionBatch, ProjectionSnapshot, PromptDisposition, ResourceIssue, RuntimeDiagnostics, SessionActivity, SessionUsage, SubAgentUsageTotals, HistoryData, HistoryPage, HistoryQuery,
   ThinkingLevel
 } from '../shared/runtime-api'
-import { isMemoryInjectionSnapshot } from '../shared/runtime-api'
+import { isMemoryInjectionSnapshot, readAvailableThinkingLevels } from '../shared/runtime-api'
 import { parseSubAgentView } from '../shared/sub-agent-view'
 import { EXPERT_SECTION_KEY, expertRoleSection, readSelectedExpert } from './expert-role'
 import { LEAD_BLOCKED_TOOLS, TEAM_SECTION_KEY, readSelectedTeam, teamRoleSection } from './team-role'
@@ -768,13 +768,15 @@ export class SdkSessionRuntime {
     let modelsError: string | null = null
     try {
       for (const model of session.modelRuntime.getAvailableSnapshot()) {
+        const availableThinkingLevels = readAvailableThinkingLevels(model)
         models.push({
           provider: model.provider,
           id: model.id,
           name: typeof model.name === 'string' && model.name !== '' ? model.name : null,
           contextWindow: typeof model.contextWindow === 'number'
             && Number.isFinite(model.contextWindow) && model.contextWindow > 0 ? model.contextWindow : null,
-          imageInput: Array.isArray(model.input) ? model.input.includes('image') : null
+          imageInput: Array.isArray(model.input) ? model.input.includes('image') : null,
+          ...(availableThinkingLevels === undefined ? {} : { availableThinkingLevels })
         })
       }
     } catch {

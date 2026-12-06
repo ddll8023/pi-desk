@@ -1,10 +1,14 @@
-<!-- 子代理模型策略：读取并保存 Desktop 级默认模型和任务覆盖；保存后只影响新建或重新加载的 SDK 会话。 -->
+<!-- 子代理模型和思考程度策略：保存 Desktop 级默认值及任务覆盖，新建或重新加载会话后生效。 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import type { ModelIdentity, ModelSummary } from '../../../../shared/runtime-api'
+import { isThinkingLevel } from '../../../../shared/runtime-api'
+import type { ModelIdentity, ModelSummary, ThinkingLevel } from '../../../../shared/runtime-api'
+import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE } from '../../../../shared/preferences-api'
 import type { SubAgentModelPreference } from '../../../../shared/preferences-api'
 import type { SubAgentType } from '../../../../shared/sub-agent-types'
 import AppButton from '../../ui/AppButton.vue'
+import AppSelect from '../../ui/AppSelect.vue'
+import type { SelectGroup } from '../../ui/AppSelectList.vue'
 import { getSubAgentModel, setSubAgentModel } from '../../preferences/services/preferences'
 import { useSessionStore } from '../../sessions/stores/session'
 import ProviderFirstModelPicker from './ProviderFirstModelPicker.vue'
@@ -16,6 +20,17 @@ const TASKS: readonly { readonly id: SubAgentType; readonly name: string; readon
   { id: 'review', name: '代码审查', description: '安全、性能与逻辑审查' },
   { id: 'document', name: '文档编写', description: '受限范围的文档任务' }
 ]
+
+const THINKING_LABELS: Readonly<Record<ThinkingLevel, string>> = {
+  off: '关闭',
+  minimal: '最小',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+  max: '最大'
+}
+const INHERIT_THINKING = 'inherit'
 
 const props = defineProps<{
   readonly models: readonly ModelSummary[]
@@ -35,24 +50,58 @@ const overridesExpanded = ref(false)
 const reloadNeeded = ref(false)
 const defaultModel = ref<ModelIdentity | null>(null)
 const taskOverrides = ref<Record<SubAgentType, ModelIdentity | null>>({
-  query: null,
-  research: null,
-  review: null,
-  document: null
+  ...DEFAULT_SUB_AGENT_MODEL_PREFERENCE.taskOverrides
+})
+const defaultThinkingLevel = ref<ThinkingLevel | null>(null)
+const taskThinkingOverrides = ref<Record<SubAgentType, ThinkingLevel | null>>({
+  ...DEFAULT_SUB_AGENT_MODEL_PREFERENCE.taskThinkingOverrides
 })
 const savedPreference = ref<SubAgentModelPreference | null>(null)
 
 const resolvedDefaultModel = computed(() => defaultModel.value ?? props.currentModel)
-const customOverrideCount = computed(() => Object.values(taskOverrides.value).filter(value => value !== null).length)
+const customOverrideCount = computed(() => TASKS.filter(({ id }) =>
+  taskOverrides.value[id] !== null || taskThinkingOverrides.value[id] !== null).length)
 const dirty = computed(() => savedPreference.value !== null && (
   !sameIdentity(defaultModel.value, savedPreference.value.defaultModel)
-  || TASKS.some(task => !sameIdentity(taskOverrides.value[task.id], savedPreference.value?.taskOverrides[task.id] ?? null))
+  || defaultThinkingLevel.value !== savedPreference.value.defaultThinkingLevel
+  || TASKS.some(({ id }) => !sameIdentity(taskOverrides.value[id], savedPreference.value?.taskOverrides[id] ?? null)
+    || taskThinkingOverrides.value[id] !== (savedPreference.value?.taskThinkingOverrides[id] ?? null))
 ))
 const canSave = computed(() => loaded.value && dirty.value && !saving.value)
 
 function sameIdentity(left: ModelIdentity | null, right: ModelIdentity | null): boolean {
   return left === null ? right === null : right !== null
     && left.provider === right.provider && left.modelId === right.modelId
+}
+
+function thinkingGroups(model: ModelIdentity | null, inheritLabel: string): readonly SelectGroup[] {
+  const levels = props.models.find(candidate =>
+    candidate.provider === model?.provider && candidate.id === model?.modelId)?.availableThinkingLevels ?? []
+  return [{ options: [
+    { value: INHERIT_THINKING, label: inheritLabel },
+    ...levels.map(level => ({ value: level, label: THINKING_LABELS[level] }))
+  ] }]
+}
+
+const defaultThinkingGroups = computed(() => thinkingGroups(resolvedDefaultModel.value, '由 Pi 决定'))
+const taskThinkingGroups = computed(() => {
+  const inheritedLevel = defaultThinkingLevel.value
+  const label = inheritedLevel === null ? '继承默认（由 Pi 决定）' : `继承默认（${THINKING_LABELS[inheritedLevel]}）`
+  return Object.fromEntries(TASKS.map(({ id }) =>
+    [id, thinkingGroups(taskOverrides.value[id] ?? resolvedDefaultModel.value, label)]))
+})
+
+/** 换模型后保留已选档位。当前候选不包含该值时，仍显示该值并允许改回继承。 */
+function unavailableThinkingLabel(groups: readonly SelectGroup[], level: ThinkingLevel | null): string | undefined {
+  if (level === null || groups.some(group => group.options.some(option => option.value === level))) return undefined
+  return THINKING_LABELS[level]
+}
+
+function chooseThinkingLevel(value: string, task?: SubAgentType): void {
+  if (value !== INHERIT_THINKING && !isThinkingLevel(value)) return
+  const level = isThinkingLevel(value) ? value : null
+  if (task === undefined) defaultThinkingLevel.value = level
+  else taskThinkingOverrides.value[task] = level
 }
 
 function copyPreference(value: SubAgentModelPreference): SubAgentModelPreference {
@@ -62,6 +111,8 @@ function copyPreference(value: SubAgentModelPreference): SubAgentModelPreference
   }
   return {
     defaultModel: copyIdentity(value.defaultModel),
+    defaultThinkingLevel: value.defaultThinkingLevel,
+    taskThinkingOverrides: { ...value.taskThinkingOverrides },
     taskOverrides: {
       query: copyIdentity(value.taskOverrides.query),
       research: copyIdentity(value.taskOverrides.research),
@@ -75,6 +126,8 @@ function applyPreference(value: SubAgentModelPreference): void {
   const copy = copyPreference(value)
   defaultModel.value = copy.defaultModel
   taskOverrides.value = { ...copy.taskOverrides }
+  defaultThinkingLevel.value = copy.defaultThinkingLevel
+  taskThinkingOverrides.value = { ...copy.taskThinkingOverrides }
   savedPreference.value = copy
 }
 
@@ -100,6 +153,8 @@ async function savePreference(): Promise<void> {
   reloadNeeded.value = false
   const result = await setSubAgentModel({
     defaultModel: defaultModel.value,
+    defaultThinkingLevel: defaultThinkingLevel.value,
+    taskThinkingOverrides: { ...taskThinkingOverrides.value },
     taskOverrides: { ...taskOverrides.value }
   })
   saving.value = false
@@ -137,7 +192,7 @@ onMounted(() => { void loadPreference() })
           <span class="chip">委派任务</span>
         </div>
       </div>
-      <span class="subagent-policy__summary">{{ customOverrideCount === 0 ? '默认策略' : `${customOverrideCount} 项任务有独立模型` }}</span>
+      <span class="subagent-policy__summary">{{ customOverrideCount === 0 ? '默认策略' : `${customOverrideCount} 项任务有独立设置` }}</span>
     </header>
 
     <div class="subagent-policy__default">
@@ -153,6 +208,19 @@ onMounted(() => { void loadPreference() })
         :error="loadError"
         @update:model-value="defaultModel = $event"
       />
+      <div class="subagent-policy__thinking">
+        <span id="subagent-default-thinking-label" class="field-label">默认思考程度</span>
+        <AppSelect
+          id="subagent-default-thinking"
+          label="子代理默认思考程度"
+          aria-labelledby="subagent-default-thinking-label subagent-default-thinking"
+          :groups="defaultThinkingGroups"
+          :model-value="defaultThinkingLevel ?? INHERIT_THINKING"
+          :trigger-label="unavailableThinkingLabel(defaultThinkingGroups, defaultThinkingLevel)"
+          :disabled="loading || saving || !loaded"
+          @update:model-value="chooseThinkingLevel($event)"
+        />
+      </div>
       <AppButton
         variant="compact"
         class="subagent-policy__expand"
@@ -171,7 +239,7 @@ onMounted(() => { void loadPreference() })
     <div v-if="overridesExpanded" class="subagent-policy__overrides">
       <div v-for="task in TASKS" :key="task.id" class="subagent-policy__override-row">
         <div class="subagent-policy__task-label">
-          <strong>{{ task.name }}</strong>
+          <strong :id="`subagent-${task.id}-name`">{{ task.name }}</strong>
           <span>{{ task.description }}</span>
         </div>
         <ProviderFirstModelPicker
@@ -185,13 +253,26 @@ onMounted(() => { void loadPreference() })
           :error="loadError"
           @update:model-value="taskOverrides[task.id] = $event"
         />
+        <div class="subagent-policy__thinking subagent-policy__task-thinking">
+          <span :id="`subagent-${task.id}-thinking-label`" class="field-label">思考程度</span>
+          <AppSelect
+            :id="`subagent-${task.id}-thinking`"
+            :label="`${task.name}思考程度`"
+            :aria-labelledby="`subagent-${task.id}-name subagent-${task.id}-thinking-label subagent-${task.id}-thinking`"
+            :groups="taskThinkingGroups[task.id] ?? []"
+            :model-value="taskThinkingOverrides[task.id] ?? INHERIT_THINKING"
+            :trigger-label="unavailableThinkingLabel(taskThinkingGroups[task.id] ?? [], taskThinkingOverrides[task.id])"
+            :disabled="loading || saving || !loaded"
+            @update:model-value="chooseThinkingLevel($event, task.id)"
+          />
+        </div>
       </div>
     </div>
 
     <div class="subagent-policy__footer">
       <p v-if="saveError !== null" role="alert" class="status-notice status-notice-error">{{ saveError }}</p>
       <p v-else-if="notice !== null" role="status" class="status-notice status-notice-info">{{ notice }}</p>
-      <p v-else class="subagent-policy__hint">仅影响委派子代理，不改变主对话模型；新会话生效，当前会话可重新加载。</p>
+      <p v-else class="subagent-policy__hint">仅影响委派的子代理。Pi 按模型能力适配档位；新会话生效，当前会话可重新加载。</p>
       <div class="subagent-policy__actions">
         <AppButton
           v-if="reloadNeeded && !sessionStore.opening"
@@ -265,6 +346,17 @@ onMounted(() => { void loadPreference() })
 
 .subagent-policy__expand {
   flex: none;
+}
+
+.subagent-policy__thinking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.subagent-policy__task-thinking {
+  grid-column: 1 / -1;
 }
 
 .subagent-policy__count {

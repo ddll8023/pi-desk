@@ -2,7 +2,7 @@
  * 子代理委派工具：把一次调查／调研／审查／文档修改交给独立 Pi 子进程执行，返回结构化结果。
  *
  * 隔离方式：独立进程 + `--tools` 白名单 + 不携带父会话历史；子进程只看得到传入的任务说明与项目文件。
- * 模型按任务覆盖、子代理默认、当前会话模型的顺序选择，并通过 CLI 参数固定到本次子进程。
+ * 模型依次取任务覆盖、子代理默认模型和当前会话模型。思考程度独立取任务覆盖或子代理默认档位；有明确档位时通过 `--thinking` 传给子进程。
  * 文档任务额外受限：写入范围由宿主注入的守卫扩展按绝对路径强制执行，越界写入被阻断。
  * 不下发 bash，子进程没有本工具因而不能再委派。
  * 工具边界由进程参数强制，不是提示词劝阻；但子进程仍能读取项目内文件，不构成文件系统隔离。
@@ -32,7 +32,7 @@ export interface SubAgentWorkerConfig {
   readonly guardPath: string
   /** 产品自己的 Pi agent 目录；调研任务据此定位首启导入的 pi-web-access 扩展入口。 */
   readonly agentDir: string
-  /** 会话授权时固定的子代理模型策略；子进程启动时按任务类型解析。 */
+  /** 会话授权时固定的子代理模型与思考程度策略；子进程启动时按任务类型解析。 */
   readonly modelPreference: SubAgentModelPreference
 }
 
@@ -1061,6 +1061,9 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         }
         const workerArgs = ['--mode', 'json', buildPrompt(skillBody, request), '--tools', profile.tools.join(','),
           '--provider', selectedModel.provider, '--model', selectedModel.modelId, ...ISOLATION_ARGS]
+        const thinkingLevel = config.modelPreference.taskThinkingOverrides[spec.type]
+          ?? config.modelPreference.defaultThinkingLevel
+        if (thinkingLevel !== null) workerArgs.push('--thinking', thinkingLevel)
         // 调研的联网工具由产品 agent 目录中的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
         if (spec.type === 'research') {
           const webAccessPath = resolveWebAccessPath(config.agentDir)

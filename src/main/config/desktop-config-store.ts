@@ -137,7 +137,7 @@ interface StoredConfig {
   readonly authDeviceId: string | null
   /** 对话页模型切换器里要隐藏的模型；缺失或非法时不做过滤。 */
   readonly hiddenModels: readonly ModelIdentity[]
-  /** 子代理默认模型与任务覆盖；旧配置缺失时跟随当前会话模型。 */
+  /** 子代理模型和思考程度的默认值及任务覆盖；缺省时跟随当前会话模型，档位由 Pi 决定。 */
   readonly subAgentModelPreference: SubAgentModelPreference
   /** 快捷发送下拉里的短语；缺失、非法或规范化后为空时回落默认列表。 */
   readonly quickSendMessages: readonly string[]
@@ -242,19 +242,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 配置缺失或非法时回到跟随当前会话模型，并逐项复制，避免共享可变对象。 */
+/** 旧配置补齐思考策略后再校验，保留已保存的模型选择。 */
 function sanitizeSubAgentModelPreference(value: unknown): SubAgentModelPreference {
-  if (!isSubAgentModelPreference(value)) {
-    return { defaultModel: null, taskOverrides: { ...DEFAULT_SUB_AGENT_MODEL_PREFERENCE.taskOverrides } }
-  }
+  const candidate = isRecord(value) ? {
+    defaultThinkingLevel: DEFAULT_SUB_AGENT_MODEL_PREFERENCE.defaultThinkingLevel,
+    taskThinkingOverrides: DEFAULT_SUB_AGENT_MODEL_PREFERENCE.taskThinkingOverrides,
+    ...value
+  } : null
+  const preference = isSubAgentModelPreference(candidate) ? candidate : DEFAULT_SUB_AGENT_MODEL_PREFERENCE
+  const { defaultModel, taskOverrides, defaultThinkingLevel, taskThinkingOverrides } = preference
   return {
-    defaultModel: value.defaultModel === null ? null : { ...value.defaultModel },
+    defaultModel: defaultModel === null ? null : { ...defaultModel },
     taskOverrides: {
-      query: value.taskOverrides.query === null ? null : { ...value.taskOverrides.query },
-      research: value.taskOverrides.research === null ? null : { ...value.taskOverrides.research },
-      review: value.taskOverrides.review === null ? null : { ...value.taskOverrides.review },
-      document: value.taskOverrides.document === null ? null : { ...value.taskOverrides.document }
-    }
+      query: taskOverrides.query === null ? null : { ...taskOverrides.query },
+      research: taskOverrides.research === null ? null : { ...taskOverrides.research },
+      review: taskOverrides.review === null ? null : { ...taskOverrides.review },
+      document: taskOverrides.document === null ? null : { ...taskOverrides.document }
+    },
+    defaultThinkingLevel,
+    taskThinkingOverrides: { ...taskThinkingOverrides }
   }
 }
 
@@ -840,7 +846,7 @@ export class DesktopConfigStore {
     })
   }
 
-  /** 读取子代理模型策略；返回副本，缺失或非法时跟随当前会话模型。 */
+  /** 读取子代理策略副本；缺失或非法时跟随当前会话模型，档位由 Pi 决定。 */
   readSubAgentModelPreference(): Promise<SubAgentModelPreference> {
     return this.enqueue(async () => {
       await this.loadFromDisk()

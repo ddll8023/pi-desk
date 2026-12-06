@@ -15,8 +15,10 @@
 每次委派为独立子进程：`out/sdk-host/pi-cli.mjs --mode json`，经 `ELECTRON_RUN_AS_NODE` 让 Electron 二进制以 Node 模式启动。能力边界由进程参数强制，不是提示词劝阻：
 
 - `--tools` 白名单：只读任务为 `read/grep/find/ls`，调研任务另加 `web_search/fetch_content/get_search_content/source_check`，文档任务另加 `edit/write`；
-- `--no-extensions --no-skills --no-prompt-templates --no-context-files --no-mcp --no-session`：不继承用户级与项目级配置、不装载其他扩展、不落盘会话；文档任务在该组合之外以 `-e` 显式加载写入守卫；调研任务同样以 `-e` 显式加载用户安装的 `pi-web-access`，入口缺失时直接返回 `web_unavailable`，不降级成只读本地的调研；
+- `--no-extensions --no-skills --no-prompt-templates --no-context-files --no-mcp --no-session`：关闭自动装载的扩展、技能、提示模板、上下文文件和 MCP，且不落盘会话；文档任务在该组合之外以 `-e` 显式加载写入守卫；调研任务同样以 `-e` 显式加载用户安装的 `pi-web-access`，入口缺失时直接返回 `web_unavailable`，不降级成只读本地的调研；
 - 子进程没有委派工具，因此不能递归委派；不下发 `bash`。
+
+模型和思考程度分别继承。模型依次取任务覆盖、子代理默认模型、发起委派时的当前会话模型。思考程度先取任务覆盖，再取子代理默认档位，包括显式关闭。存在明确档位时通过 `--thinking` 传入，Pi 按实际模型能力适配。选择「由 Pi 决定」且任务继承默认时，子进程由 Pi 的设置决定档位。配置入口见[供应商与认证](providers-auth.md#调用链与数据所有者)。
 
 任务说明由规范正文、本次请求 JSON 与输出要求组成，不注入父会话历史。预算按实测设定并写入请求约束，具体取值见 `TASK_PROFILES`（`src/sdk-host/sub-agent/delegation-extension.ts`）。
 

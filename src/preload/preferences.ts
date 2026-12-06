@@ -75,6 +75,13 @@ export const preferencesApi = {
         provider: preference.defaultModel.provider,
         modelId: preference.defaultModel.modelId
       },
+      defaultThinkingLevel: preference.defaultThinkingLevel,
+      taskThinkingOverrides: {
+        query: preference.taskThinkingOverrides.query,
+        research: preference.taskThinkingOverrides.research,
+        review: preference.taskThinkingOverrides.review,
+        document: preference.taskThinkingOverrides.document
+      },
       taskOverrides: {
         query: preference.taskOverrides.query === null ? null : { ...preference.taskOverrides.query },
         research: preference.taskOverrides.research === null ? null : { ...preference.taskOverrides.research },

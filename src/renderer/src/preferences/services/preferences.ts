@@ -107,7 +107,7 @@ export async function getSubAgentModel(): Promise<SubAgentModelResult> {
   }
 }
 
-/** 保存子代理模型策略；只搬运已声明模型身份与任务覆盖。 */
+/** 保存子代理的模型及思考档位策略。 */
 export async function setSubAgentModel(preference: SubAgentModelPreference): Promise<SubAgentModelResult> {
   const bridge = window.desktop
   if (!bridge || typeof bridge.setSubAgentModel !== 'function') return unavailable()
@@ -117,6 +117,8 @@ export async function setSubAgentModel(preference: SubAgentModelPreference): Pro
         provider: preference.defaultModel.provider,
         modelId: preference.defaultModel.modelId
       },
+      defaultThinkingLevel: preference.defaultThinkingLevel,
+      taskThinkingOverrides: { ...preference.taskThinkingOverrides },
       taskOverrides: {
         query: preference.taskOverrides.query === null ? null : { ...preference.taskOverrides.query },
         research: preference.taskOverrides.research === null ? null : { ...preference.taskOverrides.research },

@@ -60,7 +60,7 @@ export class PreferencesManager {
     }
   }
 
-  /** 读取子代理模型策略；缺失或非法时跟随当前会话模型。 */
+  /** 读取子代理策略；存储中缺失或非法时跟随当前会话模型，档位由 Pi 决定。 */
   async getSubAgentModel(): Promise<SubAgentModelResult> {
     try {
       return { ok: true, data: await this.options.store.readSubAgentModelPreference() }
@@ -69,7 +69,7 @@ export class PreferencesManager {
     }
   }
 
-  /** 保存子代理模型策略；只影响新建或重新加载后的 SDK 会话。 */
+  /** 保存子代理的模型和思考程度策略；只影响新建或重新加载后的 SDK 会话。 */
   async setSubAgentModel(preference: SubAgentModelPreference): Promise<SubAgentModelResult> {
     try {
       return { ok: true, data: await this.options.store.saveSubAgentModelPreference(preference) }

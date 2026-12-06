@@ -5,7 +5,7 @@
  * 只做字段投影与形状校验：不持有子进程、不关联请求、不缓存消息，也不参与运行中会话。
  * 形状不符时返回 null 由调用方按协议错误处理，缺失字段一律为 null，不猜造。
  */
-import { isThinkingLevel, THINKING_LEVELS } from '../../shared/runtime-api'
+import { isThinkingLevel, readAvailableThinkingLevels } from '../../shared/runtime-api'
 import type {
   ModelSummary,
   PiResourceEntry,
@@ -61,7 +61,10 @@ export function toModelSummaries(data: unknown): ModelSummary[] | null {
     const provider = typeof entry.provider === 'string' ? entry.provider : ''
     const id = typeof entry.id === 'string' ? entry.id : ''
     if (provider === '' || id === '') continue
-    const availableThinkingLevels = readAvailableThinkingLevels(entry)
+    const availableThinkingLevels = readAvailableThinkingLevels({
+      reasoning: entry.reasoning,
+      thinkingLevelMap: entry.thinkingLevelMap
+    })
     models.push({
       provider,
       id,
@@ -77,17 +80,6 @@ export function toModelSummaries(data: unknown): ModelSummary[] | null {
 }
 
 /** 从模型目录的 reasoning 与 thinkingLevelMap 投影 SDK 使用的档位集合；元数据缺失时不猜造。 */
-function readAvailableThinkingLevels(value: Record<string, unknown>): ThinkingLevel[] | undefined {
-  if (typeof value.reasoning !== 'boolean') return undefined
-  if (!value.reasoning) return ['off']
-  const map = isRecord(value.thinkingLevelMap) ? value.thinkingLevelMap : {}
-  return THINKING_LEVELS.filter((level) => {
-    const mapped = map[level]
-    if (mapped === null) return false
-    return level !== 'xhigh' && level !== 'max' || mapped !== undefined
-  })
-}
-
 /** get_state 的默认档位缺失或形状异常时返回 null，不伪造选择。 */
 export function toDefaultThinkingLevel(data: unknown): ThinkingLevel | null {
   return isRecord(data) && isThinkingLevel(data.thinkingLevel) ? data.thinkingLevel : null

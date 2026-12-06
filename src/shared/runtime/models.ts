@@ -19,7 +19,7 @@ export interface ModelSummary {
   readonly contextWindow: number | null
   /** 是否支持图片输入；未知时为 null。 */
   readonly imageInput: boolean | null
-  /** 启动前模型目录预读得到的思考档位；运行时仍以 AgentCapabilities 为权威。 */
+  /** 此候选模型支持的档位；能力未知时省略。 */
   readonly availableThinkingLevels?: readonly ThinkingLevel[]
 }
 
@@ -34,6 +34,23 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number]
 /** 档位只接受契约内取值；跨进程边界不透传任意字符串。 */
 export function isThinkingLevel(value: unknown): value is ThinkingLevel {
   return typeof value === 'string' && (THINKING_LEVELS as readonly string[]).includes(value)
+}
+
+/** 按 Pi 的模型能力规则投影档位，供预读目录和运行时目录共用。 */
+export function readAvailableThinkingLevels(model: {
+  readonly reasoning?: unknown
+  readonly thinkingLevelMap?: unknown
+}): ThinkingLevel[] | undefined {
+  if (typeof model.reasoning !== 'boolean') return undefined
+  if (!model.reasoning) return ['off']
+  const mapping = model.thinkingLevelMap
+  const map = mapping !== null && typeof mapping === 'object' && !Array.isArray(mapping)
+    ? mapping as Readonly<Record<string, unknown>> : {}
+  return THINKING_LEVELS.filter(level => {
+    const mapped = map[level]
+    if (mapped === null) return false
+    return (level !== 'xhigh' && level !== 'max') || mapped !== undefined
+  })
 }
 
 /** 当前 Runtime 代际的可用模型；模型列表失败与空列表保持区分。 */

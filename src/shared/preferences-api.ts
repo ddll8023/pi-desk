@@ -1,8 +1,8 @@
 /** 定义界面偏好（含文件排除规则、显隐模式与 Git 清理策略）、模型展示与子代理模型策略、快捷发送短语、扩展自动更新开关与执行模式的受限 IPC；窗口状态由主进程独占，不经过 IPC。 */
 import type { DesktopErrorCode } from './desktop-api'
-import type { ModelIdentity } from './runtime-api'
+import type { ModelIdentity, ThinkingLevel } from './runtime-api'
 import type { SubAgentType } from './sub-agent-types'
-import { isModelIdentity } from './runtime-api'
+import { isModelIdentity, isThinkingLevel } from './runtime-api'
 
 export const PREFERENCES_GET_CHANNEL = 'desktop:preferences-get'
 export const PREFERENCES_SET_UI_CHANNEL = 'desktop:preferences-set-ui'
@@ -223,16 +223,20 @@ export type ModelDisplayResult =
   | { readonly ok: true; readonly data: ModelDisplayPreference }
   | { readonly ok: false; readonly error: PreferencesError }
 
-/** 子代理模型策略：默认模型为空时跟随发起委派的当前会话模型；任务覆盖为空时继承默认策略。 */
+/** 子代理的模型和思考档位分别继承；默认档位为空时由 Pi 决定。 */
 export interface SubAgentModelPreference {
   readonly defaultModel: ModelIdentity | null
   readonly taskOverrides: Readonly<Record<SubAgentType, ModelIdentity | null>>
+  readonly defaultThinkingLevel: ThinkingLevel | null
+  readonly taskThinkingOverrides: Readonly<Record<SubAgentType, ThinkingLevel | null>>
 }
 
 /** 旧桌面配置缺少该项时沿用当前会话模型，所有任务类型默认继承。 */
 export const DEFAULT_SUB_AGENT_MODEL_PREFERENCE: SubAgentModelPreference = {
   defaultModel: null,
-  taskOverrides: { query: null, research: null, review: null, document: null }
+  taskOverrides: { query: null, research: null, review: null, document: null },
+  defaultThinkingLevel: null,
+  taskThinkingOverrides: { query: null, research: null, review: null, document: null }
 }
 
 export type SubAgentModelResult =
@@ -293,9 +297,9 @@ export interface PreferencesApi {
   readonly getModelDisplay: () => Promise<ModelDisplayResult>
   /** 保存对话页模型展示偏好；返回主进程确认后的结果，不修改 Pi 配置。 */
   readonly setModelDisplay: (preference: ModelDisplayPreference) => Promise<ModelDisplayResult>
-  /** 读取 Desktop 保存的子代理模型策略，不修改 Pi 默认模型。 */
+  /** 读取 Desktop 保存的子代理模型与思考程度策略。 */
   readonly getSubAgentModel: () => Promise<SubAgentModelResult>
-  /** 保存子代理模型策略；对新建或重新加载后的会话生效。 */
+  /** 保存子代理模型与思考程度策略；对新建或重新加载后的会话生效。 */
   readonly setSubAgentModel: (preference: SubAgentModelPreference) => Promise<SubAgentModelResult>
   readonly getPreferences: () => Promise<PreferencesResult>
   /** 读取快捷发送短语；配置缺失或非法时主进程返回默认列表。 */
@@ -374,15 +378,23 @@ export function isModelDisplayResult(value: unknown): value is ModelDisplayResul
     && PREFERENCES_ERROR_CODES.includes(value.error.code)
 }
 
-/** 子代理模型策略只接受已声明的任务键与模型身份，拒绝多余字段和部分映射。 */
+/** 子代理策略只接受完整的任务映射和已声明的模型身份、思考档位。 */
 export function isSubAgentModelPreference(value: unknown): value is SubAgentModelPreference {
-  if (!isRecord(value) || !Object.keys(value).every((key) => key === 'defaultModel' || key === 'taskOverrides')) return false
+  if (!isRecord(value) || !Object.keys(value).every(key =>
+    key === 'defaultModel' || key === 'taskOverrides'
+      || key === 'defaultThinkingLevel' || key === 'taskThinkingOverrides')) return false
   const overrides = value.taskOverrides
+  const thinkingOverrides = value.taskThinkingOverrides
   if (!(value.defaultModel === null || isModelIdentity(value.defaultModel)) || !isRecord(overrides)) return false
+  if (!(value.defaultThinkingLevel === null || isThinkingLevel(value.defaultThinkingLevel))
+    || !isRecord(thinkingOverrides)) return false
   const taskTypes: readonly SubAgentType[] = ['query', 'research', 'review', 'document']
   return Object.keys(overrides).every((key) => taskTypes.includes(key as SubAgentType))
+    && Object.keys(thinkingOverrides).every((key) => taskTypes.includes(key as SubAgentType))
     && taskTypes.every((type) => Object.hasOwn(overrides, type)
-      && (overrides[type] === null || isModelIdentity(overrides[type])))
+      && (overrides[type] === null || isModelIdentity(overrides[type]))
+      && Object.hasOwn(thinkingOverrides, type)
+      && (thinkingOverrides[type] === null || isThinkingLevel(thinkingOverrides[type])))
 }
 
 export function isSubAgentModelResult(value: unknown): value is SubAgentModelResult {

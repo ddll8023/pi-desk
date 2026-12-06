@@ -22,9 +22,9 @@ import type {
 
 /**
  * 目标结构新增 `expertId`，旧宿主读到不带它的目标会拒收；协议字段有变更时同步递增版本。
- * 版本 17 在会话目标中加入子代理模型策略；版本 16 新增 `set-thinking-level` 请求与思考档位字段。
+ * 版本 18 在子代理策略中加入默认思考档位和任务覆盖；版本 17 引入子代理模型策略。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 17
+export const SDK_HOST_PROTOCOL_VERSION = 18
 /** 桌面记忆配置推送通道：与扩展侧 host.ts 的常量一致，只传受限配置对象。 */
 export const MEMORY_CONFIGURATION_CHANGED = 'pi-desk:memory-configuration-changed:v1'
 
@@ -64,7 +64,7 @@ export interface SdkSessionTarget {
    * 不改变文件清单审批与运行授权规则。
    */
   readonly mode: ExecutionMode
-  /** 新建或重载本会话时固定的子代理模型默认与任务覆盖策略。 */
+  /** 新建或重载本会话时固定的子代理模型、思考程度默认值及任务覆盖。 */
   readonly subAgentModelPreference: SubAgentModelPreference
   /**
    * 本次会话使用的专家;只影响宿主注入的角色段,不改工具集与权限面。
