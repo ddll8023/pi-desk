@@ -225,10 +225,7 @@ onUnmounted(() => {
               <p role="status" class="auth-dialog__phase" :class="{ 'is-error': startFailed || snapshot?.phase === 'failed' }">{{ phaseLabel }}</p>
               <p v-if="snapshot?.message" class="auth-dialog__message">{{ snapshot.message }}</p>
               <p v-if="snapshot?.phase === 'completed'" class="hint-text">
-                凭据已交由 Pi 保存；运行中的会话需要重新加载后才会使用新凭据。
-              </p>
-              <p v-else-if="active && prompt === null && method === 'oauth'" class="hint-text">
-                请在系统浏览器中完成授权；也可以收起此窗口，稍后继续。
+                运行中的会话需要重新加载才会使用新凭据。
               </p>
 
               <div v-if="error !== null" role="alert" class="status-notice status-notice-error">

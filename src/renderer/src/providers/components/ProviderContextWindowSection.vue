@@ -178,8 +178,7 @@ async function resetPercent(model: ModelSummary): Promise<void> {
 
 <template>
   <p class="hint-text">
-    上下文窗口只改变本地对模型容量的判断与自动压缩的基准，不改变服务端限制；设置高于上游支持的范围时，请求会被拒绝。
-    保存后新会话按新值建立，当前会话需重新加载才生效。
+    设置高于上游支持的范围时请求会被拒绝；保存后新会话按新值建立，当前会话需重新加载才生效。
   </p>
   <p v-if="modelsConfigStore.parseError !== null" role="alert" class="status-notice status-notice-error">
     models.json 当前无法解析，已禁用写入：{{ modelsConfigStore.parseError }}

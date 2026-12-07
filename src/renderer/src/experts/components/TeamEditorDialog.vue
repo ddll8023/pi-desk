@@ -232,7 +232,7 @@ function onKeydown(event: KeyboardEvent): void {
                 <div class="space-y-1">
                   <span :id="leadGroupId" class="field-label">团长</span>
                   <p class="hint-text">
-                    团长只做拆解、分配、验收与整合；开团时它就是这个会话绑定的专家。
+                    开团时团长即该会话绑定的专家。
                   </p>
                   <p v-if="expertLoading" role="status" class="text-xs text-desk-muted">正在读取专家清单…</p>
                   <AppSelect

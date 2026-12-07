@@ -85,8 +85,7 @@ onMounted(() => { void refresh() })
 
       <h3 class="panel-section-title">从 Pi 全局目录导入</h3>
       <p class="max-w-prose text-xs leading-5 text-desk-muted">
-        只复制可复用的部分：设置、供应商定义、MCP 配置、扩展包与会话历史。
-        登录凭据不复制，需要在桌面重新登录一次；源目录不会被修改或删除。
+        登录凭据不复制，导入后需在桌面重新登录一次。
       </p>
 
       <div class="settings-row">

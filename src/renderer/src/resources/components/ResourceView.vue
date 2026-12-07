@@ -385,10 +385,6 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
           <span class="chip">{{ resourceCountLabel }}</span>
         </div>
       </div>
-      <p v-if="!runtimeReady" class="hint-text">
-        磁盘预读只含 Skill，且不含扩展在运行时注册的项；模板与扩展命令需要启动 Runtime 后读取。
-      </p>
-
       <p class="hint-text">资源与 MCP 配置改动后需重新加载会话才生效。</p>
       <div class="flex flex-wrap items-center gap-2">
         <AppButton
@@ -497,7 +493,7 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
       </div>
 
       <p class="hint-text">
-        列表以 Pi 的 <span class="font-mono">mcp.json</span>（只读，不修改）为准：全局
+        列表以 Pi 的 <span class="font-mono">mcp.json</span> 为准：全局
         <span class="break-all font-mono">{{ globalConfigLabel }}</span><template
           v-if="configListing !== null && configListing.projectConfigPath !== null"
         >，项目 <span class="break-all font-mono">{{ configListing.projectConfigPath }}</span></template>。
@@ -667,9 +663,6 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
               </AppButton>
             </div>
             <p v-if="actionBlockReason(row) !== null" class="hint-text">{{ actionBlockReason(row) }}</p>
-            <p class="hint-text">
-              登录与删除凭据只对使用 OAuth 的 HTTP 服务器有意义；这些动作要经运行中的 Runtime。
-            </p>
           </div>
         </li>
       </ul>
@@ -708,9 +701,7 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
         </summary>
         <div class="fold-group-body">
           <p class="hint-text">
-            这是 Pi 的 <span class="font-mono">/mcp</span> 原始输出，反映当前 Runtime 自己加载的连接，
-            与上面的探测是两套独立连接，结果可能不同。读取要等已启用服务器连接完成，可能较慢，
-            超时只表示结果未知。
+            由 Runtime 自己加载的连接，结果可能与上方探测不同；超时只表示结果未知。
           </p>
           <AppButton
             :disabled="!runtimeReady || mcpView.phase === 'requesting'"
@@ -762,9 +753,6 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
             {{ diagnosticsLoading ? '正在读取…' : '重新读取' }}
           </AppButton>
         </div>
-        <p class="hint-text">
-          宿主内 SDK 会话的创建期诊断；Skill 与 Prompt Template 的加载警告也在这里展示。
-        </p>
         <p v-if="diagnosticsError !== null" role="alert" class="status-notice status-notice-error">
           {{ diagnosticsError.message }}
         </p>

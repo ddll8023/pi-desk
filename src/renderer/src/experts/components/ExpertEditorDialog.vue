@@ -490,7 +490,6 @@ function onKeydown(event: KeyboardEvent): void {
                     @update:selected="selectedSkills = $event"
                     @select-all="selectAllSkills"
                   />
-                  <p class="hint-text">项目自带技能始终可用，不受此处限制。</p>
                   <ExpertCapabilityPicker
                     title="MCP 服务器范围"
                     group-label="MCP 服务器范围"
@@ -534,14 +533,14 @@ function onKeydown(event: KeyboardEvent): void {
                     @select-all="selectAllTools"
                   />
                   <p class="hint-text">
-                    工具范围只影响本专家会话里可调用的工具；技能门禁与待办清单属必需项，不会被排除。记忆工具不参与工具范围，随「记忆」插件启停。
+                    工具范围只影响本专家会话里可调用的工具；记忆工具随「记忆」插件启停。
                   </p>
                 </div>
 
                 <fieldset class="space-y-2 border-t border-desk-line pt-4">
                   <legend class="field-label">写入范围</legend>
                   <p class="hint-text">
-                    决定这个专家的会话里 write 与 edit 能写到哪里；bash 的重定向不经过这道检查。
+                    bash 的重定向不经过这道检查。
                   </p>
                   <label class="flex items-start gap-2 text-xs">
                     <input

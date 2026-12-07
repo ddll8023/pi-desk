@@ -185,7 +185,6 @@ function submit(): void {
           @select-all="selectedSkills = [...allSkillIds]"
           @update:selected="selectedSkills = $event"
         />
-        <p v-if="skillsExpanded" class="hint-text">项目自带技能始终可用，不受此处限制。</p>
       </div>
 
       <div class="border-t border-desk-line pt-4">

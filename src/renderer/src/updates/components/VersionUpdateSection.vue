@@ -545,12 +545,9 @@ function toggleAutoUpdate(enabled: boolean): void {
       </p>
 
       <p class="mt-4 border-t border-desk-line pt-4 text-2xs text-desk-muted">
-        内置 Pi agent 默认使用应用自带的版本；在上方可以把它更新到官方最新版本，升级
-        只写应用自有的运行时目录，不影响系统里安装的官方 Pi 命令，也不改动你的包声明。
-        扩展也可以直接在上方更新：更新走 Pi 自己的包管理，因此项目级包仍要求项目已被信任；
-        需要命令行时也可执行
+        需要命令行时可执行
         <span class="font-mono">{{ UPDATE_COMMAND }}</span>，或对单个包执行
-        <span class="font-mono">pi update &lt;source&gt;</span>。
+        <span class="font-mono">pi update &lt;source&gt;</span>；项目级包仍要求项目已被信任。
       </p>
     </section>
   </div>

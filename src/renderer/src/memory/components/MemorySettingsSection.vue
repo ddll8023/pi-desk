@@ -185,10 +185,7 @@ onMounted(() => {
             ></span>
             {{ snapshot.enabled ? '已开启' : '已停用' }}
           </h3>
-          <p class="min-w-0 flex-1 text-xs leading-5 text-desk-muted">
-            所有项目与设备共用记忆库；关闭后已保存的记录仍保留。
-          </p>
-          <div class="segment w-full sm:w-48" role="group" aria-label="全局记忆开关">
+          <div class="segment ml-auto w-full sm:w-48" role="group" aria-label="全局记忆开关">
             <AppButton
               variant="unstyled"
               class="segment-option"
@@ -278,7 +275,7 @@ onMounted(() => {
             >
           </label>
           <p class="mt-2 text-2xs leading-5 text-desk-muted">
-            记忆记录、画像与风格都保存在这台服务器上；令牌由服务器管理员发放。
+            令牌由服务器管理员发放。
           </p>
           <div class="mt-3 flex items-center gap-2">
             <AppButton
