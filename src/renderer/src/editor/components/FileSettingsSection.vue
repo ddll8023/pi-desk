@@ -154,7 +154,7 @@ function onKeydown(event: KeyboardEvent): void {
         <div>
           <h3 id="settings-custom-rules-title" class="settings-section-title">自定义排除规则</h3>
         </div>
-        <span class="text-2xs text-desk-muted">{{ fileExcludePatterns.length }} / {{ MAX_FILE_EXCLUDE_PATTERNS }}</span>
+        <span class="text-2xs text-desk-muted">已启用 {{ fileExcludePatterns.length }} / {{ MAX_FILE_EXCLUDE_PATTERNS }}</span>
       </div>
 
       <div class="mt-3 flex gap-2">
@@ -176,13 +176,13 @@ function onKeydown(event: KeyboardEvent): void {
           添加规则
         </AppButton>
       </div>
-      <p class="mt-2 text-xs text-desk-muted">支持文件名、相对路径或通配符。</p>
+      <p class="mt-2 text-xs text-desk-muted">支持文件名、相对路径或通配符；上限 {{ MAX_FILE_EXCLUDE_PATTERNS }} 条含常见排除规则。</p>
       <p v-if="inputError !== null" class="mt-2 text-xs text-desk-danger" role="alert">{{ inputError }}</p>
 
       <div class="mt-4">
         <p class="text-xs font-medium text-desk-muted mb-2">已添加的自定义规则</p>
         <p v-if="customPatterns.length === 0" class="text-xs text-desk-muted py-2">
-          暂无自定义排除规则，可在上方输入框添加，或在右侧文件树右键具体文件进行隐藏。
+          暂无自定义排除规则。也可以在右侧文件树右键具体文件隐藏。
         </p>
         <ul v-else class="space-y-1.5 max-h-60 overflow-y-auto scroll-area">
           <li

@@ -149,8 +149,7 @@ async function stopDaemon(): Promise<void> {
       </div>
 
       <p class="mt-3 text-xs text-desk-muted">
-        终端资源上限约束运行中及正在保存画面的实例；已完成冷存储的历史记录不占模拟器额度。关闭应用后终端继续运行；
-        结束终端请用下面的「关闭全部终端」，或直接关闭对应标签。
+        关闭应用后终端继续运行；结束终端请用下面的「关闭全部终端」，或直接关闭对应标签。
       </p>
     </section>
 
@@ -158,7 +157,6 @@ async function stopDaemon(): Promise<void> {
       <div class="settings-section-heading">
         <div>
           <h3 id="settings-terminal-cleanup-title" class="settings-section-title">清理</h3>
-          <p class="mt-1 text-xs text-desk-muted">关闭全部终端会结束其中的进程与构建任务，并丢弃它们的历史。</p>
         </div>
       </div>
       <div class="settings-row">
@@ -167,9 +165,6 @@ async function stopDaemon(): Promise<void> {
           关闭全部终端
         </AppButton>
       </div>
-      <p class="mt-3 text-xs text-desk-muted">
-        关掉应用不影响终端；没有终端记录且没有应用连接时，守护进程闲置一段时间后自动退出。
-      </p>
       <div class="settings-row">
         <span class="text-sm font-medium">守护进程</span>
         <AppButton variant="quiet-danger" :disabled="stopping" @click="stopOpen = true">
@@ -177,7 +172,7 @@ async function stopDaemon(): Promise<void> {
         </AppButton>
       </div>
       <p class="mt-3 text-xs text-desk-muted">
-        覆盖解压新版本或更新前，先停止守护进程；它会结束全部终端并保留历史，下次新建终端时重新拉起。
+        覆盖解压新版本或更新前，先停止守护进程。
       </p>
       <p v-if="feedback !== null" class="mt-3 text-xs text-desk-muted" role="status">{{ feedback }}</p>
       <p v-if="error !== null" class="mt-3 text-xs text-desk-danger" role="alert">{{ error }}</p>

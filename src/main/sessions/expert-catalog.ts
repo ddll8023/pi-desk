@@ -147,10 +147,12 @@ export function readExpertCapabilities(): ExpertCapabilities {
 /**
  * 快速模式下会被剔除的用户级技能：与宿主用的是同一份名单与同一层目录，
  * 因此设置页写出的就是实际发生的；目录里没有这些技能时返回空数组，页面据此说明「当前没有可剔除项」。
+ * 求交的对象是目录下的技能标识而不是目录路径：主进程按标识过滤，传路径进去永远匹配不到。
  * 项目技能不在设置页的当前项目上下文里，只统计全局目录。
  */
 export function readFastModeExclusions(): string[] {
-  return fastModeBlockedSkillsIn([
-    ...globalSkillDirectories({ agentDir: getPiAgentDir(), sharedAgentDir: getSharedPiAgentDir() })
-  ])
+  return fastModeBlockedSkillsIn(
+    globalSkillDirectories({ agentDir: getPiAgentDir(), sharedAgentDir: getSharedPiAgentDir() })
+      .flatMap(directory => skillDirectoryIds(directory))
+  )
 }
