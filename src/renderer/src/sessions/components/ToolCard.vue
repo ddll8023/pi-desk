@@ -1,4 +1,4 @@
-<!-- 工具卡：折叠时以单行三段式呈现分类徽章、真实工具名、语境化参数与状态耗时胶囊；
+<!-- 工具卡：折叠时以单行三段式呈现分类徽章、真实工具名、语境化参数与状态耗时胶囊（过程流内可通过可选 `inlineMeta` 在状态胶囊左侧同行展示本次调用用量与缓存命中）；
      展开先看有界结果卡片、文件Diff与请求说明，原始参数与结果在底部抽屉按需展开；摘要缺失时退回文本，不猜计数。
      推断Diff和截断片段明确标记；开合只上报userExpand，滚动与历史续读继续由原有链路负责。 -->
 <script setup lang="ts">
@@ -50,6 +50,7 @@ const props = defineProps<{
   readonly historyBusy?: boolean | undefined
   readonly historyMore?: string | null | undefined
   readonly historyError?: string | null | undefined
+  readonly inlineMeta?: string | null | undefined
 }>()
 const emit = defineEmits<{
   loadChunk: [chunk: HistoryChunk]
@@ -384,6 +385,7 @@ function copyLabel(target: CopyTarget): string {
           <span class="tool-outcome-text">{{ outcomePreview }}</span>
         </span>
       </div>
+      <span v-if="inlineMeta" class="chat-inline-usage">{{ inlineMeta }}</span>
       <span class="tool-status-pill" :class="phaseClass">
         <svg v-if="isRunning" class="tool-spinner inline-block size-3 shrink-0" viewBox="0 0 24 24" fill="none" aria-hidden="true">
           <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"></circle>
@@ -458,6 +460,7 @@ function copyLabel(target: CopyTarget): string {
         <span class="tool-badge" :class="`tool-badge-${operation.tone}`">{{ operation.label }}</span>
         <span class="tool-name font-mono" :title="block.toolName">{{ block.toolName }}</span>
       </div>
+      <span v-if="inlineMeta" class="chat-inline-usage">{{ inlineMeta }}</span>
       <span class="tool-status-pill" :class="phaseClass">{{ historyEnabled ? (historyError ? '历史不可用' : historyMore ? '加载历史…' : '未记录结果') : phaseLabel }}</span>
     </div>
   </div>

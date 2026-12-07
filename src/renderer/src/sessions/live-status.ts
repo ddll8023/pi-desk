@@ -2,14 +2,14 @@
  * 会话实时运行阶段与 Thinking 意图摘要派生。
  *
  * 纯展示层计算，不修改跨进程协议，也不改变会话控制流：
- * 1. 基于当前轮最后一条助手消息的块状态、扩展交互队列与最后活动时间戳，细化 `isStreaming` 为具体阶段；
+ * 1. 基于当前轮消息块、`runtimeStore.tools`（按 `toolCallId` 关联运行中工具）、压缩状态、扩展弹窗等待态与末次活动时间，细化 `isStreaming` 为具体阶段；
  * 2. 在本地零 Token 提取英文 Thinking 的一句中文意图摘要，不改写原始思考正文；
- * 3. 复用 `useTickingNow` 共享刻度，不额外创建轮询或独立定时器。
+ * 3. 复用 `useTickingNow` 共享刻度与当前轮 `turn?.startedAt` 基准，并在 `conversationKey` 切换时隔离计时与完成窗口。
  */
 import { computed, ref, watch } from 'vue'
 import type { ComputedRef } from 'vue'
 import { storeToRefs } from 'pinia'
-import type { ProjectionMessage } from '../../../shared/runtime-api'
+import type { ProjectionMessage, ToolExecution } from '../../../shared/runtime-api'
 import { useRuntimeStore } from './stores/runtime'
 import { useExtensionUiStore } from './stores/extension-ui'
 import { runtimeStageText } from './runtime-stage-text'
@@ -71,6 +71,7 @@ export function summarizeThinkingIntent(text: string): string | null {
   if (lines.length === 0) return null
 
   const lastLine = lines[lines.length - 1]
+  if (lastLine === undefined) return null
   // 包含中文时直接截取末句，避免二次改写。
   if (/[\u4e00-\u9fa5]/.test(lastLine)) {
     return truncateText(lastLine, DIGEST_MAX_CHARS)
@@ -109,6 +110,7 @@ export function formatElapsedClock(ms: number): string {
 
 function resolveStreamingPhase(
   messages: readonly ProjectionMessage[],
+  tools: readonly ToolExecution[],
   isCompacting: boolean,
   hasPendingDialog: boolean,
   stalled: boolean
@@ -123,18 +125,25 @@ function resolveStreamingPhase(
     return { phase: 'stalled', label: '疑似停滞 · 无新事件' }
   }
 
+  const toolsById = new Map(tools.map(tool => [tool.toolCallId, tool]))
+
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i]
+    if (msg === undefined) continue
     if (msg.role !== 'assistant') {
       if (msg.role === 'user') break
       continue
     }
 
-    const runningTool = [...msg.toolExecutions]
-      .reverse()
-      .find(item => item.phase === 'running')
-    if (runningTool) {
-      return { phase: 'running_tool', label: `执行工具 · ${runningTool.toolName}` }
+    // 工具执行状态存储在 runtimeStore.tools，需通过消息块里的 toolCallId 关联。
+    for (let j = msg.blocks.length - 1; j >= 0; j -= 1) {
+      const block = msg.blocks[j]
+      if (block?.kind === 'toolcall' && block.toolCallId !== null) {
+        const tool = toolsById.get(block.toolCallId)
+        if (tool?.phase === 'running') {
+          return { phase: 'running_tool', label: `执行工具 · ${tool.toolName}` }
+        }
+      }
     }
 
     const lastBlock = msg.blocks[msg.blocks.length - 1]
@@ -150,6 +159,17 @@ function resolveStreamingPhase(
   return { phase: 'streaming', label: '运行中' }
 }
 
+/** 从当前轮用户消息读取真实轮次开始时刻，缺失时退回当前本地时刻。 */
+function currentTurnStartedAt(messages: readonly ProjectionMessage[]): number {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i]
+    if (msg?.role === 'user') {
+      return msg.turn?.startedAt ?? Date.now()
+    }
+  }
+  return Date.now()
+}
+
 /**
  * 为标题栏状态胶囊与离底浮岛提供统一的实时阶段与计时视图。
  * 通过消息尾块特征签名跟踪真实进度，避免无新事件时误判活跃。
@@ -157,8 +177,9 @@ function resolveStreamingPhase(
 export function useSessionLiveStatus(): ComputedRef<LiveStatusView> {
   const runtimeStore = useRuntimeStore()
   const extensionUiStore = useExtensionUiStore()
-  const { view: runtimeView, messages } = storeToRefs(runtimeStore)
+  const { view: runtimeView, messages, tools } = storeToRefs(runtimeStore)
   const { dialogs } = storeToRefs(extensionUiStore)
+  const conversationKey = computed(() => runtimeStore.conversationKey)
 
   const turnStartedAt = ref<number | null>(null)
   const lastEventAt = ref<number>(Date.now())
@@ -172,22 +193,42 @@ export function useSessionLiveStatus(): ComputedRef<LiveStatusView> {
   const progressSignature = computed(() => {
     const list = messages.value
     const last = list[list.length - 1]
-    if (!last) return '0'
-    if (last.role !== 'assistant') return `${list.length}:${last.id}:${last.role}`
+    const toolList = tools.value
+    let runningCount = 0
+    let runningTextLen = 0
+    for (const tool of toolList) {
+      if (tool.phase === 'running') {
+        runningCount += 1
+        runningTextLen += tool.text.length
+      }
+    }
+    if (!last) return `0:${toolList.length}:${runningCount}:${runningTextLen}`
+    if (last.role !== 'assistant') {
+      return `${list.length}:${last.id}:${last.role}:${toolList.length}:${runningCount}:${runningTextLen}`
+    }
     const lastBlock = last.blocks[last.blocks.length - 1]
-    const blockLen = lastBlock && 'text' in lastBlock ? lastBlock.text.length : 0
-    const runningCount = last.toolExecutions.filter(t => t.phase === 'running').length
-    return `${list.length}:${last.id}:${last.blocks.length}:${blockLen}:${last.toolExecutions.length}:${runningCount}`
+    const blockLen = lastBlock !== undefined && 'text' in lastBlock ? lastBlock.text.length : 0
+    return `${list.length}:${last.id}:${last.blocks.length}:${blockLen}:${toolList.length}:${runningCount}:${runningTextLen}`
   })
 
-  watch(isStreaming, (active, prev) => {
+  watch([conversationKey, isStreaming], ([nextKey, active], prev) => {
+    const prevKey = prev?.[0]
+    const prevActive = prev?.[1] ?? false
     const now = Date.now()
-    if (active && !prev) {
-      turnStartedAt.value = now
+    // 切换会话或标签页时重置上一会话的计时与完成窗口，避免跨会话串台。
+    if (prevKey !== undefined && nextKey !== prevKey) {
+      lastFinishedAt.value = null
+      lastDurationMs.value = null
+      lastEventAt.value = now
+      turnStartedAt.value = active ? currentTurnStartedAt(messages.value) : null
+      return
+    }
+    if (active && !prevActive) {
+      turnStartedAt.value = currentTurnStartedAt(messages.value)
       lastEventAt.value = now
       lastFinishedAt.value = null
       lastDurationMs.value = null
-    } else if (!active && prev) {
+    } else if (!active && prevActive) {
       lastFinishedAt.value = now
       lastDurationMs.value = turnStartedAt.value !== null ? Math.max(0, now - turnStartedAt.value) : null
       turnStartedAt.value = null
@@ -234,6 +275,7 @@ export function useSessionLiveStatus(): ComputedRef<LiveStatusView> {
       const stalled = now.value - lastEventAt.value >= STALL_THRESHOLD_MS
       const resolved = resolveStreamingPhase(
         messages.value,
+        tools.value,
         info.isCompacting === true,
         dialogs.value.length > 0,
         stalled

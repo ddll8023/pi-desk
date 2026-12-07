@@ -1,13 +1,13 @@
 <!-- 单条消息：按块展示正文、思考、工具卡、技能卡、压缩卡与计时（单条生成耗时与本轮响应耗时）与本次调用的 token 花销。
      纯过程消息（仅含工具调用或思考且无正文，且不含交付卡片）自动绑定 .chat-message-process，消除多余外层边框与空旷间距，融入一体化执行流；
      含交付卡片的响应即使没有正文也不按过程处理：卡片是成果，头部要保留时间、用量与缓存命中。
-     过程块同样保留用量与缓存命中（只省掉时间与生成耗时）：工具循环里每次模型调用都要能逐块比对，否则很难看出哪次调用拉低了会话累计缓存。
+     过程抽屉内的后续过程块省略独立表头行，将本次调用用量与缓存命中收拢为首项同行右端微标，并以时间线节点呈现，便于比对工具循环里每次调用的缓存命中变化。
      过程块逐项展示：每段 Thinking 折叠成带思维图标、折叠头本地意图摘要与状态胶囊的轻量抽屉（生成中展开微光流动并跟随最新思考，结束后收起），正文按原位置展示并支持流式呼吸打字光标。
      工具调用按块相邻关系归组：连续出现的工具调用合成一个「执行记录」面板，面板内每条仍是一张独立折叠的 ToolCard；
      单条工具不套面板，Thinking 与正文都是分组分界，不会被归进工具面板。
      交付卡片的调用不归组、不进面板：卡片是成果，按消息列铺满展示在所属工具组之后，也不计入面板的调用统计。
      用户消息下方使用细线图标操作栏（回退、复制、修改），AI 回复底部只保留整条回复的复制入口；回退与修改后的重新发送由父级执行。
-     早期轮次的整体收起由 ChatTurnItem 负责，这里只表达单条消息内部每项自己的开合；同一轮内的非首条 AI 消息用紧凑表头，不重复 π 标记与角色名。
+     早期轮次的整体收起由 ChatTurnItem 负责，这里只表达单条消息内部每项自己的开合；同一轮内非过程抽屉的后续 AI 消息用紧凑表头，不重复 π 标记与角色名。
      卡片的手动展开只上报 `userExpand`：消息列表据此停止粘底，展开的内容从摘要行下面长出来而不是把摘要行顶走；收起不上报。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, reactive, ref, useId, watch } from 'vue'
@@ -384,6 +384,22 @@ const cacheHitText = computed(() => {
   return hit === null ? null : `缓存 ${(hit * 100).toFixed(1)}%`
 })
 
+/** 过程流内的单次调用用量与缓存：收拢到首项同行右端，不再单独占一行撑开工具间距。 */
+const inlineProcessMeta = computed(() => {
+  if (!isProcessOnly.value || props.compactHeader !== true) return null
+  const parts = [usageText.value, cacheHitText.value].filter((part): part is string => part !== null)
+  return parts.length === 0 ? null : parts.join(' · ')
+})
+
+function isRowRunning(row: DisplayRow): boolean {
+  if (row.kind === 'tools') return row.blocks.some(b => b.execution?.phase === 'running')
+  if (row.kind === 'block') {
+    if (row.block.kind === 'thinking') return row.block.key === liveThinkingKey.value
+    if (row.block.kind === 'toolcall') return row.block.execution?.phase === 'running'
+  }
+  return false
+}
+
 /** 压缩来源：实时记录带触发原因，历史条目没有原因时按「历史记录」展示。 */
 const compactionOrigin = computed(() => {
   switch (compaction.value?.reason) {
@@ -467,7 +483,7 @@ function onEditKeydown(event: KeyboardEvent): void {
     isUser ? 'chat-message-user' : isCompaction ? 'chat-message-compaction' : 'chat-message-assistant',
     { 'chat-message-process': isProcessOnly }
   ]">
-    <header class="chat-meta" :class="{ 'chat-meta-continued': compactHeader === true, 'chat-meta-process': isProcessOnly }">
+    <header v-if="!(isProcessOnly && compactHeader === true)" class="chat-meta" :class="{ 'chat-meta-continued': compactHeader === true, 'chat-meta-process': isProcessOnly }">
       <span v-if="!isUser && !isCompaction && compactHeader !== true" class="chat-role-mark" aria-hidden="true">π</span>
       <span v-if="compactHeader !== true" class="chat-role">{{ roleLabel }}</span>
       <span v-if="message.time || turnText !== null || (!isUser && !isCompaction)" class="chat-time inline-flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -530,11 +546,21 @@ function onEditKeydown(event: KeyboardEvent): void {
 
     <!-- 响应过程逐项展示：每段思考各自折叠成一行，正文按原位置排在各块之间；
          连续的工具调用归入一个执行记录面板，单条工具仍是一张独立折叠卡。 -->
-    <template v-for="row in displayRows" :key="row.kind === 'block' ? row.block.key : row.key">
+    <template v-for="(row, rowIndex) in displayRows" :key="row.kind === 'block' ? row.block.key : row.key">
+      <div
+        :class="isProcessOnly && compactHeader === true ? [
+          'process-timeline-step',
+          {
+            'is-thinking': row.kind === 'block' && row.block.kind === 'thinking',
+            'is-running': isRowRunning(row)
+          }
+        ] : 'contents'"
+      >
       <!-- 工具组：面板只提供归组与统计，组内每条仍是一张独立折叠的 ToolCard。 -->
       <section v-if="row.kind === 'tools'" class="execution-panel" aria-label="工具执行记录">
         <div class="execution-panel-head">
           <span class="execution-panel-title">执行记录</span>
+          <span v-if="rowIndex === 0 && inlineProcessMeta !== null" class="chat-inline-usage ml-auto">{{ inlineProcessMeta }}</span>
           <span class="execution-panel-stats">{{ groupStats(row.blocks) }}</span>
         </div>
         <template v-for="block in row.blocks" :key="block.key">
@@ -584,6 +610,7 @@ function onEditKeydown(event: KeyboardEvent): void {
             >
               {{ summarizeThinkingIntent(row.block.text) }}
             </span>
+            <span v-if="rowIndex === 0 && inlineProcessMeta !== null" class="chat-inline-usage">{{ inlineProcessMeta }}</span>
             <span v-if="row.block.key === liveThinkingKey" class="chat-thinking-hint">
               <span class="running-wave-bars text-desk-accent" aria-hidden="true"><span></span><span></span><span></span></span>
               思考中
@@ -629,6 +656,7 @@ function onEditKeydown(event: KeyboardEvent): void {
             :history-busy="historyBusy"
             :history-more="historyMore"
             :history-error="historyError"
+            :inline-meta="rowIndex === 0 ? inlineProcessMeta : null"
             @load-more="emit('loadMore')"
             @load-chunk="emit('loadChunk', $event)"
             @user-expand="emit('userExpand')"
@@ -697,6 +725,7 @@ function onEditKeydown(event: KeyboardEvent): void {
           />
         </template>
       </template>
+      </div>
     </template>
 
     <div v-if="isUser && hasUserContent && !editing" class="chat-message-actions" role="group" aria-label="用户消息操作">

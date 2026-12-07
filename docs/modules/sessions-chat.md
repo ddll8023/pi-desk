@@ -131,21 +131,21 @@
 | `src/renderer/src/sessions/components/PromptImageMaterials.vue` | 输入坞内图片附件行：导入、移除、缩略图与独立标注按钮双入口、标注数量展示 |
 | `src/renderer/src/sessions/components/ImageAnnotationPanel.vue` | 左图右说明的独立标注面板、编号双向定位、同步删除与键盘调整入口 |
 | `src/renderer/src/sessions/components/ImageAnnotationCanvas.vue` | 共用原图坐标系的编号与点框叠加层，支持编辑及桌面／手机只读展示，不修改图片像素 |
-| `src/renderer/src/sessions/components/ChatMessageList.vue` | 本地待发送／结果未确认状态及绑定图片标注展示、权威消息交接、历史加载、滚动与布局观察（离底时右下角展示磨砂浮动状态胶囊与「回到最新／回到底部」入口）；发布对话跳转入口并消费顶部栏定位意图；承接工作树隔离任务横幅挂载 |
+| `src/renderer/src/sessions/components/ChatMessageList.vue` | 本地待发送／结果未确认状态及绑定图片标注展示、权威消息交接、历史加载、滚动与布局观察（运行中或刚完成窗口内贴底亦在右下角常驻磨砂状态胶囊，离底时附带「回到最新／回到底部」入口；已有过程消息时不重复显示底部静态运行横幅）；发布对话跳转入口并消费顶部栏定位意图；承接工作树隔离任务横幅挂载 |
 | `src/renderer/src/sessions/components/TaskRunningBorder.vue` | 原版 Lancer SVG 流动运行边框的 Vue 挂载层：在会话处理当前请求、未等待扩展提问时提供非侵入视觉反馈，离屏与减少动态效果时停用 |
-| `src/renderer/src/sessions/components/ChatTurnItem.vue` | 按轮摘要、展开与原文内容、多分支切换，同轮连续的纯过程消息统一收纳为单行工作过程摘要，运行中接入 SVG 运行边框，结束后默认收起以突出最终回答正文；含交付卡片的响应不算纯过程，不进过程抽屉，直接按正文行展示 |
+| `src/renderer/src/sessions/components/ChatTurnItem.vue` | 按轮摘要、展开与原文内容、多分支切换，同轮连续的纯过程消息统一收纳为单行工作过程摘要，运行中折叠头实时透出当前阶段与意图／工具摘要并接入 SVG 运行边框，结束后默认收起以突出最终回答正文；含交付卡片的响应不算纯过程，不进过程抽屉，直接按正文行展示 |
 | `src/renderer/src/sessions/components/TurnBranchSwitcher.vue` | 轮次多分支微型切换器（`‹ 1 / 2 ›`） |
 | `src/renderer/src/sessions/components/WorktreeTaskBanner.vue` | 任务工作区状态底栏、固定目标与审阅合并（支持 Squash 与自动清理）、运行终端关闭确认与放弃删除流程 |
-| `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、纯过程紧凑步骤、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计） |
+| `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、过程抽屉内省略独立表头行的时间线节点与同行右端用量微标、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计） |
 | `src/renderer/src/sessions/components/HistoryLoadSentinel.vue` | 历史加载触发哨兵 |
-| `src/renderer/src/sessions/components/ToolCard.vue` | 单行紧凑展示操作分类徽章、真实工具名、语境化参数与状态耗时胶囊；展开区展示结构化结果卡片、Diff 与调试抽屉，原文按需展开 |
+| `src/renderer/src/sessions/components/ToolCard.vue` | 单行紧凑展示操作分类徽章、真实工具名、语境化参数、可选同行用量微标与状态耗时胶囊；展开区展示结构化结果卡片、Diff 与调试抽屉，原文按需展开 |
 | `src/renderer/src/sessions/components/PresentCard.vue` | 会话内卡片：按固定外壳展示标题（头部带）、字段网格、能力勾选区（浅底面板）与写入范围编辑框（与专家保存契约同一上限，非法项与超限就地报错，留空即只读；更新模式按定义三态回填，靠单选区分不限制／只读／指定路径）、团队草案段（团长单选与成员多选，候选与设置页同一份专家清单，清单外的模型引用按「当前不可用」列出，换团长自动移出成员，引用失效阻止保存）、更新模式编辑面（带目标标识时先读定义回填名称、简介、正文与勾选，字段可直接修改，定义读不到锁定保存）、交付汇总的文件清单（三组相对路径，行内「定位」复用 `desktop:project-entry-reveal`，工作区目标由当前项目与运行实例推导，失败原因就地显示）、记忆候选（条目已落库：默认全选、可编辑类型／标题／正文／规则键与非规则状态，未改动的条目不进保存请求，替代链引用不展示，形式不完整就地标错，保存后锁定编辑）、可折叠正文与主次按钮带；占满消息列做独立展示行，不限宽居中、不套执行面板；技能、MCP 与工具用能力选择器列出候选（候选与基线取自能力候选通道），选受保护工具保持勾选且不可取消，勾选按与编辑对话框同一套规则换算成保存字段；按钮按动作 ID 转发到既有通道（`expert.save` → 专家保存或更新并刷新清单，`team.save` → 团队保存通道并刷新团队面板同源清单，`memory.save` → 候选修订通道 `desktop:memory-save-candidates`（新增并替代原记录），未关联项目按全局记忆落库并就地提示，`copy.text` → 剪贴板），终态与失败原因就地展示；窄容器下字段转纵向堆叠 |
 | `src/renderer/src/sessions/components/ToolResultPreview.vue` | 工具结果的计数口径、命中内容、来源、历史状态与省略提示；只展示投影，不发起额外查询 |
 | `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex、OpenCode Go、Antigravity 账户额度展示、按需读取与手动刷新；Antigravity 段按当前会话模型为 `antigravity-acp` 门控 |
 | `src/renderer/src/sessions/components/MemoryInjectionDialog.vue` | 记忆注入卡片：四个分段（适用偏好、语气风格、常驻约定、当前项目近况）以 tab 切换，点击条目展开摘要，被截断时记录条目按 ID、画像条目按领域、风格条目按 ID 只读取全文 |
 | `src/renderer/src/sessions/components/SessionArtifactsRail.vue` | 会话快照面板：按整个会话聚合状态与回顾（运行态、最后一条回答首段、结束时刻）、计划（宿主会话级 `plan`，标出提交轮次）、产物（`activity.files` 按最近写入轮次降序）、执行活动（分节：技能、扩展工具、子智能体、MCP）与来源（宿主聚合的网页与检索）；不列 shell 命令与环境信息；每条可跳的条目向左侧对应轮发 `requestJump`，产物开编辑器、网页开内置浏览器；分组为空就不渲染该组，分组与摘要全空时整块不渲染；分组标题整行可折叠（箭头 + `aria-expanded`，右侧显示条目数），折叠状态不持久化；面板高度锁在画布内（相对画布容器的 100% 减上下外边距，按视口算会让底边被裁），头部固定、摘要与分组在内部滚动；与右侧文件树面板互斥，右侧面板占列时不渲染，面板收起后开合按会话键存进界面偏好（`artifactsPanelOpenBySession`，上限 50 个会话），收起态只留 34px 竖向入口；画布窄于 1280px（对账列下限 + 面板宽）时整块不渲染，由 WorkspaceView 实测画布宽度决定 |
 | `src/renderer/src/sessions/session-artifacts.ts` | 会话级快照的纯函数派生：输入宿主累计的 `SessionActivity`（含跨轮计划、来源与文件最近写入轮）、全量工具执行、chat-view 轮视图与环境事实；只做排序、映射跳转锚点与拼接展示文本，不重新推导宿主已聚合的事实 |
-| `src/renderer/src/sessions/live-status.ts` | 纯展示层实时阶段与 Thinking 意图摘要派生：基于当前轮消息块、压缩状态、扩展弹窗等待态与末次活动时间映射分阶段状态及停滞提醒，并在本地零 Token 提取英文 Thinking 末段中文意图摘要 |
+| `src/renderer/src/sessions/live-status.ts` | 纯展示层实时阶段与 Thinking 意图摘要派生：基于当前轮消息块、`runtimeStore.tools`（按 `toolCallId` 关联运行中工具）、压缩状态、扩展弹窗等待态与末次活动时间映射分阶段状态及停滞提醒，以 `turn?.startedAt` 为计时基准并在 `conversationKey` 切换时隔离状态，并在本地零 Token 提取英文 Thinking 末段中文意图摘要 |
 | `src/renderer/src/sessions/components/ExtensionDialog.vue` | SDK 扩展交互队列的当前对话 |
 | `src/renderer/src/sessions/components/ExtensionNotificationBar.vue` | 扩展通知展示 |
 | `src/renderer/src/experts/components/ExpertSettingsSection.vue` | 「专家与专家团」插件详情：类型分段筛选与计数（只裁剪列表，不改变页面骨架）、专家与专家团共用一份行模板（类型与内置／自定义／覆盖内置来源由行内徽标表达；专家带能力范围与写入范围摘要、不可用技能与截断警示；专家团带可开团状态、团长与成员显示名）、创建动作跟随筛选（「全部」时并列、「专家」或「专家团」时只留主创建动作）、空态带主按钮、按来源合并的提示条（错误优先于提示）、加载诊断收在展开的折叠分组里且不随筛选裁剪、派生副本、内置专家的编辑（保存为覆盖定义）与「恢复默认」、新建与编辑入口、页尾折叠的默认能力分组、删除确认（删专家时列出引用它的团队） |

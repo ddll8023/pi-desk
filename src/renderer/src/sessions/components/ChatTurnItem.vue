@@ -1,5 +1,5 @@
 <!-- 一轮对话：用户消息始终可见，回答与压缩记录由会话阅读状态控制展开；耗时和用量仅作次要信息。
-     连续的纯过程消息统一默认收拢为一行工作过程摘要，运行中也不铺开工具流水；分组身份固定为首条消息，新增操作不重置手动开合。
+     连续的纯过程消息统一默认收拢为一行工作过程摘要，运行中折叠头实时透出当前阶段与最新思考意图或运行中工具摘要，不铺开工具流水；分组身份固定为首条消息，新增操作不重置手动开合。
      含交付卡片的响应不进过程抽屉：卡片是成果，收进折叠区就变成必须先展开才能点的隐藏项。
      折叠状态不在这里持有：开合由消息列表按会话写入 session-view，本组件只渲染给定状态并发出开合意图，因此定位与状态隔离都在同一处处理。
      卡片的手动展开（思考、工具、技能、压缩摘要）只原样向上转发，滚动位置与跟随仍由消息列表决定。 -->
@@ -12,6 +12,7 @@ import { useExtensionUiStore } from '../stores/extension-ui'
 import HistoryLoadSentinel from './HistoryLoadSentinel.vue'
 import type { ChatMessageView, ChatTurnView } from '../chat-view'
 import { formatDuration, useTickingNow } from '../clock'
+import { summarizeThinkingIntent, useSessionLiveStatus } from '../live-status'
 import { formatTokens } from '../usage-format'
 import ChatMessageItem from './ChatMessageItem.vue'
 import { useSessionBranchStore } from '../stores/session-branch'
@@ -47,6 +48,7 @@ const emit = defineEmits<{
 const sessionBranchStore = useSessionBranchStore()
 const runtime = useRuntimeStore()
 const extension = useExtensionUiStore()
+const liveStatus = useSessionLiveStatus()
 const waitingForQuestion = computed(() => runtime.conversationKey === props.ownerKey && runtime.view.phase === 'ready'
   && extension.runId === runtime.foregroundRunId && extension.runtimeId === runtime.view.snapshot.runtimeId
   && extension.dialogs.length > 0)
@@ -216,7 +218,30 @@ function processActive(group: ResponseGroup): boolean {
   return live.value && responseGroups.value.at(-1)?.key === group.key
 }
 function processGroupTitle(group: ResponseGroup): string {
-  return processActive(group) ? '正在处理当前请求' : '工作过程'
+  if (!processActive(group)) return '工作过程'
+  return liveStatus.value.isActive ? liveStatus.value.label : '正在处理当前请求'
+}
+/** 折叠态下在工作过程头直接透出最新思考意图或当前运行工具参数，避免必须展开才能看到进展。 */
+function processLiveDetail(group: ResponseGroup): string | null {
+  if (!processActive(group) || isProcessGroupOpen(group.key)) return null
+  for (let i = group.messages.length - 1; i >= 0; i -= 1) {
+    const msg = group.messages[i]
+    if (msg === undefined) continue
+    for (let j = msg.blocks.length - 1; j >= 0; j -= 1) {
+      const block = msg.blocks[j]
+      if (block === undefined) continue
+      if (block.kind === 'thinking') {
+        const digest = summarizeThinkingIntent(block.text)
+        if (digest !== null) return digest
+      }
+      if (block.kind === 'toolcall' && block.execution?.phase === 'running') {
+        const subject = block.execution.presentation?.request?.subject
+        if (subject) return subject
+      }
+    }
+  }
+  const count = group.messages.reduce((total, message) => total + message.blocks.filter(block => block.kind === 'toolcall').length, 0)
+  return count > 0 ? `已完成 ${count} 项操作` : null
 }
 function runningBorder(group: ResponseGroup): boolean {
   return props.running === true && props.historyAvailable === true && processActive(group) && !waitingForQuestion.value
@@ -290,12 +315,22 @@ function processGroupStats(messages: readonly ChatMessageView[]): string {
             >
               <TaskRunningBorder v-if="runningBorder(group)" :active="true" :radius="8" />
               <span class="disclosure" :class="{ 'is-open': isProcessGroupOpen(group.key) }" aria-hidden="true"></span>
-              <span class="turn-process-icon" aria-hidden="true">
+              <span v-if="processActive(group)" class="running-wave-bars text-desk-accent" aria-hidden="true">
+                <span></span><span></span><span></span>
+              </span>
+              <span v-else class="turn-process-icon" aria-hidden="true">
                 <svg viewBox="0 0 24 24" class="size-3.5 fill-none stroke-current" stroke-width="2">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
                 </svg>
               </span>
               <span class="turn-process-title" :title="processGroupTitle(group)">{{ processGroupTitle(group) }}</span>
+              <span
+                v-if="processLiveDetail(group) !== null"
+                class="turn-process-live-detail"
+                :title="processLiveDetail(group) ?? undefined"
+              >
+                · {{ processLiveDetail(group) }}
+              </span>
               <span class="turn-process-stats">{{ processActive(group) ? '进行中' : processGroupStats(group.messages) }}</span>
               <span class="turn-process-hint">{{ isProcessGroupOpen(group.key) ? '收起记录' : '查看过程' }}</span>
             </button>

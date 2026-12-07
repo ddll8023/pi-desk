@@ -1014,14 +1014,23 @@
   }
 .turn-process-title {
     min-width: 0;
-    flex: 1;
-    overflow: hidden;
+    flex-shrink: 0;
     color: var(--color-desk-ink);
     font-weight: 500;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
+/* 折叠态下的实时意图或当前工具参数摘要，单行截断不撑开头部高度。 */
+.turn-process-live-detail {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-desk-muted);
+    font-size: var(--text-xs);
+  }
 .turn-process-stats {
+    margin-left: auto;
     flex-shrink: 0;
     color: var(--color-desk-muted);
     font-size: var(--text-2xs);
@@ -1037,8 +1046,8 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    padding: 12px 0 0 18px;
+    gap: 5px;
+    padding: 10px 0 2px 20px;
     border-top: 0;
     background: transparent;
   }
@@ -1047,10 +1056,45 @@
     content: '';
     position: absolute;
     top: 12px;
-    bottom: 0;
+    bottom: 8px;
     left: 8px;
     width: 1px;
-    background: var(--color-desk-line);
+    background: color-mix(in srgb, var(--color-desk-line-strong) 70%, transparent);
+  }
+/* 紧凑时间线步骤节点：替代独立占行的顶部用量行，用节点圆点区分思考与运行中态。 */
+.process-timeline-step {
+    position: relative;
+    min-width: 0;
+  }
+.process-timeline-step::before {
+    content: '';
+    position: absolute;
+    left: -15px;
+    top: 13px;
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--color-desk-surface);
+    border: 1.5px solid var(--color-desk-line-strong);
+  }
+.process-timeline-step.is-thinking::before {
+    border-color: var(--color-desk-accent);
+    background: var(--color-desk-accent-soft);
+  }
+.process-timeline-step.is-running::before {
+    border-color: var(--color-desk-accent);
+    background: var(--color-desk-accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-desk-accent) 20%, transparent);
+  }
+/* 过程流内单次调用的同行右端微标：保留缓存命中与 token 对比，不额外占用垂直行高。 */
+.chat-inline-usage {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--color-desk-muted);
+    opacity: 0.78;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 /* 早期轮次的摘要行：与工具卡同族的低强调卡片，整行可点，展开后仍留在原位当折叠入口。 */
 .chat-turn-summary {
@@ -1199,10 +1243,12 @@
 /* 状态提示与完成标签 */
 .chat-thinking-hint {
     display: inline-flex;
+    flex-shrink: 0;
     align-items: center;
     gap: 0.375rem;
     margin-left: auto;
     font-size: var(--text-2xs);
+    white-space: nowrap;
   }
 .chat-thinking-hint-done {
     padding: 1px 5px;
@@ -2240,6 +2286,9 @@
     box-shadow: var(--shadow-desk-pop), inset 0 1px 0 rgba(255, 255, 255, 0.35);
     font-size: var(--text-xs);
     transition: border-color var(--motion-duration-fast) ease, box-shadow var(--motion-duration-fast) ease;
+  }
+.chat-floating-hud.is-compact-only {
+    padding: 0.3125rem 0.6875rem;
   }
 .chat-floating-hud[data-phase="idle"] {
     padding: 0.25rem;

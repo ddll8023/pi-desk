@@ -4,7 +4,7 @@
      每一轮的用户输入摘要与当前所在轮由这里发布给顶部栏的跳转列表，跳转意图也回到这里执行，滚动与折叠仍只有本组件一处权威。
      渲染与折叠都以轮为单位：当前轮与上一轮始终完整展开，更早的轮次只留用户输入、其后的 AI 回答与过程压成一行摘要（见 ChatTurnItem）；开合状态按会话保存，未手动开合时按是否为最后两轮取默认展开。
      卡片（思考、工具、技能、压缩摘要）的手动展开由子组件上报，收到后停止粘底：摘要行留在原处，内容从它下面长出来，只有外层滚动范围变大。
-     滚动位置仍只由本组件决定，子组件不持有滚动逻辑；离底时在右下角展示控制层磨砂浮动胶囊（运行中或刚完成时呈现实时阶段与计时，其余时段收敛为「回到底部」）。 -->
+     滚动位置仍只由本组件决定，子组件不持有滚动逻辑；运行中或刚完成窗口内贴底亦在右下角常驻磨砂浮动状态胶囊（贴底隐藏「回到最新」按钮），离底时附带「回到最新／回到底部」入口；当前轮已有过程或响应消息时不再重复显示底部静态运行横幅。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -53,8 +53,19 @@ const hudElapsedText = computed(() => (
   liveStatus.value.elapsedMs === null ? null : formatElapsedClock(liveStatus.value.elapsedMs)
 ))
 const showLiveHudDetails = computed(() => (
-  liveStatus.value.isActive || liveStatus.value.phase === 'done' || hudHovering.value && liveStatus.value.phase !== 'idle' && liveStatus.value.phase !== 'ready'
+  liveStatus.value.isActive
+  || liveStatus.value.phase === 'done'
+  || (hudHovering.value && liveStatus.value.phase !== 'idle' && liveStatus.value.phase !== 'ready')
 ))
+/** 贴底时也允许活跃期与刚完成窗口展示右下角状态胶囊，避免未展开工作过程时看不到进度。 */
+const showFloatingHud = computed(() => (
+  !stickToBottom.value || liveStatus.value.isActive || liveStatus.value.phase === 'done'
+))
+/** 当前轮是否已有过程/响应消息；已有时由工作过程头与右下角胶囊承担反馈，不再重复显示底部静态横幅。 */
+const hasCurrentTurnResponses = computed(() => {
+  const lastTurn = turns.value[turns.value.length - 1]
+  return lastTurn !== undefined && lastTurn.responses.length > 0
+})
 const historyIntent = ref(false)
 const activeNavId = ref<string | null>(null)
 /** 跳转与展开定位保持阅读位置，不被程序滚动或内容收缩产生的 scroll 事件重新开启粘底。 */
@@ -915,7 +926,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <div v-if="streaming" role="status" class="chat-running-banner">
+        <div v-if="streaming && !hasCurrentTurnResponses" role="status" class="chat-running-banner">
           <span class="running-wave-bars text-desk-accent" aria-hidden="true">
             <span></span><span></span><span></span>
           </span>
@@ -947,11 +958,12 @@ onBeforeUnmount(() => {
     <WorktreeTaskBanner />
 
     <div
-      v-if="!stickToBottom"
+      v-if="showFloatingHud"
       class="chat-floating-hud-wrap"
     >
       <div
         class="chat-floating-hud"
+        :class="{ 'is-compact-only': stickToBottom }"
         :data-phase="showLiveHudDetails ? liveStatus.phase : 'idle'"
         @mouseenter="hudHovering = true"
         @mouseleave="hudHovering = false"
@@ -966,6 +978,7 @@ onBeforeUnmount(() => {
           <span v-if="hudElapsedText !== null" class="chat-floating-hud-timer">{{ hudElapsedText }}</span>
         </span>
         <AppButton
+          v-if="!stickToBottom"
           variant="compact"
           class="chat-floating-hud-jump"
           @click="jumpToBottom"
