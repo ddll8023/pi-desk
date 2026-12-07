@@ -8,16 +8,15 @@
  * 1. 文件：内置 `read` 算读取，`write` / `edit`（含 `multiedit`、`apply_patch`）算修改；路径取参数摘要里的 path 一类键，
  *    摘要只给规模（路径超长）时回退到参数原文解析。失败的工具不计数——没读到、也没写成；
  *    累计器只收录成功完成的调用，不把进行中或未知结果冒充完成。
- *    写入事实另按轮归组（轮次取该轮用户消息的条目 ID），供回合头展示与延续判定共用；只保留最近若干轮，每轮文件数也封顶。
+ *    写入事实另按轮归组（轮次取该轮用户消息的条目 ID），供回合头展示；只保留最近若干轮，每轮文件数也封顶。
  * 2. Skill：用户消息里 Pi 展开的 `/skill:<名称>` 块（显式调用），以及模型读取技能文件 `SKILL.md`
  *    的完整上下文证据，以及宿主注入的审计证据。三者分别标注，不把读取请求冒充加载。
  * 3. MCP：`mcp__<服务器>__<工具>` 形式的工具名按服务器归并；三个 MCP 资源工具不属于任何具体服务器，
  *    单独归到一行，不猜测它们连的是哪个服务器。
  * 4. 插件：既不是内置工具、也不是 MCP 工具的工具名按扩展工具统计。投影里没有「工具属于哪个扩展文件」
  *    的信息，因此只报工具名与次数，不编造来源扩展。
- * 5. 待办清单：只记**当前轮** `todo_write` 的清单，同样以事件结果即时记录并按调用 ID 去重；
- *    新一轮用户消息出现即清空，列表跨过本轮用户消息后不再算数，因此恢复会话不依赖重放。
- * 6. 延续判定：由宿主在用户轮次开始时算好写入，按该轮用户消息的条目 ID 归档；属本轮临时事实，不进检查点。
+ * 5. 待办清单：会话级计划跨轮保留，只由最近一次 `todo_write` 的结果替换；同样以事件结果即时记录并按调用 ID 去重，
+ *    迟到的旧轮结果不覆盖当前计划，提交该计划的轮次记在 `turnEntryId`。
  *
  * 日志累计与实时工具状态分别维护：实时状态只补充展示，检查点只导出已进入官方分支的轻量事实。
  * 同一 SDK manager 内确认连续追加后只折叠新增条目；跨来源恢复核对完整前缀摘要，不能只比较末条 ID。
@@ -27,7 +26,7 @@ import { createHash } from 'node:crypto'
 import type { SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { ToolArgSummaryEntry, ToolExecution, SkillActivitySource, SessionActivity,
   SessionFileActivity, SessionSkillActivity, SessionMcpActivity, SessionPluginActivity,
-  SessionTurnFiles, SessionPlanList, SessionSourceRef, SessionContinuation } from '../../shared/runtime-api'
+  SessionTurnFiles, SessionPlanList, SessionSourceRef } from '../../shared/runtime-api'
 import { TODO_TOOL_NAME, parseTodoListDetails } from '../todo-list'
 import { TEAM_BOARD_TOOL_NAME, parseTeamBoardDetails } from '../../shared/team-board-api'
 import type { TeamBoard } from '../../shared/team-board-api'
@@ -138,7 +137,6 @@ export interface SessionActivityCache {
     tools: readonly ToolExecution[],
     projectPath: string | null,
     turnOf: (toolCallId: string) => string | null,
-    judgements: ReadonlyMap<string, SessionContinuation>,
     sourceOf: (toolCallId: string) => ActivitySourceArg | null
   ): SessionActivity
 }
@@ -335,7 +333,7 @@ export function createSessionActivityCache(): SessionActivityCache {
   let toolEntries = new Map<string, { readonly source: ToolExecution; readonly facts: ToolFacts }>()
 
   return {
-    derive(commands, tools, projectPath, turnOf, judgements, sourceOf) {
+    derive(commands, tools, projectPath, turnOf, sourceOf) {
       const files = new Map<string, FileBucket>()
       // 轮次改动：外层键是轮次身份，内层键是路径键；只收写入事实。
       const turnFiles = new Map<string, Map<string, { label: string; writes: number }>>()
@@ -448,10 +446,6 @@ export function createSessionActivityCache(): SessionActivityCache {
         .map(([toolName, count]) => ({ toolName, count }))
         .sort(byCountThenName(item => item.toolName))
 
-      // 有判定但没有写入的轮次也要出现在列表里：否则回合头的判定行不会显示。
-      for (const turnEntryId of judgements.keys()) {
-        if (!turnFiles.has(turnEntryId)) turnFiles.set(turnEntryId, new Map())
-      }
       const turnRows: SessionTurnFiles[] = [...turnFiles.entries()]
         .slice(-TURN_FILES_MAX_TURNS)
         .map(([turnEntryId, perTurn]) => {
@@ -460,7 +454,6 @@ export function createSessionActivityCache(): SessionActivityCache {
             .sort((left, right) => right.writes - left.writes || left.label.localeCompare(right.label, 'zh-Hans-CN'))
           return {
             turnEntryId,
-            judgement: judgements.get(turnEntryId) ?? null,
             files: rows.slice(0, TURN_FILES_MAX_PER_TURN),
             truncated: rows.length > TURN_FILES_MAX_PER_TURN
           }
@@ -477,7 +470,6 @@ export function createSessionActivityCache(): SessionActivityCache {
         sources: sources.slice(-SOURCE_ROWS_MAX),
         teamBoard: null,
         teamRuns: [],
-        continuation: null,
         fileCount: fileRows.length,
         skillCount: skillRows.length,
         mcpCount: mcpRows.length,
@@ -549,15 +541,6 @@ export class ActivityProjection {
   private sourceByTool = new Map<string, ActivitySourceArg>()
   private teamBoard: TeamBoard | null = null
   private teamRuns: TeamMemberRun[] = []
-  /**
-   * 待绑定的延续判定：宿主在用户轮次开始前算出，此时该轮用户消息尚未进入分支，
-   * 等到它出现时再按条目 ID 归档；因此暂存一份，不直接对外展示。
-   */
-  private pendingContinuation: SessionContinuation | null = null
-  /** 已判定的轮次；只看展示，不进检查点，重开会话后不重放旧判定。 */
-  private judgementByTurn = new Map<string, SessionContinuation>()
-  /** 最近一次已归档的判定；坞上一行提示用它，与按轮结论同源。 */
-  private continuation: SessionContinuation | null = null
   private evidence = new Set<string>()
   private cache = createSessionActivityCache()
   private incomplete = false
@@ -656,13 +639,12 @@ export class ActivityProjection {
     }
     const derived = this.cache.derive(this.commands, [...tools.values()].filter(tool => tool.phase === 'succeeded'),
       projectPath, toolCallId => this.turnByTool.get(toolCallId) ?? null,
-      this.judgementByTurn, toolCallId => this.sourceByTool.get(toolCallId) ?? null)
+      toolCallId => this.sourceByTool.get(toolCallId) ?? null)
     const skills = [...derived.skills, ...this.skills.values()].sort(byCountThenName(item => item.name))
     this.view = { ...derived, skills, skillCount: skills.length,
       plan: this.plan,
       teamBoard: this.teamBoard,
       teamRuns: this.teamRuns,
-      continuation: this.continuation,
       incomplete: this.incomplete,
       empty: derived.files.length === 0 && skills.length === 0 && derived.mcp.length === 0
         && derived.plugins.length === 0 }
@@ -703,9 +685,6 @@ export class ActivityProjection {
     this.plan = null
     this.teamBoard = null
     this.teamRuns = []
-    this.pendingContinuation = null
-    this.judgementByTurn.clear()
-    this.continuation = null
     this.cache = createSessionActivityCache()
     this.incomplete = false
     this.savedState = null
@@ -748,12 +727,6 @@ export class ActivityProjection {
       if (this.currentTurn !== id) {
         this.currentTurn = id
         // 新一轮出现只重排有轮的临时事实；会话级计划跨轮保留，不在这里清。
-        // 新轮次出现才把暂存判定归档：此刻该轮条目 ID 才真实存在。
-        if (this.pendingContinuation !== null) {
-          this.judgementByTurn.set(id, this.pendingContinuation)
-          this.continuation = this.pendingContinuation
-          this.pendingContinuation = null
-        }
         this.dirty = true
       }
       const text = typeof message.content === 'string' ? message.content : content
@@ -764,14 +737,6 @@ export class ActivityProjection {
       this.commands.push({ id, name: skill.name, location: skill.location === '' ? null : skill.location })
       this.dirty = true
     }
-  }
-
-  /**
-   * 暂存本轮延续判定。调用发生在该轮用户消息进入分支之前，因此不能立刻挂到轮次上；
-   * `message()` 遇到新的用户条目时按条目 ID 归档。
-   */
-  setPendingContinuation(value: SessionContinuation | null): void {
-    this.pendingContinuation = value
   }
 
   /** 会话级计划：只认本工具的结果，迟到旧轮的结果不覆盖当前计划。 */

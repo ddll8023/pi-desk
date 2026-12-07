@@ -107,12 +107,7 @@
     position: relative;
     flex: none;
   }
-/* 延续判定行：坞上方一行淡文本，不占按钮位置；只在有结论时渲染。 */
-.prompt-continuation {
-    @apply mb-1.5 text-2xs;
-    color: var(--color-desk-muted);
-  }
-/* 专家失效行：与判定行同位置，但用警示色——它意味着当前这一轮的角色定义没进去。 */
+/* 专家失效行：用警示色——它意味着当前这一轮的角色定义没进去。 */
 .prompt-expert-stale {
     @apply mb-1.5 text-2xs;
     color: var(--color-desk-warning);

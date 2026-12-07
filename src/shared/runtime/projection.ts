@@ -376,8 +376,6 @@ export interface SessionTurnFiles {
   readonly turnEntryId: string
   readonly files: readonly { readonly key: string; readonly label: string; readonly writes: number }[]
   readonly truncated: boolean
-  /** 该轮输入的延续判定；只在有结论时带出，无结论为 null。 */
-  readonly judgement: SessionContinuation | null
 }
 
 export interface SessionTodoItem {
@@ -405,15 +403,6 @@ export interface SessionSourceRef {
   readonly turnEntryId: string | null
 }
 
-/**
- * 本轮输入的延续判定结论：宿主在用户轮次开始时算一次，不进日志、不改历史轮次。
- * 无结论时为 null，表示两个确定性信号都给不出判断。
- */
-export interface SessionContinuation {
-  readonly verdict: 'continuation' | 'new_task'
-  readonly signal: 'wording' | 'file-reference'
-}
-
 export interface SessionActivity {
   readonly files: readonly SessionFileActivity[]
   readonly skills: readonly SessionSkillActivity[]
@@ -423,10 +412,7 @@ export interface SessionActivity {
   readonly skillCount: number
   readonly mcpCount: number
   readonly pluginCount: number
-  /**
-   * 按轮归组的改动事实：只含有写入的轮次，并保留最近若干轮（上限由宿主聚合处封顶）。
-   * 回合头展示与延续判定共用这一份口径，渲染端不自行汇总工具条目。
-   */
+  /** 按轮归组的改动事实：只含有写入的轮次，并保留最近若干轮（上限由宿主聚合处封顶）。 */
   readonly turns: readonly SessionTurnFiles[]
   /** 会话级计划：跨轮保留，最近一次 `todo_write` 替换；从未提交过时为 null。 */
   readonly plan: SessionPlanList | null
@@ -442,8 +428,6 @@ export interface SessionActivity {
    * 按时间先后排列，超过上限时丢最早的；非团队会话为空数组。
    */
   readonly teamRuns: readonly TeamMemberRun[]
-  /** 最近一次延续判定；坞上一行提示用它，按轮的同一结论也挂在 `turns[].judgement` 上。 */
-  readonly continuation: SessionContinuation | null
   readonly empty: boolean
   /** SDK嵌套记录曾省略调用或参数，恢复时无法凭空补全。 */
   readonly incomplete?: boolean

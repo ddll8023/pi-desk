@@ -788,10 +788,7 @@ export function isSessionActivity(value: unknown): value is SessionActivity {
     && Array.isArray(value.turns) && value.turns.length <= 50 && value.turns.every(row => isRecord(row)
       && typeof row.turnEntryId === 'string' && row.turnEntryId !== '' && typeof row.truncated === 'boolean'
       && Array.isArray(row.files) && row.files.length <= 20 && row.files.every(file => isRecord(file)
-        && typeof file.key === 'string' && typeof file.label === 'string' && isCount(file.writes))
-      && (row.judgement === null || (isRecord(row.judgement)
-        && ['continuation', 'new_task'].includes(String(row.judgement.verdict))
-        && ['wording', 'file-reference'].includes(String(row.judgement.signal)))))
+        && typeof file.key === 'string' && typeof file.label === 'string' && isCount(file.writes)))
     && (value.plan === null || (isRecord(value.plan) && todoItems(value.plan.items)
       && optionalTurn(value.plan.turnEntryId)))
     && Array.isArray(value.sources) && value.sources.length <= 50 && value.sources.every(row => isRecord(row)
@@ -804,10 +801,6 @@ export function isSessionActivity(value: unknown): value is SessionActivity {
     && value.teamRuns.every(run => isRecord(run) && typeof run.itemId === 'string'
       && typeof run.memberExpertId === 'string'
       && ['running', 'completed', 'failed', 'cancelled'].includes(String(run.status)))
-
-    && (value.continuation === null || (isRecord(value.continuation)
-      && ['continuation', 'new_task'].includes(String(value.continuation.verdict))
-      && ['wording', 'file-reference'].includes(String(value.continuation.signal))))
     && ['fileCount', 'skillCount', 'mcpCount', 'pluginCount'].every(key => isCount(value[key]))
     && typeof value.empty === 'boolean'
     && (value.incomplete === undefined || typeof value.incomplete === 'boolean')
