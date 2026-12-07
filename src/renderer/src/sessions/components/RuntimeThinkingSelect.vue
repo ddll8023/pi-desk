@@ -7,6 +7,7 @@ import { useRuntimeStore } from '../stores/runtime'
 import { useSessionStore } from '../stores/session'
 import { useSessionViewStore } from '../stores/session-view'
 import AppSelect from '../../ui/AppSelect.vue'
+import { THINKING_LABELS as LEVEL_LABELS, useModelTuningStore } from '../../providers/stores/model-tuning'
 
 const props = withDefaults(defineProps<{
   /** 新会话草稿阶段也展示预读档位。 */
@@ -22,16 +23,11 @@ const {
   view, modelPreviewView, piDefaultModel, thinkingLevelView, thinkingLevel, availableThinkingLevels
 } = storeToRefs(runtimeStore)
 
-/** 档位中文名；取值与契约白名单一一对应，未列出的档位不渲染。 */
-const LEVEL_LABELS: Readonly<Record<ThinkingLevel, string>> = {
-  off: '关闭',
-  minimal: '最小',
-  low: '低',
-  medium: '中',
-  high: '高',
-  xhigh: '极高',
-  max: '最大'
-}
+const tuning = useModelTuningStore()
+const inherit = 'inherit'
+watch(() => props.newConversation, isNew => {
+  if (isNew) void tuning.refreshThinking()
+}, { immediate: true })
 
 const ready = computed(() => !props.newConversation && view.value.phase === 'ready')
 const identity = computed(() => ready.value && view.value.phase === 'ready'
@@ -67,7 +63,13 @@ const pendingLabel = computed(() => {
 })
 const accessibilityLabel = computed(() => `思考程度：${pendingLabel.value ?? currentLabel.value}`)
 const groups = computed(() => [{
-  options: levels.value.map(level => ({ value: level, label: LEVEL_LABELS[level] }))
+  options: [
+    ...(props.newConversation && levels.value.length > 1 ? [{
+      value: inherit,
+      label: selectedLevel.value === null && currentLevel.value !== null ? `跟随设置（${currentLabel.value}）` : '跟随设置'
+    }] : []),
+    ...levels.value.map(level => ({ value: level, label: LEVEL_LABELS[level] }))
+  ]
 }])
 const sessionChanging = computed(() => sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt)
 /** 切换失败的原因；成功与进行中都不给文案，胶囊宽度因此不随反馈变化。 */
@@ -107,6 +109,10 @@ watch(() => [props.newConversation, draftLevels.value, selectedLevel.value] as c
 /** 草稿只记录手选；绑定之后按运行态切换，并允许更正尚未发送的首发选择。 */
 function chooseLevel(value: string): void {
   if (disabledReason.value !== null) return
+  if (props.newConversation && value === inherit) {
+    sessionViewStore.updateFirstSelection({ thinkingLevel: null })
+    return
+  }
   const level = levels.value.find(candidate => candidate === value)
   if (level === undefined) return
   if (props.newConversation || sessionViewStore.currentFirstSelection !== null) {
@@ -122,9 +128,9 @@ function chooseLevel(value: string): void {
       id="runtime-thinking-select"
       label="思考程度"
       :groups="groups"
-      :model-value="selectedLevel ?? currentLevel ?? ''"
+      :model-value="selectedLevel ?? (newConversation && levels.length > 1 ? inherit : currentLevel ?? '')"
       :empty-label="currentLabel"
-      :trigger-label="pendingLabel"
+      :trigger-label="pendingLabel ?? (newConversation && selectedLevel === null ? currentLabel : undefined)"
       selected-meta="思考"
       :disabled="disabledReason !== null"
       :title="`${accessibilityLabel}；${errorMessage ?? disabledReason ?? '点击切换'}`"

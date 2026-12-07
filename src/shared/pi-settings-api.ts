@@ -1,14 +1,14 @@
 /**
  * Pi 设置（Pi 的 `<agent-dir>/settings.json`）的受限 IPC 契约：默认模型（`defaultProvider`/`defaultModel`）
- * 与按模型覆盖的压缩预留（`compaction.modelOverrides`）。只定义固定通道、结果形状、长度边界与跨进程
+ * 与按模型覆盖的思考档位（`modelThinkingLevels`）、压缩预留（`compaction.modelOverrides`）。只定义固定通道、结果形状、长度边界与跨进程
  * 响应校验，不含任何凭据内容。
  *
- * 边界：桌面端只读写这三处键，settings.json 的其他键（主题、包声明、思考等级、全局压缩值等）一律原样保留；
+ * 边界：桌面端只读写上述键，settings.json 的其他键（主题、包声明、全局思考档位、全局压缩值等）一律原样保留；
  * 具体文件读写与并发防护在主进程的 `PiSettingsManager`，本契约只描述页面能看到的结果。
  */
 import type { DesktopErrorCode } from './desktop-api'
-import type { ModelIdentity } from './runtime-api'
-import { isModelIdentity } from './runtime-api'
+import type { ModelIdentity, ThinkingLevel } from './runtime-api'
+import { isModelIdentity, isThinkingLevel } from './runtime-api'
 
 /** 零参数：读取 Pi 的默认模型；settings.json 没有设置时为 null。 */
 export const PI_SETTINGS_GET_DEFAULT_MODEL_CHANNEL = 'desktop:pi-settings-get-default-model'
@@ -32,7 +32,32 @@ export type PiDefaultModelResult =
   | { readonly ok: true; readonly data: ModelIdentity | null }
   | { readonly ok: false; readonly error: PiDefaultModelError }
 
+export const PI_SETTINGS_GET_THINKING_CHANNEL = 'desktop:pi-settings-get-model-thinking'
+export const PI_SETTINGS_SET_THINKING_CHANNEL = 'desktop:pi-settings-set-model-thinking'
+
+export type PiModelThinkingSnapshot = Readonly<Record<string, ThinkingLevel>>
+export type PiModelThinkingResult =
+  | { readonly ok: true; readonly data: PiModelThinkingSnapshot }
+  | { readonly ok: false; readonly error: PiDefaultModelError }
+export interface PiModelThinkingRequest extends ModelIdentity {
+  readonly level: ThinkingLevel | null
+}
+
+export function isPiModelThinkingRequest(value: unknown): value is PiModelThinkingRequest {
+  return isRecord(value) && Object.keys(value).every(key => ['provider', 'modelId', 'level'].includes(key))
+    && isBoundedIdentifier(value.provider) && !value.provider.includes('/') && isBoundedIdentifier(value.modelId)
+    && (value.level === null || isThinkingLevel(value.level))
+}
+
+export function isPiModelThinkingResult(value: unknown): value is PiModelThinkingResult {
+  if (!isRecord(value)) return false
+  if (value.ok === false) return isPiDefaultModelResult(value)
+  return value.ok === true && isRecord(value.data) && Object.values(value.data).every(isThinkingLevel)
+}
+
 export interface PiSettingsApi {
+  readonly getPiModelThinking: () => Promise<PiModelThinkingResult>
+  readonly setPiModelThinking: (request: PiModelThinkingRequest) => Promise<PiModelThinkingResult>
   /** 读取 Pi 的默认模型；不启动 Runtime，也不修改任何文件。 */
   readonly getPiDefaultModel: () => Promise<PiDefaultModelResult>
   /** 写入 Pi 的默认模型；settings.json 的其他键原样保留。 */

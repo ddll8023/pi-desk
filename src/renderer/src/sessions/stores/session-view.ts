@@ -351,7 +351,11 @@ export const useSessionViewStore = defineStore('session-view', () => {
   function updateFirstSelection(patch: Partial<FirstPromptSelection>): void {
     const selectionKey = workspace.firstPromptSelectionKey
     if (selectionKey === null) return
-    const next = { ...(firstSelections.get(selectionKey) ?? { model: null, thinkingLevel: null }), ...patch }
+    const current = firstSelections.get(selectionKey) ?? { model: null, thinkingLevel: null }
+    const modelChanged = patch.model !== undefined && (
+      patch.model?.provider !== current.model?.provider || patch.model?.modelId !== current.model?.modelId
+    )
+    const next = { ...current, ...(modelChanged ? { thinkingLevel: null } : {}), ...patch }
     if (next.model === null && next.thinkingLevel === null) firstSelections.delete(selectionKey)
     else firstSelections.set(selectionKey, next)
   }

@@ -1,11 +1,11 @@
 /**
  * Pi 设置的唯一读写者：读写 Pi 的 `<agent-dir>/settings.json` 里的 `defaultProvider`、
- * `defaultModel` 与按模型覆盖的压缩预留（`compaction.modelOverrides`），并把结果投影成页面契约
+ * `defaultModel`、`modelThinkingLevels` 与按模型覆盖的压缩预留，并把结果投影成页面契约
  * （`shared/pi-settings-api.ts`）。
  *
  * 边界：
- * - 只处理顶层 `defaultProvider`、`defaultModel` 与 `compaction.modelOverrides` 三处。settings.json 的其他键
- *   （主题、包声明、思考等级、全局压缩值、changelog 版本等）一律原样保留；不读也不写 Pi 的其他配置文件
+ * - 只处理 `defaultProvider`、`defaultModel`、`modelThinkingLevels` 与 `compaction.modelOverrides`。其他键
+ *   （主题、包声明、全局思考档位和全局压缩值等）一律原样保留；不读也不写 Pi 的其他配置文件
  *   （`models.json`、`auth.json`、`mcp.json`）。
  * - 写入是同目录临时文件加改名替换；写入前比对上次读盘记录的文件标识，磁盘被其他写入者
  *   （例如 Pi 进程自己）改过就放弃本次保存，不用过期内容覆盖它。新文件沿用原文件的权限位。
@@ -16,11 +16,14 @@
  */
 import { chmod, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import type { ModelIdentity } from '../../shared/runtime-api'
+import type { ModelIdentity, ThinkingLevel } from '../../shared/runtime-api'
+import { isThinkingLevel } from '../../shared/runtime-api'
 import type {
   PiCompactionModelOverride,
   PiCompactionSnapshot,
-  PiDefaultModelErrorCode
+  PiDefaultModelErrorCode,
+  PiModelThinkingRequest,
+  PiModelThinkingSnapshot
 } from '../../shared/pi-settings-api'
 import { FileLockError, withFileLock } from '../shared/file-lock'
 import { getPiAgentDir } from '../shared/pi-paths'
@@ -130,6 +133,41 @@ export class PiSettingsManager {
       })
     })
     return { provider: model.provider, modelId: model.modelId }
+  }
+
+  /** 只投影 Pi 能识别的档位；写入时原样保留其他模型的条目。 */
+  private modelThinkingSnapshot(): PiModelThinkingSnapshot {
+    const levels = this.parsed?.modelThinkingLevels
+    return isRecord(levels)
+      ? Object.fromEntries<ThinkingLevel>(Object.entries(levels).flatMap(([key, level]) =>
+        isThinkingLevel(level) ? [[key, level] as const] : [])) : {}
+  }
+
+  async getModelThinking(): Promise<PiModelThinkingSnapshot> {
+    await this.read()
+    if (this.parseError !== null) throw new PiSettingsError('INTERNAL_ERROR', this.parseError)
+    return this.modelThinkingSnapshot()
+  }
+
+  async setModelThinking({ provider, modelId, level }: PiModelThinkingRequest): Promise<PiModelThinkingSnapshot> {
+    return this.withLock(async () => {
+      await this.read()
+      this.requireWritable()
+      const next = { ...this.parsed }
+      const configured = next.modelThinkingLevels
+      if (configured !== undefined && !isRecord(configured)) {
+        throw new PiSettingsError('INVALID_REQUEST', 'modelThinkingLevels 格式无效，未保存。')
+      }
+      const levels = { ...configured }
+      const key = `${provider}/${modelId}`
+      if (level === null && !Object.hasOwn(levels, key)) return this.modelThinkingSnapshot()
+      if (level === null) delete levels[key]
+      else levels[key] = level
+      if (isEmptyRecord(levels)) delete next.modelThinkingLevels
+      else next.modelThinkingLevels = levels
+      await this.persist(next)
+      return this.modelThinkingSnapshot()
+    })
   }
 
   /**

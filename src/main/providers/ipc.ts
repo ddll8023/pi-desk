@@ -54,9 +54,12 @@ import {
   PI_SETTINGS_SET_COMPACTION_CHANNEL,
   PI_SETTINGS_SET_DEFAULT_MODEL_CHANNEL,
   isPiCompactionSetRequest,
-  isPiDefaultModelSetRequest
+  isPiDefaultModelSetRequest,
+  PI_SETTINGS_GET_THINKING_CHANNEL,
+  PI_SETTINGS_SET_THINKING_CHANNEL,
+  isPiModelThinkingRequest
 } from '../../shared/pi-settings-api'
-import type { PiCompactionResult, PiDefaultModelResult } from '../../shared/pi-settings-api'
+import type { PiCompactionResult, PiDefaultModelResult, PiModelThinkingResult } from '../../shared/pi-settings-api'
 import { ModelsConfigError } from './models-config-manager'
 import { PiSettingsError } from './pi-settings-manager'
 import { handle, isBoundedIdentifier } from '../ipc/dispatch'
@@ -120,6 +123,27 @@ export function authRefreshModelsFailure(code: AuthErrorCode, message: string, d
 
 /** Pi 默认模型（settings.json）的读写；零参读取，写入只接受一个合法模型身份。 */
 export function registerPiSettingsHandlers(pageUrl: string): void {
+  handle(PI_SETTINGS_GET_THINKING_CHANNEL, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PiModelThinkingResult> => {
+    if (!isTrustedCaller(event, pageUrl)) return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+    if (args.length !== 0) return { ok: false, error: { code: 'INVALID_REQUEST', message: '读取思考设置不接受参数。' } }
+    try {
+      return { ok: true, data: await piSettingsManager.getModelThinking() }
+    } catch (error) {
+      return { ok: false, error: { code: 'INTERNAL_ERROR', message: error instanceof PiSettingsError ? error.message : '无法读取模型思考设置。' } }
+    }
+  })
+  handle(PI_SETTINGS_SET_THINKING_CHANNEL, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PiModelThinkingResult> => {
+    if (!isTrustedCaller(event, pageUrl)) return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+    if (args.length !== 1 || !isPiModelThinkingRequest(args[0])) {
+      return { ok: false, error: { code: 'INVALID_REQUEST', message: '模型或思考档位格式不正确。' } }
+    }
+    try {
+      return { ok: true, data: await piSettingsManager.setModelThinking(args[0]) }
+    } catch (error) {
+      return { ok: false, error: error instanceof PiSettingsError ? { code: error.code, message: error.message }
+        : { code: 'INTERNAL_ERROR', message: '无法保存模型思考设置。' } }
+    }
+  })
   handle(
     PI_SETTINGS_GET_DEFAULT_MODEL_CHANNEL,
     async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PiDefaultModelResult> => {

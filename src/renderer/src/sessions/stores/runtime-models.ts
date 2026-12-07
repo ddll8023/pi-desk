@@ -6,7 +6,7 @@
 import { computed, ref } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import type { PreferencesError } from '../../../../shared/preferences-api'
-import { THINKING_LEVELS } from '../../../../shared/runtime-api'
+import { useModelTuningStore } from '../../providers/stores/model-tuning'
 import type {
   AgentCapabilities,
   ModelIdentity,
@@ -194,23 +194,12 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
       ?.availableThinkingLevels ?? null
   }
 
-  /** 沿用预读会话的当前档位；切换到不支持该档位的模型时按 SDK 的 clamp 顺序选最近可用项。 */
+  /** 草稿只显示本模型已保存且仍可选的默认档位，不借用其他模型的预读运行值。 */
   function previewThinkingLevel(identity: ModelIdentity | null): ThinkingLevel | null {
-    const preview = modelPreviewView.value
     const levels = previewThinkingLevels(identity)
-    if (identity === null || preview.phase !== 'ready' || levels === null || levels.length === 0) return null
-    const current = preview.data.defaultThinkingLevel
-    if (current === null || levels.includes(current)) return current
-    const sourceIndex = THINKING_LEVELS.indexOf(current)
-    for (let index = sourceIndex; index < THINKING_LEVELS.length; index += 1) {
-      const candidate = THINKING_LEVELS[index]
-      if (candidate !== undefined && levels.includes(candidate)) return candidate
-    }
-    for (let index = sourceIndex - 1; index >= 0; index -= 1) {
-      const candidate = THINKING_LEVELS[index]
-      if (candidate !== undefined && levels.includes(candidate)) return candidate
-    }
-    return levels[0] ?? null
+    if (identity === null || levels === null) return null
+    const level = useModelTuningStore().thinkingDefaults[`${identity.provider}/${identity.modelId}`]
+    return level !== undefined && levels.includes(level) ? level : null
   }
 
   /** 离开预读阶段或切换项目时使迟到结果失效。 */

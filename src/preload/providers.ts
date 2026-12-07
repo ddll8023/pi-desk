@@ -9,7 +9,10 @@ import {
   PI_SETTINGS_SET_DEFAULT_MODEL_CHANNEL,
   isPiCompactionResult,
   isPiCompactionSetRequest,
-  isPiDefaultModelResult
+  isPiDefaultModelResult,
+  PI_SETTINGS_GET_THINKING_CHANNEL,
+  PI_SETTINGS_SET_THINKING_CHANNEL,
+  isPiModelThinkingResult
 } from '../shared/pi-settings-api'
 import {
   MODELS_CONFIG_DELETE_PROVIDER_CHANNEL,
@@ -25,7 +28,7 @@ import {
   isModelsConfigSetOverrideRequest
 } from '../shared/models-config-api'
 import { AUTH_CODEX_USAGE_CHANNEL, AUTH_OPENCODE_USAGE_CHANNEL, isAuthOpencodeUsageResult, isAuthCodexUsageResult, AUTH_FLOW_EVENT, AUTH_LOGIN_CANCEL_CHANNEL, AUTH_LOGIN_RESPOND_CHANNEL, AUTH_LOGIN_START_CHANNEL, AUTH_LOGOUT_CHANNEL, AUTH_OPEN_URL_CHANNEL, AUTH_REFRESH_MODELS_CHANNEL, AUTH_STATUS_CHANNEL, isAuthFlowResult, isAuthFlowSnapshot, isAuthLogoutResult, isAuthRefreshModelsResult, isAuthStatusResult } from '../shared/auth-api'
-import type { PiCompactionResult, PiCompactionSetRequest, PiDefaultModelResult } from '../shared/pi-settings-api'
+import type { PiCompactionResult, PiCompactionSetRequest, PiDefaultModelResult, PiModelThinkingRequest, PiModelThinkingResult } from '../shared/pi-settings-api'
 import type {
   ModelsConfigDeleteRequest,
   ModelsConfigFetchEndpointModelsRequest,
@@ -64,7 +67,20 @@ function invalidAuthRefreshModelsResponse(): AuthRefreshModelsResult {
   return { ok: false, error: { code: 'INVALID_RESPONSE', message: '桌面接口返回了无法识别的模型刷新结果。', detail: null } }
 }
 
+function decodeModelThinking(response: unknown): PiModelThinkingResult {
+  return isPiModelThinkingResult(response) ? response : {
+    ok: false, error: { code: 'INVALID_RESPONSE', message: '无法识别模型思考设置。' }
+  }
+}
+
 export const providersApi = {
+  async getPiModelThinking(): Promise<PiModelThinkingResult> {
+    return decodeModelThinking(await ipcRenderer.invoke(PI_SETTINGS_GET_THINKING_CHANNEL))
+  },
+
+  async setPiModelThinking({ provider, modelId, level }: PiModelThinkingRequest): Promise<PiModelThinkingResult> {
+    return decodeModelThinking(await ipcRenderer.invoke(PI_SETTINGS_SET_THINKING_CHANNEL, { provider, modelId, level }))
+  },
   async getPiDefaultModel(): Promise<PiDefaultModelResult> {
     const response: unknown = await ipcRenderer.invoke(PI_SETTINGS_GET_DEFAULT_MODEL_CHANNEL)
     return isPiDefaultModelResult(response) ? response : {

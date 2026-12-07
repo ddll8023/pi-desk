@@ -1,5 +1,8 @@
 <!-- 单模型检视栏：并列展示目录定义、本地容量/压缩参数与对话页可见性；配置写入仍交给各自 Store。 -->
 <script setup lang="ts">
+import { computed, onMounted } from 'vue'
+import AppSelect from '../../ui/AppSelect.vue'
+import { THINKING_LABELS, useModelTuningStore } from '../stores/model-tuning'
 import type { ModelSummary } from '../../../../shared/runtime-api'
 import AppButton from '../../ui/AppButton.vue'
 import ProviderContextWindowSection from './ProviderContextWindowSection.vue'
@@ -14,6 +17,29 @@ const props = defineProps<{
   readonly displayError: string | null
   readonly configBusy: boolean
 }>()
+
+const tuning = useModelTuningStore()
+const inherit = 'inherit'
+const levels = computed(() => props.model?.availableThinkingLevels)
+const savedThinking = computed(() => props.model === null ? undefined
+  : tuning.thinkingDefaults[`${props.model.provider}/${props.model.id}`])
+const thinkingOptions = computed(() => [{ options: [
+  { value: inherit, label: '不覆盖默认' },
+  ...((levels.value?.length ?? 0) > 1 ? levels.value ?? [] : [])
+    .map(level => ({ value: level, label: THINKING_LABELS[level] }))
+] }])
+const thinkingInvalid = computed(() => savedThinking.value !== undefined && levels.value !== undefined
+  && !levels.value.includes(savedThinking.value))
+
+function chooseThinking(value: string): void {
+  const model = props.model
+  if (model === null) return
+  const level = value === inherit ? null : levels.value?.find(item => item === value)
+  if (level === undefined) return
+  void tuning.saveThinking({ provider: model.provider, modelId: model.id, level })
+}
+
+onMounted(() => void tuning.refreshThinking())
 
 const emit = defineEmits<{
   toggleVisibility: []
@@ -52,6 +78,29 @@ const emit = defineEmits<{
         <section v-if="provider !== null && !provider.custom && !provider.extensionProvided" class="model-inspector__section">
           <div class="model-inspector__section-heading"><h3>本地运行参数</h3><span>不改变服务端限制</span></div>
           <ProviderContextWindowSection :provider="model.provider" :models="[model]" />
+        </section>
+
+        <section class="model-inspector__section">
+          <div class="model-inspector__section-heading"><h3>默认思考设置</h3></div>
+          <p v-if="tuning.thinkingView.phase === 'error'" role="alert" class="hint-text">{{ tuning.thinkingView.message }}</p>
+          <AppButton v-if="tuning.thinkingView.phase === 'error'" variant="compact" @click="tuning.refreshThinking">重试</AppButton>
+          <p v-else-if="tuning.thinkingView.phase !== 'ready'" role="status" class="hint-text">正在读取思考设置…</p>
+          <template v-else>
+            <p v-if="!levels?.length" class="hint-text">暂无法读取思考选项。</p>
+            <p v-else-if="levels.length <= 1" class="hint-text">当前模型不支持独立调整。</p>
+            <p v-if="thinkingInvalid" role="status" class="hint-text">已保存的档位不可用。</p>
+            <AppSelect
+              v-if="(levels?.length ?? 0) > 1 || savedThinking !== undefined"
+              id="model-default-thinking"
+              label="默认思考设置"
+              :groups="thinkingOptions"
+              :model-value="savedThinking ?? inherit"
+              :trigger-label="savedThinking !== undefined && (thinkingInvalid || (levels?.length ?? 0) <= 1) ? THINKING_LABELS[savedThinking] : undefined"
+              :disabled="tuning.thinkingSaving"
+              @update:model-value="chooseThinking"
+            />
+            <p v-if="tuning.thinkingSaveError" role="alert" class="hint-text">{{ tuning.thinkingSaveError }}</p>
+          </template>
         </section>
 
         <section class="model-inspector__section">

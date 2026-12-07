@@ -1,9 +1,11 @@
-/** 封装 Pi 设置（默认模型、压缩预留）的读写桥接，重建普通载荷并保留桥接失败原因。 */
+/** 封装 Pi 设置（默认模型、思考档位、压缩预留）的读写桥接，重建普通载荷并保留桥接失败原因。 */
 import type {
   PiCompactionResult,
   PiCompactionSetRequest,
   PiDefaultModelError,
-  PiDefaultModelResult
+  PiDefaultModelResult,
+  PiModelThinkingRequest,
+  PiModelThinkingResult
 } from '../../../../shared/pi-settings-api'
 import type { ModelIdentity } from '../../../../shared/runtime-api'
 
@@ -21,6 +23,18 @@ function callFailed(error: unknown): { ok: false; error: PiDefaultModelError } {
     ok: false,
     error: { code: 'BRIDGE_CALL_FAILED', message: `桌面桥接调用失败，可以重试：${detail}` }
   }
+}
+
+export async function getPiModelThinking(): Promise<PiModelThinkingResult> {
+  const bridge = window.desktop
+  if (typeof bridge?.getPiModelThinking !== 'function') return unavailable()
+  try { return await bridge.getPiModelThinking() } catch (error) { return callFailed(error) }
+}
+
+export async function setPiModelThinking({ provider, modelId, level }: PiModelThinkingRequest): Promise<PiModelThinkingResult> {
+  const bridge = window.desktop
+  if (typeof bridge?.setPiModelThinking !== 'function') return unavailable()
+  try { return await bridge.setPiModelThinking({ provider, modelId, level }) } catch (error) { return callFailed(error) }
 }
 
 /** 读取 Pi 的默认模型；null 表示 settings.json 未设置。 */
