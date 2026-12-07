@@ -127,7 +127,7 @@
 | `src/renderer/src/sessions/components/TeamMemberDialog.vue` | 成员只读弹窗：最近一轮结论、写入文件、待决项、用量与近期对话；无输入入口 |
 | `src/renderer/src/sessions/components/PromptComposer.vue` | 提示词与独立图片资料编排、视窗全局粘贴与剪贴板截图提取、对话期间草稿与标注编辑、文件树拖入引用、命令与补全；模型与思考程度胶囊位于输入行右侧、发送键之前，不在 ＋ 菜单里；＋ 菜单为一级分类行 + 二级面板的双级结构（执行模式、专家 / 团队、技能、常用消息常驻面板内，专家与团队共用一个面板、选中团队即把专家改成团长；技能取与斜杠补全同源的清单，点击在光标处插入 `/skill:<名称>` 命令胶囊而不发送；同一消息可插多条，宿主只展开开头那条；输入行是富文本，`@` 文件引用与 `/` 命令以胶囊包裹，提交内容仍是纯文本；专家绑定失效时给出提示）；坞内身份徽标只渲染一个，团队优先、否则显示当前专家，失效时转警示色）；浏览器批注草稿合并；固定提示词、图片及标注快照、后台提交与失败恢复；显式同步及确认结束原运行后的输入恢复；团队会话下在输入坞上方额外挂团队面板与成员只读弹窗 |
 | `src/renderer/src/sessions/components/PromptRichEditor.vue` | 输入坞的富文本输入：纯文本与引用胶囊混排、序列化与草稿恢复、`@` 与 `/` 的光标上下文、输入法组合态与纯文本粘贴 |
-| `src/renderer/src/sessions/components/RuntimeThinkingSelect.vue` | 输入行右侧的思考程度胶囊：普通空标签与 `/new` 草稿均显示，候选与默认显示值来自模型目录预读；能力未知或没有可调档位时禁用并说明。绑定后候选取会话能力清单，有多个候选或仍有待应用的首发档位时显示；切换不写全局默认，实际生效值以会话回报为准 |
+| `src/renderer/src/sessions/components/RuntimeThinkingSelect.vue` | 输入行右侧的思考程度胶囊：普通空标签与 `/new` 草稿均显示，候选来自模型目录预读，直接显示 Pi 英文档位标识；草稿未手选时，显示已保存且仍可用的逐模型默认档位（见[供应商与认证](providers-auth.md)）；能力未知或没有可调档位时禁用并说明。绑定后候选取会话能力清单，有多个候选或仍有待应用的首发档位时显示；切换不写全局默认，实际生效值以会话回报为准 |
 | `src/renderer/src/sessions/components/PromptImageMaterials.vue` | 输入坞内图片附件行：导入、移除、缩略图与独立标注按钮双入口、标注数量展示 |
 | `src/renderer/src/sessions/components/ImageAnnotationPanel.vue` | 左图右说明的独立标注面板、编号双向定位、同步删除与键盘调整入口 |
 | `src/renderer/src/sessions/components/ImageAnnotationCanvas.vue` | 共用原图坐标系的编号与点框叠加层，支持编辑及桌面／手机只读展示，不修改图片像素 |

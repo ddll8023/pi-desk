@@ -19,16 +19,16 @@
 | `src/auth-helper/opencode-usage.ts` | OpenCode Go 订阅额度查询、响应解析、按 API Key 指纹隔离的短期缓存与在途请求合并 |
 | `src/auth-helper/protocol.ts` | 辅助进程请求、响应和事件帧 |
 | `src/main/providers/models-config-manager.ts` | `models.json` 快照（供应商条目与只含 `modelOverrides` 的覆盖层）、脱敏、单条保存／删除、上下文窗口覆盖写入与并发基线 |
-| `src/main/providers/pi-settings-manager.ts` | Pi 默认模型与逐模型压缩预留的读取、定点写入 |
+| `src/main/providers/pi-settings-manager.ts` | Pi 默认模型、逐模型默认思考档位与压缩预留的读取、定点写入 |
 | `src/shared/auth-api.ts` | 页面认证状态、登录方法、提示、流程、Codex 与 OpenCode Go 额度及错误契约与跨进程校验 |
 | `src/shared/models-config-api.ts` | `models.json` 条目、参数覆盖与覆盖条目原文的请求、快照与校验 |
-| `src/shared/pi-settings-api.ts` | 默认模型与压缩预算的读取／写入契约 |
+| `src/shared/pi-settings-api.ts` | 默认模型、逐模型默认思考档位与压缩预算的读取／写入契约 |
 | `src/renderer/src/providers/stores/auth.ts` | 认证状态、流程副本及临时输入 |
 | `src/renderer/src/providers/stores/models-config.ts` | 供应商条目与覆盖层快照、条目编辑与窗口覆盖动作 |
-| `src/renderer/src/providers/stores/model-tuning.ts` | 压缩预算读取、生效预留值解析与串行写入 |
+| `src/renderer/src/providers/stores/model-tuning.ts` | 逐模型默认思考档位与压缩预算的读取和写入、生效预留值解析 |
 | `src/renderer/src/providers/services/auth.ts` | 认证与 Codex、OpenCode Go 额度桥接、登录事件与错误细节 |
 | `src/renderer/src/providers/services/models-config.ts` | 供应商条目与窗口覆盖桥接 |
-| `src/renderer/src/providers/services/pi-settings.ts` | 默认模型与压缩预算桥接 |
+| `src/renderer/src/providers/services/pi-settings.ts` | 默认模型、逐模型默认思考档位与压缩预算桥接 |
 | `src/renderer/src/providers/provider-status.ts` | 供应商配置／认证状态文案 |
 | `src/renderer/src/providers/components/ModelSettingsView.vue` | 模型工作区编排：供应商导航、模型目录、筛选与显示状态、单模型检视、供应商设置抽屉和子代理模型策略；认证、复杂定义编辑与确认流程交给专用组件 |
 | `src/renderer/src/providers/components/AuthFlowDialog.vue` | 密钥与验证码输入、设备授权、认证结果与重试；关闭 API Key 弹窗时先取消活跃流程，OAuth 可收起后继续 |
@@ -38,7 +38,7 @@
 | `src/renderer/src/providers/components/ProviderDefinitionSection.vue` | 连接、模型定义与高级 JSON 共用条目草稿，支持按模型 ID 或显示名筛选及从端点拉取模型 |
 | `src/renderer/src/providers/components/ProviderContextWindowSection.vue` | 单模型检视中的上下文窗口与压缩触发比例编辑，含来源标记、生效值说明与恢复默认；按参数区可用宽度排版，窄栏改为单列 |
 | `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑抽屉，保存期间禁止关闭，放弃未保存改动在抽屉内确认 |
-| `src/renderer/src/providers/components/ModelInspector.vue` | 单模型目录信息、本地运行参数与对话页显示状态的检视入口 |
+| `src/renderer/src/providers/components/ModelInspector.vue` | 单模型目录信息、本地运行参数、默认思考档位与对话页显示状态的检视入口；思考选项直接显示 Pi 英文档位标识 |
 | `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 供应商凭据、端点摘要、自定义定义入口与只读扩展状态 |
 | `src/renderer/src/providers/components/SubagentModelPolicySection.vue` | 子代理模型及思考程度的 Desktop 偏好设置，支持默认值和任务类型覆盖 |
 | `src/renderer/src/providers/components/ProviderFirstModelPicker.vue` | 先选供应商再搜索模型的子代理模型选择器；扩展独有供应商显示为不可用 |
@@ -83,6 +83,7 @@
 | 上下文窗口覆盖 | 单模型检视栏「本地运行参数」→ models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json` 的 `providers.<id>.modelOverrides`；只写目标模型的窗口值，空对象逐级清理 |
 | 压缩触发比例 | 单模型检视栏「本地运行参数」→ model-tuning Store → pi-settings 服务 → IPC → PiSettingsManager | agent 目录 `settings.json` 的 `compaction.modelOverrides`；按 `provider/modelId` 定点写入预留值 |
 | 默认模型 | 选择器 → Runtime Store → pi-settings 服务 → PiSettingsManager | agent 目录 `settings.json` 的默认模型字段 |
+| 逐模型默认思考档位 | 单模型检视栏「默认思考设置」→ model-tuning Store → pi-settings 服务 → IPC → PiSettingsManager | agent 目录 `settings.json` 的 `modelThinkingLevels`；按 `provider/modelId` 保存，不写当前会话档位或子代理策略 |
 | 当前模型 | 选择器 → Runtime 命令 → 主进程 → 已绑定 SDK 会话 | 当前会话状态，不等同于写默认模型 |
 | 显示／隐藏 | 模型目录行开关 → Runtime Store → preferences 服务／管理器 | Desktop 配置的隐藏模型列表 |
 | 子代理模型策略 | 模型页策略区 → preferences 服务／管理器；新建或重载会话时由 SessionManager 随 SDK 目标下发给委派扩展 | Desktop 配置分别保存模型和思考程度的默认值与任务覆盖；模型候选的可用档位来自模型目录 |

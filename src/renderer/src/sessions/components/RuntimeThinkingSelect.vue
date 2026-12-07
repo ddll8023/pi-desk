@@ -7,7 +7,7 @@ import { useRuntimeStore } from '../stores/runtime'
 import { useSessionStore } from '../stores/session'
 import { useSessionViewStore } from '../stores/session-view'
 import AppSelect from '../../ui/AppSelect.vue'
-import { THINKING_LABELS as LEVEL_LABELS, useModelTuningStore } from '../../providers/stores/model-tuning'
+import { useModelTuningStore } from '../../providers/stores/model-tuning'
 
 const props = withDefaults(defineProps<{
   /** 新会话草稿阶段也展示预读档位。 */
@@ -46,7 +46,7 @@ const currentLevel = computed(() => ready.value
 const visible = computed(() => props.newConversation || (ready.value
   && (availableThinkingLevels.value.length > 1 || selectedLevel.value !== null)))
 const currentLabel = computed(() => {
-  if (currentLevel.value !== null) return LEVEL_LABELS[currentLevel.value]
+  if (currentLevel.value !== null) return currentLevel.value
   if (!props.newConversation) return '思考'
   if (identity.value === null) return '先选模型'
   if (modelPreviewView.value.phase === 'loading' || modelPreviewView.value.phase === 'idle') return '读取中…'
@@ -58,8 +58,8 @@ const currentLabel = computed(() => {
 const pendingLabel = computed(() => {
   const selected = selectedLevel.value
   if (!ready.value || selected === null || selected === currentLevel.value) return undefined
-  const current = currentLevel.value === null ? '未知' : LEVEL_LABELS[currentLevel.value]
-  return `待应用：${LEVEL_LABELS[selected]} · 当前：${current}`
+  const current = currentLevel.value ?? '未知'
+  return `待应用：${selected} · 当前：${current}`
 })
 const accessibilityLabel = computed(() => `思考程度：${pendingLabel.value ?? currentLabel.value}`)
 const groups = computed(() => [{
@@ -68,7 +68,7 @@ const groups = computed(() => [{
       value: inherit,
       label: selectedLevel.value === null && currentLevel.value !== null ? `跟随设置（${currentLabel.value}）` : '跟随设置'
     }] : []),
-    ...levels.value.map(level => ({ value: level, label: LEVEL_LABELS[level] }))
+    ...levels.value.map(level => ({ value: level, label: level }))
   ]
 }])
 const sessionChanging = computed(() => sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt)

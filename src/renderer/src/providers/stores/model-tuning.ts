@@ -16,10 +16,6 @@ export type ModelTuningView =
   | { readonly phase: 'ready' }
   | { readonly phase: 'error'; readonly message: string }
 
-export const THINKING_LABELS = {
-  off: '关闭', minimal: '最小', low: '低', medium: '中', high: '高', xhigh: '极高', max: '最大'
-} as const
-
 export const useModelTuningStore = defineStore('modelTuning', () => {
   const thinkingView = ref<ModelTuningView>({ phase: 'idle' })
   const thinkingDefaults = ref<PiModelThinkingSnapshot>({})

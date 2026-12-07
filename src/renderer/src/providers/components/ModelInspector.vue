@@ -1,8 +1,8 @@
-<!-- 单模型检视栏：并列展示目录定义、本地容量/压缩参数与对话页可见性；配置写入仍交给各自 Store。 -->
+<!-- 单模型检视栏：展示目录定义、本地容量/压缩参数、默认思考设置与对话页可见性；配置写入由各自 Store 负责。 -->
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import AppSelect from '../../ui/AppSelect.vue'
-import { THINKING_LABELS, useModelTuningStore } from '../stores/model-tuning'
+import { useModelTuningStore } from '../stores/model-tuning'
 import type { ModelSummary } from '../../../../shared/runtime-api'
 import AppButton from '../../ui/AppButton.vue'
 import ProviderContextWindowSection from './ProviderContextWindowSection.vue'
@@ -26,7 +26,7 @@ const savedThinking = computed(() => props.model === null ? undefined
 const thinkingOptions = computed(() => [{ options: [
   { value: inherit, label: '不覆盖默认' },
   ...((levels.value?.length ?? 0) > 1 ? levels.value ?? [] : [])
-    .map(level => ({ value: level, label: THINKING_LABELS[level] }))
+    .map(level => ({ value: level, label: level }))
 ] }])
 const thinkingInvalid = computed(() => savedThinking.value !== undefined && levels.value !== undefined
   && !levels.value.includes(savedThinking.value))
@@ -95,7 +95,7 @@ const emit = defineEmits<{
               label="默认思考设置"
               :groups="thinkingOptions"
               :model-value="savedThinking ?? inherit"
-              :trigger-label="savedThinking !== undefined && (thinkingInvalid || (levels?.length ?? 0) <= 1) ? THINKING_LABELS[savedThinking] : undefined"
+              :trigger-label="savedThinking !== undefined && (thinkingInvalid || (levels?.length ?? 0) <= 1) ? savedThinking : undefined"
               :disabled="tuning.thinkingSaving"
               @update:model-value="chooseThinking"
             />
