@@ -196,19 +196,21 @@ onMounted(() => { void loadPreference() })
     </header>
 
     <div class="subagent-policy__default">
-      <span class="field-label">默认模型</span>
-      <ProviderFirstModelPicker
-        :model-value="defaultModel"
-        :models="models"
-        :providers="providers"
-        inherit-label="跟随当前会话模型"
-        :resolved-model="currentModel"
-        :disabled="loading || saving || !loaded"
-        :loading="loading"
-        :error="loadError"
-        @update:model-value="defaultModel = $event"
-      />
-      <div class="subagent-policy__thinking">
+      <div class="subagent-policy__field">
+        <span class="field-label">默认模型</span>
+        <ProviderFirstModelPicker
+          :model-value="defaultModel"
+          :models="models"
+          :providers="providers"
+          inherit-label="跟随当前会话模型"
+          :resolved-model="currentModel"
+          :disabled="loading || saving || !loaded"
+          :loading="loading"
+          :error="loadError"
+          @update:model-value="defaultModel = $event"
+        />
+      </div>
+      <div class="subagent-policy__field">
         <span id="subagent-default-thinking-label" class="field-label">默认思考程度</span>
         <AppSelect
           id="subagent-default-thinking"
@@ -299,7 +301,6 @@ onMounted(() => { void loadPreference() })
 
 .subagent-policy__header,
 .subagent-policy__title-line,
-.subagent-policy__default,
 .subagent-policy__footer,
 .subagent-policy__actions {
   display: flex;
@@ -332,20 +333,29 @@ onMounted(() => { void loadPreference() })
 }
 
 .subagent-policy__default {
-  flex-wrap: wrap;
+  display: grid;
+  max-inline-size: 48rem;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 12rem) auto;
+  grid-template-rows: auto auto;
+  gap: 0.25rem 0.5rem;
 }
 
-.subagent-policy__default > .field-label {
-  flex: 0 0 5.5rem;
+.subagent-policy__field {
+  display: grid;
+  min-width: 0;
+  grid-row: 1 / span 2;
+  grid-template-rows: subgrid;
 }
 
-.subagent-policy__default > :deep(.provider-first-picker) {
-  min-width: 14rem;
-  flex: 1;
+.subagent-policy__field :deep(.provider-first-picker__trigger),
+.subagent-policy__field :deep(.app-select-trigger) {
+  min-height: 36px;
 }
 
 .subagent-policy__expand {
-  flex: none;
+  grid-column: 3;
+  grid-row: 2;
+  place-self: end start;
 }
 
 .subagent-policy__thinking {
@@ -433,24 +443,29 @@ onMounted(() => { void loadPreference() })
   }
 }
 
-@media (max-width: 560px) {
-  .subagent-policy__header,
+@container model-settings (width < 36rem) {
   .subagent-policy__default {
-    align-items: flex-start;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    row-gap: 0.5rem;
   }
 
+  .subagent-policy__field {
+    grid-row: auto;
+    grid-template-rows: auto auto;
+    row-gap: 0.25rem;
+  }
+
+  .subagent-policy__expand {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}
+
+@media (max-width: 560px) {
   .subagent-policy__header {
+    align-items: flex-start;
     flex-direction: column;
-  }
-
-  .subagent-policy__default > .field-label {
-    flex-basis: 100%;
-  }
-
-  .subagent-policy__default > :deep(.provider-first-picker) {
-    min-width: 0;
-    width: 100%;
-    flex-basis: 100%;
   }
 
   .subagent-policy__override-row {

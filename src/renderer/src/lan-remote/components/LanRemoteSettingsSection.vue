@@ -160,13 +160,13 @@ onBeforeUnmount(() => {
 <template>
   <div class="settings-section-stack" :aria-busy="loading || busy">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">手机访问</h1>
+      <h2 class="text-lg font-semibold tracking-tight">手机访问</h2>
     </header>
 
     <section class="settings-section" aria-labelledby="lan-connect-title">
       <div class="settings-section-heading">
         <div class="lan-heading">
-          <h2 id="lan-connect-title" class="settings-section-title">局域网连接</h2>
+          <h3 id="lan-connect-title" class="settings-section-title">局域网连接</h3>
           <span class="chip lan-state" :data-running="running && !busy" role="status">{{ phaseLabel }}</span>
         </div>
         <AppButton
@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
           <div v-else class="lan-code-placeholder" role="status">{{ pairError ? '二维码暂不可用' : '正在准备二维码…' }}</div>
         </div>
         <div class="lan-connect-detail">
-          <h3 class="text-base font-semibold">用手机相机扫一扫</h3>
+          <h4 class="text-base font-semibold">用手机相机扫一扫</h4>
           <p class="mt-2 text-sm leading-6 text-desk-muted">扫码后直接进入项目页面，无需填写或确认。</p>
           <code class="lan-address">{{ activeOrigin }}</code>
           <AppButton variant="compact" :disabled="!pairingLink" @click="copyLink">复制连接链接</AppButton>
@@ -225,7 +225,7 @@ onBeforeUnmount(() => {
       </summary>
       <div v-for="device in state.devices" :key="device.id" class="lan-device-row">
         <div class="min-w-0">
-          <h3 class="break-words text-sm font-medium">{{ device.name }}</h3>
+          <h4 class="break-words text-sm font-medium">{{ device.name }}</h4>
           <p class="mt-1 text-xs text-desk-muted">{{ new Date(device.createdAt).toLocaleString() }} 连接</p>
         </div>
         <AppButton variant="quiet-danger" :disabled="busy || loading || transitioning" @click="revokeDevice = device">撤销连接</AppButton>

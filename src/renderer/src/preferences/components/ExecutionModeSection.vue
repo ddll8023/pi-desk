@@ -56,7 +56,7 @@ async function select(mode: ExecutionMode): Promise<void> {
 <template>
   <div class="settings-section-stack">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">执行模式</h1>
+      <h2 class="text-lg font-semibold tracking-tight">执行模式</h2>
     </header>
 
     <section class="settings-section" aria-labelledby="settings-execution-mode-title">
@@ -66,7 +66,7 @@ async function select(mode: ExecutionMode): Promise<void> {
 
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-execution-mode-title" class="settings-section-title">执行模式</h2>
+          <h3 id="settings-execution-mode-title" class="settings-section-title">执行模式</h3>
         </div>
         <div class="segment w-full sm:w-48" role="group" aria-label="执行模式">
           <AppButton

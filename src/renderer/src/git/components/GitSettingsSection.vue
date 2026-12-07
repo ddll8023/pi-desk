@@ -325,14 +325,14 @@ onMounted(() => {
 <template>
   <div class="settings-section-stack">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">Git</h1>
+      <h2 class="text-lg font-semibold tracking-tight">Git</h2>
     </header>
 
     <!-- 0. 盘点目标项目 -->
     <section class="settings-section" aria-labelledby="settings-git-target-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-git-target-title" class="settings-section-title">当前查看的项目</h2>
+          <h3 id="settings-git-target-title" class="settings-section-title">当前查看的项目</h3>
         </div>
       </div>
 
@@ -359,7 +359,7 @@ onMounted(() => {
     <section class="settings-section" aria-labelledby="settings-git-overview-title" :aria-busy="inFlight">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-git-overview-title" class="settings-section-title">仓库概览</h2>
+          <h3 id="settings-git-overview-title" class="settings-section-title">仓库概览</h3>
           <p class="mt-1 text-xs text-desk-muted">
             盘点项目：<code class="font-mono">{{ projectPath === '' ? '未选择项目' : projectPath }}</code>
           </p>
@@ -404,7 +404,7 @@ onMounted(() => {
     <section v-if="view.phase === 'ready'" class="settings-section" aria-labelledby="settings-git-worktrees-title" :aria-busy="inFlight">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-git-worktrees-title" class="settings-section-title">任务工作树</h2>
+          <h3 id="settings-git-worktrees-title" class="settings-section-title">任务工作树</h3>
         </div>
         <span class="text-2xs text-desk-muted">{{ summary?.orphanWorktrees ?? 0 }} 个孤立 · {{ summary?.prunableWorktrees ?? 0 }} 个失效登记</span>
       </div>
@@ -472,7 +472,7 @@ onMounted(() => {
     <section v-if="view.phase === 'ready'" class="settings-section" aria-labelledby="settings-git-branches-title" :aria-busy="inFlight">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-git-branches-title" class="settings-section-title">临时任务分支</h2>
+          <h3 id="settings-git-branches-title" class="settings-section-title">临时任务分支</h3>
         </div>
         <span class="text-2xs text-desk-muted">{{ summary?.mergedTaskBranches ?? 0 }} 个已合入</span>
       </div>
@@ -527,7 +527,7 @@ onMounted(() => {
     <section v-if="view.phase === 'ready'" class="settings-section" aria-labelledby="settings-git-maintenance-title" :aria-busy="inFlight">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-git-maintenance-title" class="settings-section-title">仓库维护</h2>
+          <h3 id="settings-git-maintenance-title" class="settings-section-title">仓库维护</h3>
         </div>
         <AppButton variant="compact" :disabled="inFlight" @click="runGc">立即回收空间</AppButton>
       </div>

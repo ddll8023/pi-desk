@@ -85,7 +85,7 @@ async function save(): Promise<void> {
 <template>
   <div class="settings-section-stack">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">快捷输入</h1>
+      <h2 class="text-lg font-semibold tracking-tight">快捷输入</h2>
     </header>
 
     <p v-if="pluginDisabled" role="status" class="status-notice status-notice-warn">
@@ -94,7 +94,7 @@ async function save(): Promise<void> {
 
     <section class="settings-section" aria-labelledby="settings-quick-send-title">
       <div class="settings-section-heading">
-        <h2 id="settings-quick-send-title" class="settings-section-title">短语清单</h2>
+        <h3 id="settings-quick-send-title" class="settings-section-title">短语清单</h3>
         <span class="text-2xs text-desk-muted">{{ draft.length }} / {{ MAX_QUICK_SEND_MESSAGES }}</span>
       </div>
 

@@ -167,7 +167,7 @@ onMounted(() => {
 <template>
   <div class="settings-section-stack">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">记忆</h1>
+      <h2 class="text-lg font-semibold tracking-tight">记忆</h2>
     </header>
 
     <p v-if="loading" role="status" class="text-xs text-desk-muted">读取记忆状态…</p>
@@ -177,14 +177,14 @@ onMounted(() => {
       <!-- 概览带：开关与读数同属一处页面级状态，所以它不是卡片，也不用阴影强调。 -->
       <section class="memory-overview" aria-labelledby="settings-memory-overview">
         <div class="memory-overview-head">
-          <h2 id="settings-memory-overview" class="flex items-center gap-1.5 text-sm font-semibold">
+          <h3 id="settings-memory-overview" class="flex items-center gap-1.5 text-sm font-semibold">
             <span
               class="status-dot"
               :class="snapshot.enabled ? 'status-dot-ok' : 'status-dot-idle'"
               aria-hidden="true"
             ></span>
             {{ snapshot.enabled ? '已开启' : '已停用' }}
-          </h2>
+          </h3>
           <p class="min-w-0 flex-1 text-xs leading-5 text-desk-muted">
             所有项目与设备共用记忆库；关闭后已保存的记录仍保留。
           </p>
@@ -311,7 +311,7 @@ onMounted(() => {
       <!-- 记忆资产：画像与风格同在一张卡内分层，页面只有一个刷新入口与一处错误条。 -->
       <section v-if="libraryReady" class="settings-section" aria-labelledby="settings-memory-assets">
         <div class="settings-section-heading">
-          <h2 id="settings-memory-assets" class="settings-section-title">记忆资产</h2>
+          <h3 id="settings-memory-assets" class="settings-section-title">记忆资产</h3>
           <AppButton variant="compact" :disabled="assetsLoading" @click="refreshAssets">
             {{ assetsLoading ? '读取中…' : '重新读取' }}
           </AppButton>

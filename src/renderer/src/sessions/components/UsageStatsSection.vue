@@ -314,7 +314,7 @@ onUnmounted(() => {
     <!-- 顶栏标题与控制 -->
     <div class="settings-section-header flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 class="text-xl font-semibold tracking-tight">用量统计</h1>
+        <h2 class="text-lg font-semibold tracking-tight">用量统计</h2>
       </div>
       <div class="flex items-center gap-3">
         <span v-if="viewState.phase === 'ready'" class="text-2xs tabular-nums text-desk-muted">
@@ -346,7 +346,7 @@ onUnmounted(() => {
     <template v-else-if="summary !== null && aggregate !== null">
       <!-- 无任何会话记录：单一空态，不渲染空读数的各个分节 -->
       <section v-if="!hasSessions" class="settings-section" aria-labelledby="usage-empty-title">
-        <h2 id="usage-empty-title" class="settings-section-title">暂无用量记录</h2>
+        <h3 id="usage-empty-title" class="settings-section-title">暂无用量记录</h3>
         <p class="mt-2 text-xs text-desk-muted">
           还没有可统计的会话用量。会话在结束落盘后计入统计。
         </p>
@@ -375,7 +375,7 @@ onUnmounted(() => {
         <section class="settings-section" aria-labelledby="usage-overview-title">
           <div class="settings-section-heading">
             <div>
-              <h2 id="usage-overview-title" class="settings-section-title">总量概览</h2>
+              <h3 id="usage-overview-title" class="settings-section-title">总量概览</h3>
               <p class="mt-1 text-2xs tabular-nums text-desk-muted">
                 {{ overviewSubtitle }}
               </p>
@@ -427,7 +427,7 @@ onUnmounted(() => {
         <section class="settings-section" aria-labelledby="usage-trend-title">
           <div class="settings-section-heading">
             <div>
-              <h2 id="usage-trend-title" class="settings-section-title">用量趋势</h2>
+              <h3 id="usage-trend-title" class="settings-section-title">用量趋势</h3>
               <p class="mt-1 text-2xs text-desk-muted">
                 {{ rangeLabel }}按自然日统计，无消耗的日子不画柱；进行中的会话结束落盘后计入。
               </p>
@@ -503,7 +503,7 @@ onUnmounted(() => {
           <!-- 模型分布 -->
           <section class="settings-section" aria-labelledby="usage-models-title">
             <div class="settings-section-heading">
-              <h2 id="usage-models-title" class="settings-section-title">模型用量分布</h2>
+              <h3 id="usage-models-title" class="settings-section-title">模型用量分布</h3>
               <span class="text-2xs text-desk-muted">{{ modelRows.length }} 项 · 点击行查看会话</span>
             </div>
 
@@ -517,7 +517,7 @@ onUnmounted(() => {
           <!-- 项目分布 -->
           <section class="settings-section" aria-labelledby="usage-projects-title">
             <div class="settings-section-heading">
-              <h2 id="usage-projects-title" class="settings-section-title">项目用量分布</h2>
+              <h3 id="usage-projects-title" class="settings-section-title">项目用量分布</h3>
               <span class="text-2xs text-desk-muted">{{ projectRows.length }} 项 · 点击行查看会话</span>
             </div>
 
@@ -531,7 +531,7 @@ onUnmounted(() => {
           <!-- 团队用量分布：只含团队成员会话，按根会话归组；没有团队记录时整块不出现 -->
           <section v-if="teamRows.length > 0" class="settings-section" aria-labelledby="usage-teams-title">
             <div class="settings-section-heading">
-              <h2 id="usage-teams-title" class="settings-section-title">团队用量分布</h2>
+              <h3 id="usage-teams-title" class="settings-section-title">团队用量分布</h3>
             </div>
             <p class="mt-1 text-2xs text-desk-muted">
               团队成员是完整会话，开销独立计时；这里按团队（根会话）归组，团长自己的请求仍计在“项目用量分布”里。
@@ -548,9 +548,9 @@ onUnmounted(() => {
         <section class="settings-section" aria-labelledby="usage-sessions-title">
           <div class="settings-section-heading">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 id="usage-sessions-title" class="settings-section-title">
+              <h3 id="usage-sessions-title" class="settings-section-title">
                 {{ drill === null ? '高消耗会话' : '会话明细' }}
-              </h2>
+              </h3>
               <span
                 v-if="drill !== null"
                 class="inline-flex items-center rounded-full border border-desk-line px-2 py-0.5 text-2xs text-desk-muted"
@@ -579,7 +579,7 @@ onUnmounted(() => {
         <section v-if="heatmap !== null" class="settings-section" aria-labelledby="usage-heatmap-title">
           <div class="settings-section-heading">
             <div>
-              <h2 id="usage-heatmap-title" class="settings-section-title">全年活跃度</h2>
+              <h3 id="usage-heatmap-title" class="settings-section-title">全年活跃度</h3>
               <p class="mt-1 text-2xs tabular-nums text-desk-muted">
                 固定近一年窗口 · {{ heatmap.activeDays }} 天有记录 · 合计 {{ formatTokens(heatmap.totalTokens) }} tokens · 点击格子查看当日会话
               </p>

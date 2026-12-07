@@ -453,7 +453,7 @@ onMounted(() => {
 <template>
   <div class="settings-section-stack">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">专家与专家团</h1>
+      <h2 class="text-lg font-semibold tracking-tight">专家与专家团</h2>
       <p class="mt-1 text-2xs text-desk-muted">
         内置专家可直接编辑：保存会生成一份覆盖定义，随包文件保持只读；「恢复默认」即回到内置版本。
       </p>
@@ -461,7 +461,7 @@ onMounted(() => {
 
     <section class="settings-section" aria-labelledby="settings-experts-list-title" :aria-busy="!visibleLoaded">
       <div class="settings-section-heading">
-        <h2 id="settings-experts-list-title" class="settings-section-title">角色资产</h2>
+        <h3 id="settings-experts-list-title" class="settings-section-title">角色资产</h3>
         <div class="flex items-center gap-2">
           <template v-if="createTarget === 'both'">
             <AppButton :disabled="!loaded" @click="store.openCreate()">新建专家</AppButton>

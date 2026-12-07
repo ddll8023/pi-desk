@@ -56,7 +56,7 @@ function statusClass(plugin: PluginEntryView): string {
 <template>
   <div class="plugin-list-pane">
     <div class="plugin-list-head">
-      <h2 class="plugin-list-title">插件</h2>
+      <h2 class="plugin-list-title">插件列表</h2>
       <span class="text-2xs text-desk-muted">{{ visiblePlugins.length }} / {{ plugins.length }}</span>
     </div>
 

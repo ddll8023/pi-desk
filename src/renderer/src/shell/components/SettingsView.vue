@@ -3,7 +3,7 @@
      能力自己的设置项不占分节：它们收在「插件」分节，分节内部再分两栏——左边是插件列表，右边直接渲染选中项
      自己的设置组件，选中即切换，没有独立的详情页与返回路径。本页仍是插件清单的唯一持有者，两栏不会各读一份
      而出现状态分叉；进入分节时若还没有选中项，清单读成后自动选中第一项，右侧始终有内容。
-     页面标题在左栏顶部，内容区按各分节需要组织页头与内容；模型和资源分节使用较宽的内容区。 -->
+     设置导航标题在左栏顶部，各分节共用右侧可用宽度与内边距；外观卡片按实际内容区宽度在单列和双列间切换。 -->
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -191,30 +191,38 @@ watch(
     </nav>
 
     <div class="settings-content scroll-area">
-      <div v-if="activeSection === 'plugins'" class="plugin-split">
-        <PluginListPane
-          :plugins="pluginEntries"
-          :selected-id="activePluginId"
-          :phase="pluginPhase"
-          :error="pluginError"
-          :toggling-id="togglingPluginId"
-          @select="settingsStore.openPlugin"
-          @toggle="togglePlugin"
-          @reload="loadPlugins"
-        />
-        <PluginConfigPane
-          :plugin-id="detailPluginId"
-          :entry="activePlugin"
-          :phase="pluginPhase"
-          :error="pluginError"
-          @reload="loadPlugins"
-        />
+      <div v-if="activeSection === 'plugins'" class="settings-page-content settings-page-content--plugins">
+        <header class="mb-6">
+          <h1 class="text-xl font-semibold tracking-tight">插件</h1>
+        </header>
+        <div class="plugin-split">
+          <PluginListPane
+            :plugins="pluginEntries"
+            :selected-id="activePluginId"
+            :phase="pluginPhase"
+            :error="pluginError"
+            :toggling-id="togglingPluginId"
+            @select="settingsStore.openPlugin"
+            @toggle="togglePlugin"
+            @reload="loadPlugins"
+          />
+          <PluginConfigPane
+            :plugin-id="detailPluginId"
+            :entry="activePlugin"
+            :phase="pluginPhase"
+            :error="pluginError"
+            @reload="loadPlugins"
+          />
+        </div>
       </div>
 
       <div
         v-else
         class="settings-page-content"
-        :class="activeSection === 'model' || activeSection === 'resources' ? 'settings-page-content--wide' : 'settings-page-content--reading'"
+        :class="{
+          'settings-page-content--appearance': activeSection === 'appearance',
+          'settings-page-content--reading': activeSection !== 'model' && activeSection !== 'resources'
+        }"
       >
         <template v-if="activeSection === 'appearance'">
           <header>

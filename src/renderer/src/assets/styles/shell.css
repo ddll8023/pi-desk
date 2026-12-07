@@ -1,15 +1,28 @@
 /* 归集应用外壳与右侧面板相关的组件样式。 */
 @layer components {
 .settings-page-content {
-    @apply mx-auto w-full max-w-4xl space-y-6 p-6 sm:p-8;
+    @apply w-full min-w-0 p-6 sm:p-8;
   }
-  .settings-page-content--wide {
-    max-width: 70rem;
+  .settings-page-content:not(.settings-page-content--plugins, .settings-page-content--appearance) {
+    @apply space-y-6;
   }
-  .settings-page-content--reading :where(header > p, .settings-section-heading p) {
+  .settings-page-content--appearance {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  @container settings-content (width >= 70rem) {
+    .settings-page-content--appearance {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .settings-page-content--appearance > header {
+    grid-column: 1 / -1;
+  }
+  :is(.settings-page-content--reading, .plugin-pane--compact) :where(header > p, .settings-section p) {
     max-inline-size: 60ch;
   }
-  .settings-page-content--reading .settings-row {
+  :is(.settings-page-content--reading, .plugin-pane--compact) .settings-row {
     max-inline-size: 44rem;
   }
 .settings-section-stack {
@@ -73,8 +86,9 @@
 .settings-nav-label {
     @apply min-w-0 truncate;
   }
-/* 内容栏只负责滚动；最大宽度与内边距由 .settings-page-content 提供。 */
+/* 内容栏提供滚动和实际可用宽度；各分节共用内边距。 */
 .settings-content {
+    container: settings-content / inline-size;
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
@@ -130,18 +144,12 @@
 .plugin-split {
     display: grid;
     min-width: 0;
-    max-width: 73rem;
-    margin-inline: auto;
     grid-template-columns: 260px minmax(0, 1fr);
     gap: 1rem;
     align-items: start;
-    padding: 1.5rem;
   }
 .plugin-pane {
     min-width: 0;
-  }
-.plugin-pane--compact {
-    max-inline-size: 44rem;
   }
 .plugin-list-pane {
     @apply rounded-desk-lg border border-desk-line bg-desk-surface p-3 shadow-desk-raise;
@@ -236,7 +244,6 @@
 @media (max-width: 799px) {
     .plugin-split {
       grid-template-columns: minmax(0, 1fr);
-      padding: 1rem;
     }
 
     .plugin-list-pane {

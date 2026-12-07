@@ -166,13 +166,13 @@ async function confirmRemoval(): Promise<void> {
 <template>
   <div class="settings-section-stack">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">快捷命令</h1>
+      <h2 class="text-lg font-semibold tracking-tight">快捷命令</h2>
     </header>
 
     <section class="settings-section" aria-labelledby="settings-quick-commands-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-quick-commands-title" class="settings-section-title">命令清单</h2>
+          <h3 id="settings-quick-commands-title" class="settings-section-title">命令清单</h3>
         </div>
         <div class="flex items-center gap-3">
           <span class="text-2xs text-desk-muted">{{ store.commands.length }} / {{ MAX_QUICK_COMMANDS }}</span>

@@ -100,13 +100,13 @@ async function stopDaemon(): Promise<void> {
 <template>
   <div class="settings-section-stack">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">终端</h1>
+      <h2 class="text-lg font-semibold tracking-tight">终端</h2>
     </header>
 
     <section class="settings-section" aria-labelledby="settings-terminal-link-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-terminal-link-title" class="settings-section-title">终端链接</h2>
+          <h3 id="settings-terminal-link-title" class="settings-section-title">终端链接</h3>
         </div>
       </div>
       <div class="settings-row">
@@ -131,7 +131,7 @@ async function stopDaemon(): Promise<void> {
     <section class="settings-section" aria-labelledby="settings-terminal-daemon-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-terminal-daemon-title" class="settings-section-title">常驻终端</h2>
+          <h3 id="settings-terminal-daemon-title" class="settings-section-title">常驻终端</h3>
           <p class="mt-1 text-xs text-desk-muted">{{ daemonDetail }}</p>
         </div>
         <AppButton variant="compact" :disabled="closing" @click="terminalStore.refreshDaemonStatus()">
@@ -157,7 +157,7 @@ async function stopDaemon(): Promise<void> {
     <section class="settings-section" aria-labelledby="settings-terminal-cleanup-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-terminal-cleanup-title" class="settings-section-title">清理</h2>
+          <h3 id="settings-terminal-cleanup-title" class="settings-section-title">清理</h3>
           <p class="mt-1 text-xs text-desk-muted">关闭全部终端会结束其中的进程与构建任务，并丢弃它们的历史。</p>
         </div>
       </div>
@@ -186,7 +186,7 @@ async function stopDaemon(): Promise<void> {
     <section v-if="staleBuild !== null" class="settings-section" aria-labelledby="settings-terminal-stale-build-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-terminal-stale-build-title" class="settings-section-title">守护进程不是最新构建</h2>
+          <h3 id="settings-terminal-stale-build-title" class="settings-section-title">守护进程不是最新构建</h3>
           <p class="mt-1 text-xs text-desk-muted">
             进程 {{ staleBuild.pid }} 启动后终端守护进程产物已被重新构建，它仍在执行旧代码。
             重启应用不会换掉它：停止守护进程后重新打开终端即加载新构建。
@@ -204,7 +204,7 @@ async function stopDaemon(): Promise<void> {
     <section v-if="stale !== null" class="settings-section" aria-labelledby="settings-terminal-stale-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-terminal-stale-title" class="settings-section-title">旧版本守护进程</h2>
+          <h3 id="settings-terminal-stale-title" class="settings-section-title">旧版本守护进程</h3>
           <p class="mt-1 text-xs text-desk-muted">
             检测到协议版本 v{{ stale.protocolVersion }} 的守护进程（进程 {{ stale.pid }}），它持有的终端当前版本接不回来。
             结束它会连带结束其中仍在运行的命令。

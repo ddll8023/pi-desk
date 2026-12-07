@@ -95,14 +95,14 @@ function onKeydown(event: KeyboardEvent): void {
 <template>
   <div class="settings-section-stack">
     <header>
-      <h1 class="text-xl font-semibold tracking-tight">文件</h1>
+      <h2 class="text-lg font-semibold tracking-tight">文件</h2>
     </header>
 
     <!-- 1. 文件树显隐控制 -->
     <section class="settings-section" aria-labelledby="settings-hidden-toggle-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-hidden-toggle-title" class="settings-section-title">文件树显示模式</h2>
+          <h3 id="settings-hidden-toggle-title" class="settings-section-title">文件树显示模式</h3>
         </div>
       </div>
       <div class="settings-row">
@@ -128,7 +128,7 @@ function onKeydown(event: KeyboardEvent): void {
     <section class="settings-section" aria-labelledby="settings-presets-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-presets-title" class="settings-section-title">常见排除规则</h2>
+          <h3 id="settings-presets-title" class="settings-section-title">常见排除规则</h3>
         </div>
       </div>
       <div class="mt-3 flex flex-wrap gap-2">
@@ -152,7 +152,7 @@ function onKeydown(event: KeyboardEvent): void {
     <section class="settings-section" aria-labelledby="settings-custom-rules-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-custom-rules-title" class="settings-section-title">自定义排除规则</h2>
+          <h3 id="settings-custom-rules-title" class="settings-section-title">自定义排除规则</h3>
         </div>
         <span class="text-2xs text-desk-muted">{{ fileExcludePatterns.length }} / {{ MAX_FILE_EXCLUDE_PATTERNS }}</span>
       </div>
@@ -209,7 +209,7 @@ function onKeydown(event: KeyboardEvent): void {
     <section class="settings-section" aria-labelledby="settings-markdown-view-title">
       <div class="settings-section-heading">
         <div>
-          <h2 id="settings-markdown-view-title" class="settings-section-title">Markdown 默认视图</h2>
+          <h3 id="settings-markdown-view-title" class="settings-section-title">Markdown 默认视图</h3>
         </div>
       </div>
       <div class="settings-row">
