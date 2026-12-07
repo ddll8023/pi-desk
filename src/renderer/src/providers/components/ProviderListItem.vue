@@ -24,6 +24,7 @@ export interface ProviderRow {
 
 <script setup lang="ts">
 import AppButton from '../../ui/AppButton.vue'
+import AppTooltip from '../../ui/AppTooltip.vue'
 
 defineProps<{
   readonly row: ProviderRow
@@ -53,15 +54,17 @@ const emit = defineEmits<{
       <span class="provider-nav-item__count">{{ row.modelCount }}</span>
       <span v-if="row.hiddenCount > 0" class="provider-nav-item__hidden">隐藏 {{ row.hiddenCount }}</span>
     </button>
-    <AppButton
-      variant="icon"
-      class="provider-nav-item__configure"
-      :aria-label="`配置 ${row.name}`"
-      @click.stop="emit('configure')"
-    >
-      <span aria-hidden="true">···</span>
-      <template #tooltip>配置 {{ row.name }}</template>
-    </AppButton>
+    <!-- 供应商列表是窄滚动容器，气泡必须脱离容器坐标系，否则会随 overflow-x 裁剪成断字。 -->
+    <AppTooltip mode="floating" :label="`配置 ${row.name}`">
+      <AppButton
+        variant="icon"
+        class="provider-nav-item__configure"
+        :aria-label="`配置 ${row.name}`"
+        @click.stop="emit('configure')"
+      >
+        <span aria-hidden="true">···</span>
+      </AppButton>
+    </AppTooltip>
   </li>
 </template>
 

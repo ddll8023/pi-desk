@@ -1,6 +1,7 @@
 <!-- 供应商优先的子代理模型选择器：先筛供应商，再在该供应商目录里搜索模型；空值由调用方解释为跟随或继承。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
+import { useAnchoredPopup } from '../../ui/anchored-popup'
 import type { ModelIdentity, ModelSummary } from '../../../../shared/runtime-api'
 
 export interface ModelProviderChoice {
@@ -32,13 +33,32 @@ const emit = defineEmits<{
   'update:modelValue': [value: ModelIdentity | null]
 }>()
 
-const root = ref<HTMLElement | null>(null)
 const providerSearchId = useId()
-const trigger = ref<HTMLButtonElement | null>(null)
-const open = ref(false)
 const providerQuery = ref('')
 const modelQuery = ref('')
 const selectedProviderId = ref('')
+
+/** 收起（含点外部收起）时清空两列搜索，下次展开从完整目录看起。 */
+function resetQueries(): void {
+  providerQuery.value = ''
+  modelQuery.value = ''
+}
+
+// 浮层内含两列搜索与两个滚动列表，宽度按内容固定（42rem），不跟随触发键宽度。
+const anchoredPopup = useAnchoredPopup({
+  width: 672,
+  gap: 6,
+  maxHeightCap: 560,
+  flipThreshold: 320,
+  onClose: resetQueries
+})
+const { trigger, popup, isOpen: open, position: popupPosition } = anchoredPopup
+const popupStyle = computed(() => ({
+  left: `${popupPosition.value.left}px`,
+  top: `${popupPosition.value.top}px`,
+  width: `${popupPosition.value.width}px`,
+  maxHeight: `${popupPosition.value.maxHeight}px`
+}))
 
 const selectedModel = computed(() => props.modelValue === null ? null : props.models.find(model => (
   model.provider === props.modelValue?.provider && model.id === props.modelValue.modelId
@@ -96,16 +116,18 @@ function chooseInherited(): void {
 }
 
 function closePicker(restoreFocus = true): void {
-  open.value = false
-  providerQuery.value = ''
-  modelQuery.value = ''
+  // close() 自身会走 onClose 清空搜索，不必在这里重复。
+  if (!anchoredPopup.close()) return
   if (restoreFocus) requestAnimationFrame(() => trigger.value?.focus())
 }
 
-function onDocumentPointerDown(event: PointerEvent): void {
-  if (open.value && root.value !== null && event.target instanceof Node && !root.value.contains(event.target)) {
-    closePicker(false)
+function togglePicker(): void {
+  if (open.value) {
+    closePicker()
+    return
   }
+  syncSelectedProvider()
+  anchoredPopup.open()
 }
 
 function onDocumentKeydown(event: KeyboardEvent): void {
@@ -115,30 +137,37 @@ function onDocumentKeydown(event: KeyboardEvent): void {
 }
 
 onMounted(() => {
-  document.addEventListener('pointerdown', onDocumentPointerDown)
   document.addEventListener('keydown', onDocumentKeydown)
 })
 onUnmounted(() => {
-  document.removeEventListener('pointerdown', onDocumentPointerDown)
   document.removeEventListener('keydown', onDocumentKeydown)
 })
 </script>
 
 <template>
-  <div ref="root" class="provider-first-picker">
+  <div class="provider-first-picker">
     <button
       ref="trigger"
       type="button"
       class="provider-first-picker__trigger"
       :disabled="disabled || loading"
       :aria-expanded="open"
-      @click="open = !open; syncSelectedProvider()"
+      @click="togglePicker"
     >
       <span class="provider-first-picker__trigger-text">{{ triggerLabel }}</span>
       <span class="provider-first-picker__chevron" aria-hidden="true">⌄</span>
     </button>
+  </div>
 
-    <div v-if="open" class="provider-first-picker__popover" role="dialog" aria-label="选择供应商与模型">
+  <Teleport to="body">
+    <div
+      v-if="open"
+      ref="popup"
+      class="provider-first-picker__popover scroll-area"
+      :style="popupStyle"
+      role="dialog"
+      aria-label="选择供应商与模型"
+    >
       <div class="provider-first-picker__popover-heading">
         <div>
           <strong>先选供应商，再选模型</strong>
@@ -164,7 +193,7 @@ onUnmounted(() => {
             placeholder="筛选供应商"
             aria-label="筛选供应商"
           >
-          <ul>
+          <ul class="scroll-area">
             <li v-for="provider in visibleProviders" :key="provider.id">
               <button
                 type="button"
@@ -197,7 +226,7 @@ onUnmounted(() => {
             placeholder="搜索此供应商的模型"
             aria-label="搜索所选供应商的模型"
           >
-          <ul>
+          <ul class="scroll-area">
             <li v-for="model in visibleModels" :key="`${model.provider}:${model.id}`">
               <button
                 type="button"
@@ -218,12 +247,11 @@ onUnmounted(() => {
         </section>
       </div>
     </div>
-  </div>
+  </Teleport>
 </template>
 
 <style scoped>
 .provider-first-picker {
-  position: relative;
   min-width: 0;
 }
 
@@ -277,14 +305,14 @@ onUnmounted(() => {
   color: var(--color-desk-muted);
 }
 
+/* 浮层 Teleport 到 body，位置与尺寸（left/top/width/max-height）由 useAnchoredPopup 内联给出，
+   不再受设置内容区滚动容器的 overflow 裁剪；层级与 AppSelect 的浮层同层，同为 body 直属浮层。 */
 .provider-first-picker__popover {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 0.375rem);
-  right: 0;
+  position: fixed;
+  z-index: 1000;
   display: grid;
-  width: min(42rem, calc(100vw - 2rem));
   gap: 0.625rem;
+  overflow-y: auto;
   border: 1px solid var(--color-desk-line-strong);
   border-radius: var(--radius-desk-md);
   background: var(--color-desk-surface);
@@ -494,10 +522,6 @@ onUnmounted(() => {
 }
 
 @media (max-width: 560px) {
-  .provider-first-picker__popover {
-    right: -0.25rem;
-    width: min(34rem, calc(100vw - 1.5rem));
-  }
   .provider-first-picker__columns {
     grid-template-columns: minmax(7rem, 0.6fr) minmax(0, 1.4fr);
     gap: 0.375rem;

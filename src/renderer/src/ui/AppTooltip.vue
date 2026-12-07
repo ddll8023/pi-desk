@@ -1,15 +1,19 @@
 <!-- 轻提示：包裹触发元素，悬停与键盘聚焦时显示提示，替代原生 title 属性。
      inline（默认）用相对定位把气泡摆在触发元素上方，要求父容器不裁剪；
-     floating 用于 Teleport 出去且自身绝对定位的元素：包裹层不生成盒子，气泡固定定位并按实测坐标摆放。
+     floating 用于必须脱离父容器坐标系的触发元素（自身 Teleport 出去的元素、窄滚动容器内的元素）：包裹层不生成盒子，
+     气泡 Teleport 到 body 后固定定位并按实测坐标摆放，渲染后把水平中心夹在视口内边距以内，避免贴边时气泡越出窗口；
+     显示期间滚动或改尺寸即收起，不跟随触发元素。
      显示延迟 400ms、隐藏即时：划过一排图标按钮时不会多个提示排队亮起；键盘聚焦不等延迟。
      触发元素的 aria-describedby 由组件注入，名称仍由调用方的 aria-label 提供，屏幕阅读器读的是它。
      hidden 供自身带展开态的触发元素使用：置 true 时气泡立即收起且不再响应悬停与聚焦，避免与浮层抢位置。
      触屏没有 hover 可依赖，这类设备不渲染气泡。 -->
 <script setup lang="ts">
-import { cloneVNode, computed, onUnmounted, ref, useId, useSlots, watch, type VNode } from 'vue'
+import { cloneVNode, computed, nextTick, onUnmounted, ref, useId, useSlots, watch, type VNode } from 'vue'
 
 /** 悬停显示延迟；隐藏不设延迟，鼠标移开立即消失。 */
 const SHOW_DELAY_MS = 400
+/** 气泡贴到窗口左右边缘时保留的留白。 */
+const VIEWPORT_MARGIN = 8
 
 const props = withDefaults(defineProps<{
   readonly label: string
@@ -26,6 +30,7 @@ const props = withDefaults(defineProps<{
 const slots = useSlots()
 const tipId = useId()
 const anchor = ref<HTMLElement | null>(null)
+const bubble = ref<HTMLElement | null>(null)
 const visible = ref(false)
 const coords = ref({ left: 0, top: 0 })
 let showTimer: number | null = null
@@ -70,10 +75,22 @@ function reveal(): void {
     const element = anchor.value?.firstElementChild
     if (!(element instanceof HTMLElement)) return
     const rect = element.getBoundingClientRect()
-    coords.value = {
-      left: rect.left + rect.width / 2,
-      top: props.placement === 'bottom' ? rect.bottom + 6 : rect.top - 6
-    }
+    const top = props.placement === 'bottom' ? rect.bottom + 6 : rect.top - 6
+    // 先摆到锚点再显示，避免气泡在首帧从坐标原点跳过来。
+    coords.value = { left: rect.left + rect.width / 2, top }
+    visible.value = true
+    window.addEventListener('keydown', onKeydown)
+    // 气泡宽度取决于文案，渲染后才能把中心夹回视口内；贴边时只平移，不改动锚点高度。
+    void nextTick(() => {
+      const half = (bubble.value?.offsetWidth ?? 0) / 2
+      const min = VIEWPORT_MARGIN + half
+      const max = Math.max(min, window.innerWidth - VIEWPORT_MARGIN - half)
+      coords.value = { left: Math.min(Math.max(coords.value.left, min), max), top }
+    })
+    // 气泡已脱离容器坐标系，滚动或改尺寸后不再跟随触发元素，直接收起而不是留在错误位置。
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('resize', hide)
+    return
   }
   visible.value = true
   window.addEventListener('keydown', onKeydown)
@@ -100,11 +117,15 @@ function hide(): void {
   }
   visible.value = false
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', hide, true)
+  window.removeEventListener('resize', hide)
 }
 
 onUnmounted(() => {
   if (showTimer !== null) window.clearTimeout(showTimer)
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('scroll', hide, true)
+  window.removeEventListener('resize', hide)
 })
 
 // 从「隐藏」变成「显示」不需要主动做什么；反向立即收起，避免气泡与自带的展开浮层同时在场。
@@ -125,8 +146,19 @@ watch(() => props.hidden, (hidden) => {
     <template v-for="(node, index) in triggerNodes()" :key="index">
       <component :is="node" />
     </template>
+    <!-- floating：气泡挪到 body，脱离触发元素的滚动容器；inline：就地绝对定位，随触发元素一起裁剪。 -->
+    <Teleport v-if="floating" to="body">
+      <span
+        v-if="visible && !hoverless && !props.hidden"
+        ref="bubble"
+        :id="tipId"
+        role="tooltip"
+        :style="bubbleStyle"
+        :class="[bubbleClass, 'opacity-100']"
+      >{{ label }}</span>
+    </Teleport>
     <span
-      v-if="!hoverless && !props.hidden && (!floating || visible)"
+      v-else-if="!hoverless && !props.hidden"
       :id="tipId"
       role="tooltip"
       :style="bubbleStyle"
