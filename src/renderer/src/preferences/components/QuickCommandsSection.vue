@@ -195,7 +195,6 @@ async function confirmRemoval(): Promise<void> {
           placeholder="搜索全局与所有项目的命令…"
           aria-label="搜索命令"
         >
-        <p class="mt-2 text-xs text-desk-muted">命令从菜单运行时会新开终端标签。</p>
       </div>
 
       <p v-if="saveError !== null" role="alert" class="mt-3 text-xs text-desk-danger">

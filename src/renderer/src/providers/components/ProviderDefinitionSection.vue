@@ -661,7 +661,6 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
     <!-- 原始 JSON：高级字段（compat、thinkingLevelMap、cost、modelOverrides 等）在这里编辑。 -->
     <div v-else class="provider-definition__block grid gap-2">
       <h3 class="provider-definition__block-title">高级供应商字段</h3>
-      <p class="hint-text">在此编辑 compat、thinkingLevelMap、cost、modelOverrides 等高级字段。</p>
         <p v-if="jsonError !== null" role="alert" class="status-notice status-notice-error">{{ jsonError }}</p>
         <textarea
           v-model="rawTextInput"

@@ -276,7 +276,7 @@ watch(
                 />
               </div>
             </div>
-            <p class="mt-3 text-xs text-desk-muted">界面文字按比例缩放，控件与间距不变；编辑器、终端与 Markdown 预览使用独立字号。</p>
+            <p class="mt-3 text-xs text-desk-muted">编辑器、终端与 Markdown 预览使用独立字号。</p>
           </section>
         </template>
 

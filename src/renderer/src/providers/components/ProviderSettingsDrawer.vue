@@ -121,7 +121,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true))
 
               <section v-else class="provider-settings-panel__section">
                 <div class="provider-settings-panel__section-heading"><h3>扩展供应商</h3><span class="chip">只读</span></div>
-                <p class="hint-text">凭据与模型目录由扩展管理；此处可在模型目录中控制模型显示。</p>
               </section>
 
               <section v-if="row.entry !== null" class="provider-settings-panel__danger">

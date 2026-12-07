@@ -98,7 +98,6 @@ async function save(): Promise<void> {
         <span class="text-2xs text-desk-muted">{{ draft.length }} / {{ MAX_QUICK_SEND_MESSAGES }}</span>
       </div>
 
-      <p class="mt-2 text-xs text-desk-muted">从输入坞「常用消息」点选即发送。</p>
       <ul v-if="draft.length > 0" class="mt-4 space-y-2">
         <li v-for="(message, index) in draft" :key="index" class="flex items-center gap-2">
           <input

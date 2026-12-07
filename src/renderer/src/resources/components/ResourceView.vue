@@ -385,13 +385,8 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
           <span class="chip">{{ resourceCountLabel }}</span>
         </div>
       </div>
-      <p class="hint-text">
-        <template v-if="runtimeReady">
-          清单来自运行中会话已加载的扩展、提示词与技能，与 Pi 当前实际加载的一致。
-        </template>
-        <template v-else>
-          磁盘预读只含 Skill，且不含扩展在运行时注册的项；模板与扩展命令需要启动 Runtime 后读取。
-        </template>
+      <p v-if="!runtimeReady" class="hint-text">
+        磁盘预读只含 Skill，且不含扩展在运行时注册的项；模板与扩展命令需要启动 Runtime 后读取。
       </p>
 
       <p class="hint-text">资源与 MCP 配置改动后需重新加载会话才生效。</p>
@@ -673,8 +668,7 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
             </div>
             <p v-if="actionBlockReason(row) !== null" class="hint-text">{{ actionBlockReason(row) }}</p>
             <p class="hint-text">
-              登录与删除凭据只对使用 OAuth 的 HTTP 服务器有意义；这些动作要经运行中的 Runtime，
-              服务器名由这里选定，不会手动拼进命令。
+              登录与删除凭据只对使用 OAuth 的 HTTP 服务器有意义；这些动作要经运行中的 Runtime。
             </p>
           </div>
         </li>

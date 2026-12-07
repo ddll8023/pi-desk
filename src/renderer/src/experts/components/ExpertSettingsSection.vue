@@ -454,9 +454,6 @@ onMounted(() => {
   <div class="settings-section-stack">
     <header>
       <h2 class="text-lg font-semibold tracking-tight">专家与专家团</h2>
-      <p class="mt-1 text-2xs text-desk-muted">
-        内置专家可直接编辑：保存会生成一份覆盖定义，随包文件保持只读；「恢复默认」即回到内置版本。
-      </p>
     </header>
 
     <section class="settings-section" aria-labelledby="settings-experts-list-title" :aria-busy="!visibleLoaded">
