@@ -30,7 +30,8 @@ import type {
   ToolExecution
 } from '../../../shared/runtime-api'
 import { isThinkingLevel, THINKING_LEVELS } from '../../../shared/runtime-api'
-import type { SessionRunRegistry } from '../../sessions/session-run-registry'
+import type { SessionRunState } from '../../../shared/session-run-api'
+import { SessionRunConflict, type SessionRunRegistry } from '../../sessions/session-run-registry'
 import type { SdkHostManager } from '../../sessions/sdk-host-manager'
 import {
   AgyAcpConnection,
@@ -67,7 +68,7 @@ import type {
 const ANTIGRAVITY_PROVIDER_ID = 'antigravity-acp'
 
 export interface AntigravitySessionRuntimeOptions {
-  readonly runs: SessionRunRegistry<SdkHostManager>
+  readonly runs: SessionRunRegistry<SdkHostManager | null>
   readonly onStatusChanged: (status: RuntimeStatus) => void
   readonly onProjectionBatch: (batch: ProjectionBatch) => void
 }
@@ -284,11 +285,12 @@ export class AntigravitySessionRuntime {
   }
 
   private emitStatus(session: AntigravityLiveSession): void {
+    if (!this.sessions.has(session.runId)) return
     this.options.onStatusChanged(this.buildStatus(session))
   }
 
   private emitUpdates(session: AntigravityLiveSession, updates: readonly ProjectionUpdate[]): void {
-    if (updates.length === 0) return
+    if (!this.sessions.has(session.runId) || updates.length === 0) return
     session.seq += 1
     this.options.onProjectionBatch({
       runId: session.runId,
@@ -307,11 +309,13 @@ export class AntigravitySessionRuntime {
     return session
   }
 
+  /** 打开或新建 Antigravity 会话；`focus` 为 `false` 时仅在后台建立，不切桌面前台。 */
   async openSession(params: {
     readonly projectPath: string
     readonly sessionId: string | null
-    readonly workspaceId: string | null
+    readonly workspaceId: string
     readonly allowInterrupt: boolean
+    readonly focus?: boolean
   }): Promise<{
     readonly ok: true
     readonly runId: number
@@ -324,11 +328,12 @@ export class AntigravitySessionRuntime {
     readonly code: 'SESSION_SWITCH_BLOCKED' | 'SESSION_NOT_FOUND' | 'RUNTIME_SPAWN_FAILED'
     readonly message: string
   }> {
+    const focus = params.focus !== false
     // 若该会话已在运行中，直接切前台返回
     if (params.sessionId !== null) {
       for (const existing of this.sessions.values()) {
         if (existing.sessionId === params.sessionId && existing.projectPath === params.projectPath) {
-          this.options.runs.markForeground(existing.runId)
+          if (focus) this.options.runs.setForeground(existing.runId)
           return {
             ok: true,
             runId: existing.runId,
@@ -355,8 +360,15 @@ export class AntigravitySessionRuntime {
 
     const sessionId = existingRecord?.sessionId ?? randomUUID()
     const runId = this.options.runs.allocateRunId()
-    // 在注册表占坑，保持与 Pi 运行实例同一互斥视图
-    this.options.runs.registerRun(runId, null as unknown as SdkHostManager)
+    // 在注册表占坑并提前登记 opening 占位，防止异步握手期间并发重复打开同一会话
+    this.options.runs.registerRun(runId, null)
+    try {
+      this.options.runs.beginOpen(runId, params.projectPath, params.sessionId, params.workspaceId)
+    } catch (error) {
+      this.options.runs.unregisterRun(runId)
+      const message = error instanceof SessionRunConflict ? error.message : '该会话正在打开或已被占用。'
+      return { ok: false, code: 'SESSION_SWITCH_BLOCKED', message }
+    }
     const runtimeId = this.options.runs.allocateGeneration(runId)
 
     const connection = new AgyAcpConnection()
@@ -364,6 +376,7 @@ export class AntigravitySessionRuntime {
     try {
       capabilities = await connection.start()
     } catch (error) {
+      this.options.runs.failOpen(runId)
       this.options.runs.unregisterRun(runId)
       const message = error instanceof AgyAcpError ? error.message : '无法启动官方 agy ACP 进程。'
       return { ok: false, code: 'RUNTIME_SPAWN_FAILED', message }
@@ -457,6 +470,7 @@ export class AntigravitySessionRuntime {
       }
     } catch (error) {
       connection.close()
+      this.options.runs.failOpen(runId)
       this.options.runs.unregisterRun(runId)
       const message = error instanceof Error ? error.message : '建立 Antigravity 会话失败。'
       return { ok: false, code: 'RUNTIME_SPAWN_FAILED', message }
@@ -464,6 +478,7 @@ export class AntigravitySessionRuntime {
 
     connection.onClose((error) => {
       live.isStreaming = false
+      live.resumable = false
       if (live.liveTurn !== null) {
         void this.finalizeLiveTurn(live, 'aborted', error.message)
       }
@@ -471,9 +486,11 @@ export class AntigravitySessionRuntime {
       this.emitStatus(live)
     })
 
-    this.options.runs.beginOpen(runId, params.projectPath, sessionId, params.workspaceId)
-    this.options.runs.finishOpen(runId, runtimeId, sessionId)
-    this.options.runs.markForeground(runId)
+    this.options.runs.settleOpen(runId, sessionId)
+    this.options.runs.recordBinding(runId, runtimeId)
+    if (focus) {
+      this.options.runs.setForeground(runId)
+    }
     this.sessions.set(runId, live)
 
     const status = this.buildStatus(live)
@@ -603,8 +620,8 @@ export class AntigravitySessionRuntime {
   ): Promise<PromptResult> {
     const checked = this.checkTarget(target)
     if ('code' in checked) return { ok: false, error: checked }
-    if (!checked.resumable || checked.acpSessionId === null) {
-      return { ok: false, error: runtimeError('RUNTIME_COMMAND_REJECTED', '当前会话不可续跑，请新建 Antigravity 对话。') }
+    if (!checked.resumable || checked.acpSessionId === null || !checked.connection.isAlive) {
+      return { ok: false, error: runtimeError('RUNTIME_COMMAND_REJECTED', '当前会话连接已断开或不可续跑，请新建 Antigravity 对话。') }
     }
     if (checked.isStreaming) {
       return { ok: false, error: runtimeError('RUNTIME_COMMAND_REJECTED', 'Antigravity 会话正在生成回复，请等待本轮结束或中止后再发送。') }
@@ -772,17 +789,19 @@ export class AntigravitySessionRuntime {
       return { ok: false, error: { code: mapBridgeErrorCode(applied.error.code), message: applied.error.message } }
     }
     checked.previews.delete(request.previewId)
-    // 写回成功后刷新已授权路径的基线，避免连续两轮编辑因旧基线冲突。
-    if (checked.authorizedSnapshot !== null) {
-      const paths = checked.authorizedSnapshot.entries
-        .map(entry => entry.relativePath)
-        .filter(path => !preview.entries.some(diff => diff.operation === 'delete' && diff.relativePath === path))
-      if (paths.length > 0) {
-        const refreshed = await packAuthorizedWorkspaceContext(checked.projectPath, paths)
-        if (refreshed.ok) checked.authorizedSnapshot = refreshed.data
-      } else {
-        checked.authorizedSnapshot = null
-      }
+    // 写回成功后刷新已授权路径基线（纳入新建文件、排除已删除文件），避免连续两轮编辑因旧基线冲突或遗漏新建文件。
+    const retainedPaths = (checked.authorizedSnapshot?.entries ?? [])
+      .map(entry => entry.relativePath)
+      .filter(path => !preview.entries.some(diff => diff.operation === 'delete' && diff.relativePath === path))
+    const createdPaths = preview.entries
+      .filter(diff => diff.operation === 'create')
+      .map(diff => diff.relativePath)
+    const nextPaths = [...new Set([...retainedPaths, ...createdPaths])]
+    if (nextPaths.length > 0) {
+      const refreshed = await packAuthorizedWorkspaceContext(checked.projectPath, nextPaths)
+      if (refreshed.ok) checked.authorizedSnapshot = refreshed.data
+    } else {
+      checked.authorizedSnapshot = null
     }
     return { ok: true, data: applied.data }
   }
@@ -804,14 +823,55 @@ export class AntigravitySessionRuntime {
     return readAntigravitySessionHistory(projectPath, sessionId, query)
   }
 
+  /** 返回指定运行实例当前是否处于流式生成中；未知实例返回 `false`。 */
+  runHasPendingWork(runId: number): boolean {
+    const session = this.sessions.get(runId)
+    return session !== undefined && session.isStreaming
+  }
+
+  /** 返回当前全部活动 Antigravity 会话的粗粒度运行状态列表。 */
+  listRunStates(): readonly SessionRunState[] {
+    const foreground = this.options.runs.foreground()?.runId ?? null
+    return [...this.sessions.values()].map(session => ({
+      runId: session.runId,
+      projectPath: session.projectPath,
+      sessionId: session.sessionId,
+      workspaceId: session.workspaceId,
+      phase: 'running',
+      isForeground: session.runId === foreground,
+      isStreaming: session.isStreaming,
+      hasMessages: session.messages.length > 0,
+      waitingDialogs: 0,
+      hostState: session.connection.isAlive ? 'ready' : 'failed'
+    }))
+  }
+
+  /** 工作区销毁前校验并关闭关联的 Antigravity 会话；存在流式执行中会话时拒绝关闭。 */
+  async closeWorkspaceRuns(workspaceIds: readonly string[]): Promise<void> {
+    const ids = new Set(workspaceIds)
+    const targets = [...this.sessions.values()].filter(
+      session => session.workspaceId !== null && ids.has(session.workspaceId)
+    )
+    for (const session of targets) {
+      if (session.isStreaming) {
+        throw new Error('工作区仍有执行中的 Antigravity 会话；未自动中断或删除。')
+      }
+    }
+    await Promise.all(targets.map(session => this.closeRun(session.runId)))
+  }
+
   async closeRun(runId: number): Promise<void> {
     const session = this.sessions.get(runId)
     if (!session) return
+    if (session.liveTurn !== null) {
+      await this.finalizeLiveTurn(session, 'aborted', '会话已关闭。')
+    }
     this.sessions.delete(runId)
     if (session.acpSessionId !== null) {
       await session.connection.closeSession(session.acpSessionId)
     }
     session.connection.close()
+    this.options.runs.release(runId)
     this.options.runs.unregisterRun(runId)
   }
 

@@ -310,17 +310,21 @@ export async function applyWorkspaceWriteback(
   const appliedPaths: string[] = []
   for (const { entry, absolutePath } of resolvedTargets) {
     if (entry.operation === 'delete') {
-      await shell.trashItem(absolutePath)
+      try {
+        await shell.trashItem(absolutePath)
+      } catch (error) {
+        return fail('INTERNAL_ERROR', `移入废纸篓失败（${entry.relativePath}）：${error instanceof Error ? error.message : String(error)}`)
+      }
       appliedPaths.push(entry.relativePath)
       continue
     }
 
     const content = entry.afterContent ?? ''
-    if (entry.operation === 'create') {
-      await mkdir(dirname(absolutePath), { recursive: true })
-    }
     const tempPath = join(dirname(absolutePath), `.pi-desk-agy-${randomUUID()}.tmp`)
     try {
+      if (entry.operation === 'create') {
+        await mkdir(dirname(absolutePath), { recursive: true })
+      }
       await writeFile(tempPath, content, 'utf8')
       await rename(tempPath, absolutePath)
     } catch (error) {

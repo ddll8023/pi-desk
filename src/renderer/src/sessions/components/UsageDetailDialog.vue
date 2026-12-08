@@ -11,6 +11,7 @@ import { getAntigravityQuota } from '../../providers/services/antigravity'
 import { cacheHitRate, formatCost, formatTokens } from '../usage-format'
 import AppButton from '../../ui/AppButton.vue'
 import AntigravityQuotaList from '../../providers/components/AntigravityQuotaList.vue'
+import { usePluginsStore } from '../../shell/stores/plugins'
 import { useDialogFocus } from '../../ui/use-dialog-focus'
 
 const props = defineProps<{
@@ -24,6 +25,8 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ close: [] }>()
+const pluginsStore = usePluginsStore()
+const antigravityEnabled = computed(() => !pluginsStore.isDisabled('antigravity'))
 
 const panel = ref<HTMLElement | null>(null)
 const titleId = useId()
@@ -77,9 +80,9 @@ async function loadOpencodeQuota(refresh: boolean): Promise<void> {
   }
 }
 
-/** Antigravity 额度与另两段完全不同源：只在本会话正在跑 antigravity-acp 模型时读取。 */
+/** Antigravity 额度与另两段完全不同源：只在本会话正在跑 antigravity-acp 模型且插件未停用时读取。 */
 async function loadAntigravityQuota(refresh: boolean): Promise<void> {
-  if (!props.open || !props.antigravityInUse || antigravityLoading.value) return
+  if (!props.open || !props.antigravityInUse || !antigravityEnabled.value || antigravityLoading.value) return
   const request = ++antigravityRequest
   antigravityLoading.value = true
   antigravityError.value = null
@@ -95,8 +98,9 @@ async function loadAntigravityQuota(refresh: boolean): Promise<void> {
   antigravityError.value = result.error.code === 'ANTIGRAVITY_NOT_LOGGED_IN' ? null : result.error.message
 }
 
-/** 当前模型不是 antigravity-acp 时整段不存在，不向本机 agy CLI 发起查询。 */
+/** 当前模型不是 antigravity-acp 或插件已停用时整段不存在，不向本机 agy CLI 发起查询。 */
 const antigravityVisible = computed(() => props.antigravityInUse
+  && antigravityEnabled.value
   && (antigravityQuota.value !== null || antigravityError.value !== null))
 
 const antigravityUpdated = computed(() => antigravityQuota.value === null ? null

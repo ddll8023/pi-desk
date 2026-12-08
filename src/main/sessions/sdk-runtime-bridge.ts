@@ -341,8 +341,8 @@ const EMPTY_EXTENSION_UI: ExtensionUiSnapshot = {
 }
 
 export interface SdkRuntimeBridgeOptions {
-  /** 会话运行注册表：运行身份、绑定代际与会话占用的唯一登记处。 */
-  readonly runs: SessionRunRegistry<SdkHostManager>
+  /** 会话运行注册表：运行身份、绑定代际与会话占用的唯一登记处（独立后端实例的 owner 为 null）。 */
+  readonly runs: SessionRunRegistry<SdkHostManager | null>
   /** 宿主按需建立；运行身份由注册表分配，授权回路由组合根接线。 */
   readonly createHost: (runId: number) => SdkHostManager
   /**
@@ -380,7 +380,7 @@ export class SdkRuntimeBridge {
    */
   async notifyMemoryConfiguration(): Promise<void> {
     const results = await Promise.allSettled(
-      this.options.runs.allRuns().map(run => run.owner.refreshMemoryConfiguration()))
+      this.sdkRuns().map(run => run.owner.refreshMemoryConfiguration()))
     if (results.some(result => result.status === 'rejected')) {
       throw new Error('部分运行中的会话未确认采纳新的记忆配置。')
     }
@@ -422,9 +422,23 @@ export class SdkRuntimeBridge {
     this.focusProject(owner.projectPath)
   }
 
-  /** 指定身份的运行实例；未知身份返回 null，查询不建立宿主。 */
+  /** 全部属于 SDK 宿主的运行实例（跳过独立后端实例）。 */
+  private sdkRuns(): readonly SessionRunRecord<SdkHostManager>[] {
+    return this.options.runs.allRuns().filter(
+      (run): run is SessionRunRecord<SdkHostManager> => run.owner !== null
+    )
+  }
+
+  /** 前台属于 SDK 宿主的运行实例；若当前前台为独立后端实例则返回 null。 */
+  private foregroundSdkRun(): SessionRunRecord<SdkHostManager> | null {
+    const run = this.options.runs.foreground()
+    return run !== null && run.owner !== null ? (run as SessionRunRecord<SdkHostManager>) : null
+  }
+
+  /** 指定身份的 SDK 运行实例；未知身份或非 SDK 实例返回 null，查询不建立宿主。 */
   private runOf(runId: number): SessionRunRecord<SdkHostManager> | null {
-    return this.options.runs.allRuns().find(run => run.runId === runId) ?? null
+    const found = this.options.runs.allRuns().find(run => run.runId === runId)
+    return found !== undefined && found.owner !== null ? (found as SessionRunRecord<SdkHostManager>) : null
   }
 
   /**
@@ -448,9 +462,9 @@ export class SdkRuntimeBridge {
     return host.hostId === null || host.state === 'failed'
   }
 
-  /** 前台实例的状态映射；没有前台实例时是空闲空基准。 */
+  /** 前台实例的状态映射；没有前台实例（或前台为独立后端）时是空闲空基准。 */
   private foregroundStatus(): RuntimeStatus {
-    const run = this.options.runs.foreground()
+    const run = this.foregroundSdkRun()
     if (run === null) return IDLE_STATUS
     return mapStatus(run.owner.getStatus(), run.owner.getSessionStatus(), run.runId)
   }
@@ -566,7 +580,7 @@ export class SdkRuntimeBridge {
 
   /** 清扫全部空会话实例：供会话切换前调用，释放后的空闲实例正好成为复用目标，不额外建宿主。 */
   private releaseEmptySessionRuns(): void {
-    for (const run of this.options.runs.allRuns()) {
+    for (const run of this.sdkRuns()) {
       if (run.runId === this.foregroundRunId()) continue
       this.releaseIfEmpty(run.runId)
     }
@@ -713,7 +727,7 @@ export class SdkRuntimeBridge {
       } finally {
         lease.release()
         // 池宿主可能在等待期间被接管：按当前对象归属重新安排，而不是沿用旧池编号。
-        const run = this.options.runs.allRuns().find(candidate => candidate.owner === lease.host)
+        const run = this.sdkRuns().find(candidate => candidate.owner === lease.host)
         if (run !== undefined) this.scheduleReclaim(run.runId)
       }
     }
@@ -723,7 +737,7 @@ export class SdkRuntimeBridge {
   private acquireLogHost(projectPath: string, preferred: SdkHostManager | undefined, excluded: SdkHostManager | null): LogReadLease {
     let run: SessionRunRecord<SdkHostManager> | undefined
     if (preferred !== undefined && preferred !== excluded) {
-      run = this.options.runs.allRuns().find(candidate => candidate.owner === preferred && this.canReadLog(candidate, projectPath))
+      run = this.sdkRuns().find(candidate => candidate.owner === preferred && this.canReadLog(candidate, projectPath))
       if (run === undefined) {
         const lease = this.options.logHosts.acquireExisting(projectPath, preferred)
         if (lease !== null) return lease
@@ -750,8 +764,10 @@ export class SdkRuntimeBridge {
     const usable = (run: SessionRunRecord<SdkHostManager>): boolean =>
       run.owner !== excluded && this.canReadLog(run, projectPath)
     const foreground = this.options.runs.foregroundRunOfProject(projectPath)
-    if (foreground !== null && usable(foreground)) return foreground
-    return this.options.runs.allRuns().find(usable) ?? null
+    if (foreground !== null && foreground.owner !== null && usable(foreground as SessionRunRecord<SdkHostManager>)) {
+      return foreground as SessionRunRecord<SdkHostManager>
+    }
+    return this.sdkRuns().find(usable) ?? null
   }
 
   /** 只保留少量最近服务对象；接管改变登记身份但不改变对象，也不搬运进程内缓存。 */
@@ -776,7 +792,7 @@ export class SdkRuntimeBridge {
     const key = logHostKey(owner.projectPath, owner.sessionId)
     const origin = this.logHosts.get(key)
     if (origin === undefined) return null
-    const run = this.options.runs.allRuns().find(candidate => candidate.owner === origin)
+    const run = this.sdkRuns().find(candidate => candidate.owner === origin)
     if (run !== undefined) {
       if (this.canReuse(run, owner.projectPath)) return run
       this.logHosts.delete(key)
@@ -815,7 +831,7 @@ export class SdkRuntimeBridge {
    */
   listRunStates(): readonly SessionRunState[] {
     const foreground = this.foregroundRunId()
-    return this.options.runs.allRuns().map(run => {
+    return this.sdkRuns().map(run => {
       const host = run.owner.getStatus()
       // 未建立或已失败的宿主没有可展示的会话活动，不把 failed 当作空闲执行。
       const usable = host.hostId !== null && host.state !== 'failed'
@@ -849,6 +865,9 @@ export class SdkRuntimeBridge {
     if (owner.sessionId === null) return null
     const occupied = this.options.runs.runOfSession(owner.projectPath, owner.sessionId)
     if (occupied === null) return null
+    if (occupied.owner === null) {
+      throw new SdkHostError('SESSION_OPERATION_CONFLICT', '该会话已由 Antigravity 后端接管，不能以 Pi 宿主重复打开。')
+    }
     if (occupied.workspaceId !== owner.workspaceId) {
       throw new SdkHostError('INVALID_SESSION_TARGET', '会话运行实例与请求工作区不一致，未重新解释执行目录。')
     }
@@ -856,7 +875,7 @@ export class SdkRuntimeBridge {
       throw new SdkHostError('SESSION_OPERATION_CONFLICT',
         '该会话的上一运行实例尚未确认退出，未重复接管；请等它收敛后重试。')
     }
-    return occupied
+    return occupied as SessionRunRecord<SdkHostManager>
   }
 
   /**
@@ -871,7 +890,7 @@ export class SdkRuntimeBridge {
     // 优先复用原日志宿主：首页与稳定活动分别校验复用，但都不能替代 SDK 打开会话文件。
     const preferred = this.logHostOf(owner)
     if (preferred !== null && preferred.runId !== reservedRunId) return preferred
-    const reusable = this.options.runs.allRuns().find(run =>
+    const reusable = this.sdkRuns().find(run =>
       run.runId !== reservedRunId && this.canReuse(run, owner.projectPath))
     if (reusable !== undefined) return reusable
     // 新建会话没有会话标识，按会话寻址的池宿主根本命中不到；直接接住该项目在启动预热/列表读取时
@@ -999,7 +1018,7 @@ export class SdkRuntimeBridge {
   /** 工作区销毁前先检查全部占用，再收敛空闲实例；不隐式中断任何任务。 */
   async closeWorkspaceRuns(workspaceIds: readonly string[]): Promise<void> {
     const ids = new Set(workspaceIds)
-    const runs = this.options.runs.allRuns().filter(run => run.workspaceId !== null && ids.has(run.workspaceId))
+    const runs = this.sdkRuns().filter(run => run.workspaceId !== null && ids.has(run.workspaceId))
     for (const run of runs) {
       if (run.phase !== 'running' || this.runHasPendingWork(run.runId) || this.submittingRuns.has(run.runId)
         || ['preparing', 'blocked', 'failed'].includes(run.owner.getSessionStatus().phase)) {
@@ -1028,7 +1047,7 @@ export class SdkRuntimeBridge {
 
   /** 前台实例的会话状态；没有前台实例时是空会话状态，与宿主未建立时一致。 */
   getSessionStatus(): SdkSessionStatus {
-    return this.options.runs.foreground()?.owner.getSessionStatus() ?? emptySdkSessionStatus()
+    return this.foregroundSdkRun()?.owner.getSessionStatus() ?? emptySdkSessionStatus()
   }
 
   /** 指定实例的会话状态；未知实例返回 null，供编排层按实例复核绑定结果。 */
@@ -1471,7 +1490,7 @@ export class SdkRuntimeBridge {
     this.shuttingDown = true
     for (const timer of this.reclaimTimers.values()) clearTimeout(timer)
     this.reclaimTimers.clear()
-    for (const run of this.options.runs.allRuns()) run.owner.beginShutdown()
+    for (const run of this.sdkRuns()) run.owner.beginShutdown()
     // 立即把拒绝转为结果记录，避免等待运行实例关闭期间产生未处理拒绝，同时保留原始错误。
     this.logHostShutdown ??= Promise.allSettled([this.options.logHosts.shutdown()])
       .then(([result]) => result)
@@ -1482,7 +1501,7 @@ export class SdkRuntimeBridge {
   async shutdown(): Promise<void> {
     this.beginShutdown()
     const failures: unknown[] = []
-    await Promise.all(this.options.runs.allRuns().map(async run => {
+    await Promise.all(this.sdkRuns().map(async run => {
       try {
         await run.owner.shutdown()
       } catch (error) {
@@ -1498,7 +1517,7 @@ export class SdkRuntimeBridge {
   private publishState(): void {
     this.publishStatus()
     this.publishRuns()
-    for (const run of this.options.runs.allRuns()) {
+    for (const run of this.sdkRuns()) {
       const status = mapStatus(run.owner.getStatus(), run.owner.getSessionStatus(), run.runId)
       const previous = this.publishedRunStatuses.get(run.runId)
       if (previous !== undefined && sameStatus(previous, status)) continue

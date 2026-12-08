@@ -53,8 +53,8 @@ import {
   sendToRenderer,
 } from './window-channel'
 
-/** 会话运行注册表：应用级运行身份、绑定代际与会话占用的唯一登记处。 */
-export const sessionRuns = new SessionRunRegistry<SdkHostManager>()
+/** 会话运行注册表：应用级运行身份、绑定代际与会话占用的唯一登记处（独立后端实例的 owner 为 null）。 */
+export const sessionRuns = new SessionRunRegistry<SdkHostManager | null>()
 
 /**
  * 只读解析宿主池：查看会话历史不再需要登记运行实例，查看与打开共用同一套进程。
@@ -97,7 +97,10 @@ export const workspaceStore = new WorkspaceStore(() => join(app.getPath('userDat
 export const worktreeService = new WorktreeService()
 export const workspaceManager: WorkspaceManager = new WorkspaceManager({
   store: workspaceStore, worktrees: worktreeService, projects: projectManager, trust: trustManager,
-  closeWorkspaceRuns: ids => sdkRuntime.closeWorkspaceRuns(ids),
+  closeWorkspaceRuns: async (ids) => {
+    await sdkRuntime.closeWorkspaceRuns(ids)
+    await antigravitySessionRuntime.closeWorkspaceRuns(ids)
+  },
   countTerminals: id => terminals.countWorkspaceTerminals(id),
   settleTerminals: (id, consent) => terminals.settleWorkspace(id, consent),
   releaseViews: id => { projectDirectoryWatcher.releaseWorkspace(id); projectHtmlPreview.releaseWorkspace(id); projectFileIndex.invalidate(id) }

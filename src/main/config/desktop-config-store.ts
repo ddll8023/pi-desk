@@ -1,6 +1,6 @@
 /**
  * 本地 Desktop 配置的唯一读写者：最近项目的添加/移除、当前项目、界面偏好、窗口状态、各项目信任决定（Project Trust）
- * 与安装级 UUID、对话页模型展示偏好、子代理模型策略、快捷发送短语、扩展自动更新开关、`pi-agy-acp` 包化安装标记、执行模式、
+ * 与安装级 UUID、对话页模型展示偏好、子代理模型策略、快捷发送短语、扩展自动更新开关、执行模式、
  * 记忆开关、快捷命令、手机设备授权、会话专家绑定及能力插件启停的加载、保存与降级处理。
  *
  * 配置位于 Electron userData 目录下的 desktop-config.json。写入采用同目录临时文件加改名替换，
@@ -145,8 +145,6 @@ interface StoredConfig {
   readonly quickCommands: readonly QuickCommand[]
   /** 可选字段：扩展自动更新开关；缺失或非法按关闭处理。 */
   readonly extensionAutoUpdate: boolean
-  /** 可选字段：是否已把 pi-agy-acp 装为 Pi 包；缺失或非法按未完成处理。 */
-  readonly antigravityPackageInstalled: boolean
   /** 可选字段：用户级全局记忆开关；缺失或非法按开启处理，显式关闭保留。 */
   readonly memoryEnabled: boolean
   /** 可选字段：记忆服务器连接；缺失或非法按未配置处理。令牌不落盘，只存用户级令牌文件。 */
@@ -216,8 +214,6 @@ interface PersistPayload {
   readonly quickCommands?: readonly QuickCommand[]
   /** 未显式更新时保留当前值，避免其他配置写入将自动更新开关复位。 */
   readonly extensionAutoUpdate?: boolean
-  /** 未显式更新时保留当前值，避免其他配置写入把 Pi 包安装标记复位。 */
-  readonly antigravityPackageInstalled?: boolean
   /** 未显式更新时保留当前值，避免其他配置写入将记忆开关复位。 */
   readonly memoryEnabled?: boolean
   /** 未显式更新时保留当前值，避免其他配置写入把记忆服务器连接清除。 */
@@ -633,8 +629,6 @@ export class DesktopConfigStore {
   private quickSendMessages: string[] = [...DEFAULT_QUICK_SEND_MESSAGES]
   private quickCommands: QuickCommand[] = []
   private extensionAutoUpdate = false
-  /** pi-agy-acp 装为 Pi 包的标记：写入后不再自动安装，用户移除后保持移除。 */
-  private antigravityPackageInstalled = false
   /** 记忆开关默认开启：它是内置特性，用户可在设置页显式关闭。 */
   private memoryEnabled = true
   /** 记忆服务器连接：默认未配置，远程模式是桌面唯一权威路径，缺失时记忆明确不可用。令牌只存用户级令牌文件。 */
@@ -961,36 +955,6 @@ export class DesktopConfigStore {
       })
       this.extensionAutoUpdate = next
       return { enabled: next }
-    })
-  }
-
-  /** 读取「pi-agy-acp 已装为 Pi 包」标记；未写过时为 false。 */
-  readAntigravityPackageInstalled(): Promise<{ installed: boolean }> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return { installed: this.antigravityPackageInstalled }
-    })
-  }
-
-  /**
-   * 记录安装已完成：置位后不再自动安装。只读降级时不写，但也不报错——
-   * 调用方据此只在下次启动重试，不把失败当成安装结果。
-   */
-  markAntigravityPackageInstalled(): Promise<{ installed: boolean }> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      if (this.readOnly) return { installed: this.antigravityPackageInstalled }
-      await this.persist({
-        projects: this.projects,
-        currentProjectId: this.currentProjectId,
-        ui: this.ui,
-        windowState: this.windowState,
-        projectTrust: this.projectTrust,
-        authDeviceId: this.deviceIdForPersist(),
-        antigravityPackageInstalled: true
-      })
-      this.antigravityPackageInstalled = true
-      return { installed: true }
     })
   }
 
@@ -1515,7 +1479,6 @@ export class DesktopConfigStore {
       this.quickSendMessages = [...parsed.quickSendMessages]
       this.quickCommands = parsed.quickCommands.map((command) => ({ ...command }))
       this.extensionAutoUpdate = parsed.extensionAutoUpdate
-      this.antigravityPackageInstalled = parsed.antigravityPackageInstalled
       this.memoryEnabled = parsed.memoryEnabled
       this.memoryApi = parsed.memoryApi === null ? null : { ...parsed.memoryApi }
       this.executionMode = parsed.executionMode
@@ -1538,7 +1501,6 @@ export class DesktopConfigStore {
     this.quickSendMessages = [...parsed.quickSendMessages]
     this.quickCommands = parsed.quickCommands.map((command) => ({ ...command }))
     this.extensionAutoUpdate = parsed.extensionAutoUpdate
-    this.antigravityPackageInstalled = parsed.antigravityPackageInstalled
     this.memoryEnabled = parsed.memoryEnabled
     this.memoryApi = parsed.memoryApi === null ? null : { ...parsed.memoryApi }
     this.executionMode = parsed.executionMode
@@ -1575,7 +1537,6 @@ export class DesktopConfigStore {
       quickSendMessages: sanitizeQuickSendMessages(value.quickSendMessages),
       quickCommands: sanitizeQuickCommands(value.quickCommands),
       extensionAutoUpdate: value.extensionAutoUpdate === true,
-      antigravityPackageInstalled: value.antigravityPackageInstalled === true,
       // 缺失按开启：旧配置文件里没有这个字段，而记忆默认可用；显式关闭保留。
       memoryEnabled: value.memoryEnabled !== false,
       memoryApi: this.sanitizeMemoryApi(value.memoryApi),
@@ -1660,9 +1621,6 @@ export class DesktopConfigStore {
         ? this.quickCommands.map((command) => ({ ...command }))
         : next.quickCommands.map((command) => ({ ...command })),
       extensionAutoUpdate: next.extensionAutoUpdate === undefined ? this.extensionAutoUpdate : next.extensionAutoUpdate,
-      antigravityPackageInstalled: next.antigravityPackageInstalled === undefined
-        ? this.antigravityPackageInstalled
-        : next.antigravityPackageInstalled,
       memoryEnabled: next.memoryEnabled === undefined ? this.memoryEnabled : next.memoryEnabled,
       memoryApi: next.memoryApi === undefined ? this.memoryApi : next.memoryApi,
       executionMode: next.executionMode === undefined ? this.executionMode : next.executionMode,

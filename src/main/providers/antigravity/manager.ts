@@ -36,6 +36,7 @@ export class AntigravityManager {
   } | null = null
   private statusInFlight: Promise<AntigravityResult<AntigravityStatusView>> | null = null
   private readonly acpShutdown = new AbortController()
+  private readonly usageShutdown = new AbortController()
   private acpInFlight: Promise<AntigravityResult<AntigravityAcpDiagnosticView>> | null = null
   private generation = 0
 
@@ -106,8 +107,14 @@ export class AntigravityManager {
 
       let login: AntigravityStatusView['login'] = 'unknown'
       try {
-        const usage = await runAgyUsage(cli.command)
-        const interpreted = interpretUsageOutput(usage.exitCode, usage.stdout, usage.stderr, usage.timedOut)
+        const usage = await runAgyUsage(cli.command, this.usageShutdown.signal)
+        const interpreted = interpretUsageOutput(
+          usage.exitCode,
+          usage.stdout,
+          usage.stderr,
+          usage.timedOut,
+          usage.sandboxUnavailable
+        )
         login = interpreted.ok
           ? 'signed-in'
           : interpreted.kind === 'not-logged-in'
@@ -167,24 +174,29 @@ export class AntigravityManager {
   }
 
   async getQuota(force: boolean): Promise<AntigravityResult<AntigravityQuotaView>> {
+    const currentGeneration = this.generation
     const cli = await probeAgyCli()
     if (cli.state !== 'ready' || cli.command === null) {
       return this.cliNotReadyError(cli)
     }
-    const result = await this.quotaReader.read(cli.command, force)
+    const result = await this.quotaReader.read(cli.command, force, this.usageShutdown.signal)
     if (result.ok) {
-      this.loginCache = {
-        login: 'signed-in',
-        checkedAt: result.data.fetchedAt,
-        expiresAt: Date.now() + STATUS_LOGIN_CACHE_TTL_MS
+      if (currentGeneration === this.generation) {
+        this.loginCache = {
+          login: 'signed-in',
+          checkedAt: result.data.fetchedAt,
+          expiresAt: Date.now() + STATUS_LOGIN_CACHE_TTL_MS
+        }
       }
       return { ok: true, data: result.data }
     }
     if (result.kind === 'not-logged-in') {
-      this.loginCache = {
-        login: 'signed-out',
-        checkedAt: new Date().toISOString(),
-        expiresAt: Date.now() + STATUS_LOGIN_CACHE_TTL_MS
+      if (currentGeneration === this.generation) {
+        this.loginCache = {
+          login: 'signed-out',
+          checkedAt: new Date().toISOString(),
+          expiresAt: Date.now() + STATUS_LOGIN_CACHE_TTL_MS
+        }
       }
       return { ok: false, error: { code: 'ANTIGRAVITY_NOT_LOGGED_IN', message: result.message } }
     }
@@ -210,6 +222,7 @@ export class AntigravityManager {
   /** 应用退出前回收在途 ACP 诊断、登录与 CLI 查询进程。 */
   shutdown(): void {
     this.acpShutdown.abort()
+    this.usageShutdown.abort()
     this.loginRunner.shutdown()
     terminateActiveAgyCommands()
   }

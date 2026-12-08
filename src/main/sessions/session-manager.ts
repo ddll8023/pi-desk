@@ -442,7 +442,8 @@ export class SessionManager {
         projectPath,
         sessionId: request.sessionId,
         workspaceId: workspace.id,
-        allowInterrupt: request.allowInterrupt
+        allowInterrupt: request.allowInterrupt,
+        focus: placement === 'foreground'
       })
       if (!opened.ok) {
         throw new SessionFailure(opened.code, opened.message)
@@ -602,8 +603,16 @@ export class SessionManager {
       const isAntigravity = await readAntigravitySession(projectPath, request.sessionId) !== null
       if (isAntigravity) {
         const run = this.options.ownership.runOfSession(projectPath, request.sessionId)
-        if (run !== null && this.options.antigravity?.hasRun(run.runId)) {
-          await this.options.antigravity.closeRun(run.runId)
+        if (run !== null) {
+          if (run.phase === 'opening' || run.phase === 'closing') {
+            throw new SessionFailure('SESSION_SWITCH_BLOCKED', '该会话的运行实例正在打开或关闭，请稍后再删除。')
+          }
+          if (!request.allowInterrupt && this.options.antigravity?.runHasPendingWork(run.runId)) {
+            throw new SessionFailure('SESSION_SWITCH_BLOCKED', '该会话有正在运行的操作；确认后会先停止它再删除。')
+          }
+          if (this.options.antigravity?.hasRun(run.runId)) {
+            await this.options.antigravity.closeRun(run.runId)
+          }
         }
         await deleteAntigravitySession(projectPath, request.sessionId)
         const refreshed = await this.list(projectPath, request.listLimit)
@@ -638,7 +647,9 @@ export class SessionManager {
       await removeTeamSessionDirectory(request.sessionId).catch(() => undefined)
       // 会话已删：按偏好清理它独占且无改动的任务工作树。清理失败不回滚删除，也不影响列表返回。
       await this.cleanupWorkspaceAfterDelete(projectPath, request.sessionId)
-      return { ok: true, data: await listSessions(projectPath, request.listLimit) }
+      const refreshed = await this.list(projectPath, request.listLimit)
+      if (!refreshed.ok) throw new SessionFailure(refreshed.error.code, refreshed.error.message)
+      return { ok: true, data: refreshed.data }
     } catch (error) {
       return this.failure(error, {
         code: 'INTERNAL_ERROR',
@@ -680,10 +691,15 @@ export class SessionManager {
 
   /**
    * 重载编排：目标是前台运行实例当前绑定的会话，目标与会话身份在提交前固定。
+   * Antigravity 独立会话不使用 Pi 资源体系，直接拒绝重载；
    * 信任按被重载会话的归属项目复核，避免用前台项目代替它的授权范围。
    */
   private async applyReload(allowInterrupt: boolean): Promise<SessionOpenData> {
     this.requireProjectPath()
+    const foregroundRunId = this.options.sdk.foregroundRunId()
+    if (foregroundRunId !== null && this.options.antigravity?.hasRun(foregroundRunId)) {
+      throw new SessionFailure('RUNTIME_COMMAND_REJECTED', 'Antigravity 会话不支持重新加载 Pi 资源。')
+    }
     const status = this.backendStatus()
     if (status.state === 'starting' || status.state === 'stopping') {
       throw new SessionFailure('SESSION_SWITCH_BLOCKED', 'Runtime 正在启动或关闭，请稍后再重新加载资源。')
@@ -746,6 +762,11 @@ export class SessionManager {
 
   /** 门禁与幂等判断都读会话后端的实际状态，不使用第二份快照。 */
   private backendStatus(): RuntimeStatus {
+    const foregroundRunId = this.options.sdk.foregroundRunId()
+    if (foregroundRunId !== null && this.options.antigravity?.hasRun(foregroundRunId)) {
+      const agyStatus = this.options.antigravity.getStatus(foregroundRunId)
+      if (agyStatus !== null) return agyStatus
+    }
     const result = this.options.sdk.getStatus()
     if (!result.ok) {
       throw new SessionFailure('INTERNAL_ERROR', '无法读取 Runtime 状态。')

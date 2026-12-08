@@ -30,7 +30,7 @@ import {
 import type { SessionRunReleaseResult, SessionRunsResult } from '../../shared/session-run-api'
 import { handle } from '../ipc/dispatch'
 import { isTrustedCaller } from '../ipc/dispatch'
-import { sessionManager, trustManager, sdkRuntime, resolveRegisteredProjectPath } from '../services'
+import { antigravitySessionRuntime, sessionManager, trustManager, sdkRuntime, resolveRegisteredProjectPath } from '../services'
 
 export function sessionFailure(code: SessionErrorCode, message: string): Extract<SessionListResult, { ok: false }> {
   return { ok: false, error: { code, message } }
@@ -167,7 +167,7 @@ export function registerSessionRunHandlers(pageUrl: string): void {
       if (args.length !== 0) {
         return sessionRunsFailure('INVALID_REQUEST', '运行状态接口不接受参数。')
       }
-      return { ok: true, data: { runs: sdkRuntime.listRunStates() } }
+      return { ok: true, data: { runs: [...sdkRuntime.listRunStates(), ...antigravitySessionRuntime.listRunStates()] } }
     }
   )
 
@@ -182,9 +182,16 @@ export function registerSessionRunHandlers(pageUrl: string): void {
       }
       try {
         // 不中断在途工作：释放只在确实可释放时生效，未确认时占用保留并由错误如实报告。
-        const result = await sdkRuntime.releaseRun(args[0].runId, false)
-        if (!result.ok) return { ok: false, error: result.error }
-        return { ok: true, data: { runs: sdkRuntime.listRunStates() } }
+        if (antigravitySessionRuntime.hasRun(args[0].runId)) {
+          if (antigravitySessionRuntime.runHasPendingWork(args[0].runId)) {
+            return { ok: false, error: { code: 'SESSION_SWITCH_BLOCKED', message: '该会话有正在运行的操作，未自动释放。' } }
+          }
+          await antigravitySessionRuntime.closeRun(args[0].runId)
+        } else {
+          const result = await sdkRuntime.releaseRun(args[0].runId, false)
+          if (!result.ok) return { ok: false, error: result.error }
+        }
+        return { ok: true, data: { runs: [...sdkRuntime.listRunStates(), ...antigravitySessionRuntime.listRunStates()] } }
       } catch {
         return { ok: false, error: { code: 'INTERNAL_ERROR', message: '释放运行实例时发生未预期的内部错误。' } }
       }
@@ -202,9 +209,13 @@ export function registerSessionRunHandlers(pageUrl: string): void {
       }
       try {
         // 结束包含中断：页面已在关闭标签时表达了结束意图，未确认时占用保留并由错误如实报告。
-        const result = await sdkRuntime.closeRun(args[0].runId)
-        if (!result.ok) return { ok: false, error: result.error }
-        return { ok: true, data: { runs: sdkRuntime.listRunStates() } }
+        if (antigravitySessionRuntime.hasRun(args[0].runId)) {
+          await antigravitySessionRuntime.closeRun(args[0].runId)
+        } else {
+          const result = await sdkRuntime.closeRun(args[0].runId)
+          if (!result.ok) return { ok: false, error: result.error }
+        }
+        return { ok: true, data: { runs: [...sdkRuntime.listRunStates(), ...antigravitySessionRuntime.listRunStates()] } }
       } catch {
         return { ok: false, error: { code: 'INTERNAL_ERROR', message: '结束运行实例时发生未预期的内部错误。' } }
       }

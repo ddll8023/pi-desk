@@ -157,6 +157,14 @@ export class SessionRunRegistry<T> implements SessionRunQuery, SdkHostRunRegistr
     record.previous = null
   }
 
+  /** 注销运行实例：移除整条登记记录并在必要时清除前台选择（独立后端实例销毁时使用）。 */
+  unregisterRun(runId: number): void {
+    this.records.delete(runId)
+    if (this.foregroundRunId === runId) {
+      this.foregroundRunId = null
+    }
+  }
+
   /** 退出或关闭结果未确认：保留占用，未确认前不建立替代实例。 */
   markUnconfirmed(runId: number): void {
     const record = this.records.get(runId)

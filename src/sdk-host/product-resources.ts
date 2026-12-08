@@ -168,7 +168,6 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
     // 产品件与内联例子不在发现结果里；其余都是用户自装的扩展与包，按原样显式加载。
     externalExtensions.push(resource.path)
   }
-  const bundledPluginExtensions: string[] = []
 
   const productSkills = bundle.skills.flatMap(item =>
     loadProductSkill(sdk, agentResourcePath(bundle.root, item.entry), item.id))
@@ -248,7 +247,6 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
       noSkills: true,
       additionalExtensionPaths: [
         ...bundle.extensions.map(item => agentResourcePath(bundle.root, item.entry)),
-        ...bundledPluginExtensions,
         ...externalExtensions
       ],
       // 显式给出总线：扩展从这里订阅，宿主推送也走同一实例，不依赖加载结果反取。
@@ -369,29 +367,4 @@ function samePath(left: string, right: string): boolean {
 /** 同名 Skill 内容比对；读不到就按不同处理，只多一条诊断。 */
 function sameFileContent(left: string, right: string): boolean {
   try { return readFileSync(left).equals(readFileSync(right)) } catch { return false }
-}
-
-/** 从应用随包 `node_modules` 解析内置插件扩展入口；不经过用户 agent 目录或 npm 包声明。 */
-function resolveBundledPiExtensionEntry(productResourcesDir: string, packageName: string): string | null {
-  const candidates = [
-    resolve(productResourcesDir, '..', '..', 'node_modules', packageName),
-    resolve(process.cwd(), 'node_modules', packageName)
-  ]
-  for (const dir of candidates) {
-    const manifestPath = join(dir, 'package.json')
-    if (!existsSync(manifestPath)) continue
-    try {
-      const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'))
-      if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) continue
-      const pi = (manifest as Record<string, unknown>).pi
-      if (typeof pi !== 'object' || pi === null || Array.isArray(pi)) continue
-      const extensions = (pi as Record<string, unknown>).extensions
-      if (!Array.isArray(extensions) || typeof extensions[0] !== 'string') continue
-      const entry = resolve(dir, extensions[0])
-      if (existsSync(entry)) return entry
-    } catch {
-      continue
-    }
-  }
-  return null
 }

@@ -46,5 +46,5 @@ mac:
   # allow-jit 与 disable-library-validation entitlements。换正式证书时改用 CSC_* 环境变量。
   identity: "-"
   # 启动器已单独签入 App Sandbox 权限，不能被 Electron 默认权限重签。
-  signIgnore: '/Contents/Helpers/AntigravitySandboxHelper\.app(/|$)'
+  signIgnore: '/Contents/Helpers/Antigravity(?:Network)?SandboxHelper\.app(/|$)'
   artifactName: pi-desk-${version}-mac-${arch}.${ext}

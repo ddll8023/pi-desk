@@ -33,7 +33,7 @@ interface ActiveLoginSession {
   readonly stop: () => void
   pollTimer: ReturnType<typeof setInterval> | null
   timeoutTimer: ReturnType<typeof setTimeout> | null
-  polling: boolean
+  probePromise: Promise<boolean> | null
   settled: boolean
   cancelled: boolean
 }
@@ -64,10 +64,14 @@ export function extractHttpsAuthUrl(line: string): string | null {
 export class AntigravityLoginRunner {
   private active: ActiveLoginSession | null = null
   private starting = false
+  private readonly shutdownController = new AbortController()
 
   constructor(private readonly options: AntigravityLoginRunnerOptions) {}
 
   async start(command: string): Promise<AntigravityResult<AntigravityLoginStartPayload>> {
+    if (this.shutdownController.signal.aborted) {
+      return { ok: false, error: { code: 'INTERNAL_ERROR', message: '应用正在退出，无法启动登录。' } }
+    }
     if (this.active !== null || this.starting) {
       return {
         ok: false,
@@ -79,9 +83,14 @@ export class AntigravityLoginRunner {
     this.options.onInvalidateCache()
     let launched: Awaited<ReturnType<typeof launchIsolatedAgy>>
     try {
-      launched = await launchIsolatedAgy(command, 'login', { stdin: 'pipe' })
+      launched = await launchIsolatedAgy(command, 'login', { stdin: 'pipe', signal: this.shutdownController.signal })
     } finally {
       this.starting = false
+    }
+
+    if (this.shutdownController.signal.aborted) {
+      if (launched.ok) launched.stop()
+      return { ok: false, error: { code: 'INTERNAL_ERROR', message: '应用正在退出，登录已取消。' } }
     }
 
     if (!launched.ok) {
@@ -109,7 +118,7 @@ export class AntigravityLoginRunner {
       stop,
       pollTimer: null,
       timeoutTimer: null,
-      polling: false,
+      probePromise: null,
       settled: false,
       cancelled: false
     }
@@ -169,21 +178,31 @@ export class AntigravityLoginRunner {
     }
 
     const probeOnce = async (): Promise<boolean> => {
-      if (session.settled || session.polling) return false
-      session.polling = true
-      try {
-        const result = await runAgyUsage(command)
-        const outcome = interpretUsageOutput(result.exitCode, result.stdout, result.stderr, result.timedOut)
-        if (outcome.ok) {
-          settle('signed-in', 'Antigravity 登录成功。')
-          return true
+      if (session.settled) return true
+      if (session.probePromise !== null) return session.probePromise
+      const task = (async (): Promise<boolean> => {
+        try {
+          const result = await runAgyUsage(command, this.shutdownController.signal)
+          const outcome = interpretUsageOutput(
+            result.exitCode,
+            result.stdout,
+            result.stderr,
+            result.timedOut,
+            result.sandboxUnavailable
+          )
+          if (outcome.ok) {
+            settle('signed-in', 'Antigravity 登录成功。')
+            return true
+          }
+          return false
+        } catch {
+          return false
+        } finally {
+          if (session.probePromise === task) session.probePromise = null
         }
-        return false
-      } catch {
-        return false
-      } finally {
-        session.polling = false
-      }
+      })()
+      session.probePromise = task
+      return task
     }
 
     session.pollTimer = setInterval(() => {
@@ -207,11 +226,17 @@ export class AntigravityLoginRunner {
         return
       }
       if (code === 0) {
-        void probeOnce().then((signedIn) => {
+        const settleAfterProbe = async (): Promise<void> => {
+          if (session.probePromise !== null) {
+            await session.probePromise
+          }
+          if (session.settled) return
+          const signedIn = await probeOnce()
           if (!signedIn && !session.settled) {
             settle('failed', '登录进程已退出，但尚未检测到有效授权。')
           }
-        })
+        }
+        void settleAfterProbe()
         return
       }
       settle('failed', `Antigravity 登录未完成（退出码 ${code ?? '未知'}）。`)
@@ -265,6 +290,7 @@ export class AntigravityLoginRunner {
 
   /** 应用退出前清理在途登录子进程，避免残留后台进程。 */
   shutdown(): void {
+    this.shutdownController.abort()
     const session = this.active
     if (session === null) return
     session.cancelled = true

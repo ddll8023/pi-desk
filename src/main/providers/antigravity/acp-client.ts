@@ -467,26 +467,29 @@ export class AgyAcpConnection {
     launched.child.stdout.on('data', (chunk: Buffer) => this.handleStdoutChunk(chunk))
     launched.child.stdout.resume()
 
-    const initResult = await this.request<Record<string, unknown>>(
-      'initialize',
-      {
-        protocolVersion: ACP_PROTOCOL_VERSION,
-        clientCapabilities: {},
-        clientInfo: { name: 'pi-desk', version: '1.0.0' }
-      },
-      HANDSHAKE_TIMEOUT_MS
-    )
-    if (!isRecord(initResult) || initResult.protocolVersion !== ACP_PROTOCOL_VERSION) {
+    try {
+      const initResult = await this.request<Record<string, unknown>>(
+        'initialize',
+        {
+          protocolVersion: ACP_PROTOCOL_VERSION,
+          clientCapabilities: {},
+          clientInfo: { name: 'pi-desk', version: '1.0.0' }
+        },
+        HANDSHAKE_TIMEOUT_MS
+      )
+      if (!isRecord(initResult) || initResult.protocolVersion !== ACP_PROTOCOL_VERSION) {
+        throw new AgyAcpError('PROTOCOL_ERROR', '官方 agy ACP 协议版本不兼容。')
+      }
+      const caps = readCapabilities(initResult.agentCapabilities)
+      if (caps === null) {
+        throw new AgyAcpError('PROTOCOL_ERROR', '官方 agy ACP 返回无效的能力声明。')
+      }
+      this.capabilities = caps
+      return caps
+    } catch (error) {
       this.close()
-      throw new AgyAcpError('PROTOCOL_ERROR', '官方 agy ACP 协议版本不兼容。')
+      throw error
     }
-    const caps = readCapabilities(initResult.agentCapabilities)
-    if (caps === null) {
-      this.close()
-      throw new AgyAcpError('PROTOCOL_ERROR', '官方 agy ACP 返回无效的能力声明。')
-    }
-    this.capabilities = caps
-    return caps
   }
 
   async newSession(

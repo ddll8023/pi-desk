@@ -62,6 +62,11 @@ export function registerRuntimeHandlers(pageUrl: string): void {
     if (args.length !== 0) {
       return runtimeFailure('INVALID_REQUEST', 'Runtime 状态接口不接受参数。')
     }
+    const foregroundRunId = sdkRuntime.foregroundRunId()
+    if (foregroundRunId !== null && antigravitySessionRuntime.hasRun(foregroundRunId)) {
+      const agyStatus = antigravitySessionRuntime.getStatus(foregroundRunId)
+      if (agyStatus !== null) return { ok: true, data: agyStatus }
+    }
     return sdkRuntime.getStatus()
   })
 
@@ -91,6 +96,9 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       }
       if (args.length !== 1 || !isSubAgentCancelRequest(args[0])) {
         return runtimeFailure('INVALID_REQUEST', '取消子任务只接受运行实例、绑定代际与任务标识。')
+      }
+      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
+        return runtimeFailure('RUNTIME_COMMAND_REJECTED', 'Antigravity 会话不支持子任务取消操作。')
       }
       return sdkRuntime.cancelSubAgents(args[0])
     }

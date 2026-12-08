@@ -108,8 +108,12 @@ export function interpretUsageOutput(
   exitCode: number | null,
   stdout: string,
   stderr: string,
-  timedOut: boolean
+  timedOut: boolean,
+  sandboxUnavailable = false
 ): QuotaReadOutcome {
+  if (sandboxUnavailable) {
+    return { ok: false, kind: 'failed', message: stderr.trim() || 'Antigravity 联网隔离启动器不可用，无法执行额度查询。' }
+  }
   if (timedOut) {
     return { ok: false, kind: 'failed', message: '查询 Antigravity 额度超时，请稍后重试。' }
   }
@@ -163,19 +167,31 @@ export class AntigravityQuotaReader {
     this.inFlight = null
   }
 
-  async read(command: string, force: boolean): Promise<QuotaReadOutcome> {
+  async read(command: string, force: boolean, signal?: AbortSignal): Promise<QuotaReadOutcome> {
     if (!force && this.cache !== null && Date.now() < this.cache.expiresAt) {
       return { ok: true, data: this.cache.data }
     }
     if (!force && this.inFlight !== null) {
       return this.inFlight
     }
+    while (this.inFlight !== null) {
+      await this.inFlight.catch(() => {})
+      if (signal?.aborted) {
+        return { ok: false, kind: 'failed', message: 'Antigravity 额度查询已取消。' }
+      }
+    }
 
     const currentGeneration = this.generation
     const task = (async (): Promise<QuotaReadOutcome> => {
       try {
-        const result = await runAgyUsage(command)
-        const interpreted = interpretUsageOutput(result.exitCode, result.stdout, result.stderr, result.timedOut)
+        const result = await runAgyUsage(command, signal)
+        const interpreted = interpretUsageOutput(
+          result.exitCode,
+          result.stdout,
+          result.stderr,
+          result.timedOut,
+          result.sandboxUnavailable
+        )
         if (currentGeneration !== this.generation) {
           return interpreted
         }

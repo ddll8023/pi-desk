@@ -1,9 +1,7 @@
 /**
  * 页面尚未就绪时的 Pi 预读：同一个一次性 RPC 进程读取资源、可用模型、默认模型与默认思考档位。
  *
- * 不落会话、不加载其他 Extension、不连接 MCP；只显式加载已启用的产品插件扩展（`pi-agy-acp`），
- * 因为它的模型目录只能由扩展自己探测得到，带上它才能在草稿态列出 antigravity 模型。
- * 其他扩展仍不加载，扩展命令等仍以会话为准。
+ * 不落会话、不加载 Extension、不连接 MCP；扩展命令等仍以会话为准。
  * 模型与资源只作启动前候选，就绪后以活动会话与主进程查询为准。
  * 技能按会话同源补齐（随包产品技能 + 全局与项目技能目录），且关掉 CLI 自己的目录发现；
  * 扩展命令仍需会话启动后才出现。
@@ -24,8 +22,6 @@ import {
 } from '../../shared-process/agent-resources'
 import { collectSkillSources } from '../../shared-process/skill-sources'
 import { terminateProcessTree } from '../../shared-process/process-tree-termination'
-import { isPluginDisabledAtStartup } from '../plugins/plugin-gate'
-import { resolveAntigravityExtensionEntry } from '../providers/antigravity/install-state'
 import { toDefaultThinkingLevel, toModelSummaries, toResources, toRuntimeInfo } from './pi-response-projection'
 
 const PREVIEW_TIMEOUT_MS = 15_000
@@ -103,7 +99,7 @@ export async function previewProjectResources(
   force = false
 ): Promise<PreviewSnapshot> {
   return runCachedPreview(
-    `${projectPath}\n${trustDecision ?? 'default'}\n${pluginExtensionKey()}`,
+    `${projectPath}\n${trustDecision ?? 'default'}`,
     () => runPreviewProbe(projectPath, trustDecision, PREVIEW_COMMANDS),
     force
   )
@@ -115,35 +111,18 @@ export async function previewProjectResources(
  */
 export async function previewGlobalModels(neutralDir: string, force = false): Promise<PreviewSnapshot> {
   return runCachedPreview(
-    `${GLOBAL_PREVIEW_KEY}\n${pluginExtensionKey()}`,
+    GLOBAL_PREVIEW_KEY,
     () => runPreviewProbe(neutralDir, 'untrusted', MODEL_PREVIEW_COMMANDS),
     force
   )
 }
 
-/**
- * 预读要显式加载的插件扩展：仅已启用的产品插件，且入口可解析时才带上。
- * 停用、缺失都只是少几条模型候选，不阻断其他预读结果。
- */
-function pluginExtensionEntries(): readonly string[] {
-  if (isPluginDisabledAtStartup('antigravity')) return []
-  const entry = resolveAntigravityExtensionEntry()
-  return entry === null ? [] : [entry]
-}
-
-/** 缓存键里的插件标记：同一份缓存不能混用带与不带扩展得到的清单。 */
-function pluginExtensionKey(): string {
-  const entries = pluginExtensionEntries()
-  return entries.length === 0 ? 'plugins:none' : `plugins:${entries.join(',')}`
-}
-
-/** 模型预读不连 MCP、不保存会话；只有已启用的产品插件扩展被显式加载。 */
+/** 模型预读不连 MCP、不加载扩展、不保存会话。 */
 function previewLaunchArguments(workingDirectory: string, trustDecision: 'trusted' | 'untrusted' | null): string[] {
-  // 技能与扩展来源都由这里显式给出，关掉 CLI 自己的目录发现，否则预读会看到会话里没有的项。
+  // 技能来源由这里显式给出，关掉 CLI 自己的目录发现，否则预读会看到会话里没有的项。
   const args = ['--mode', 'rpc', '--no-session', '--no-extensions', '--no-mcp', '--no-skills']
   if (trustDecision === 'trusted') args.push('--approve')
   else if (trustDecision === 'untrusted') args.push('--no-approve')
-  for (const entry of pluginExtensionEntries()) args.push('--extension', entry)
   for (const path of previewSkillPaths(workingDirectory, trustDecision)) args.push('--skill', path)
   return args
 }

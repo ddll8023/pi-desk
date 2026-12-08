@@ -481,6 +481,7 @@ function toggleDraftBackend(): void {
   if (!workspaceTabsStore.isNewConversationDraft || !antigravityPluginEnabled.value) return
   const next = workspaceTabsStore.activeDraftBackend === 'antigravity' ? 'pi' : 'antigravity'
   workspaceTabsStore.setDraftBackend(next)
+  sessionViewStore.clearFirstSelection(workspaceTabsStore.firstPromptSelectionKey)
 }
 const canStartRuntime = computed(() => (
   (workspaceTabsStore.isChatNewDraft && !workspaceTabsStore.isChatResetting && !workspaceTabsStore.isChatBinding)
