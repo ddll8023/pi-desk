@@ -1,11 +1,9 @@
 /**
- * Antigravity 独立会话存储：在 `<userData>/antigravity/sessions/<projectHash>/` 下按项目保存
- * 本地会话元数据、远端 `acpSessionId` 绑定与轮次历史记录，不写入 Pi `<agentDir>/sessions/`。
- *
- * 写入采用临时文件 + 原子改名；删除统一走系统废纸篓（`shell.trashItem`），不直接硬删除。
+ * 旧 Antigravity 会话历史：按项目从 `<userData>/antigravity/sessions/<projectHash>/` 列出并读取旧记录，
+ * 不创建会话、不更新历史，也不访问 Pi 会话目录。用户手动删除时将文件移入系统废纸篓。
  */
-import { createHash, randomUUID } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { app, shell } from 'electron'
 import type {
@@ -107,15 +105,6 @@ export async function readAntigravitySession(
   } catch {
     return null
   }
-}
-
-export async function writeAntigravitySession(record: AntigravitySessionRecord): Promise<void> {
-  const dir = getAntigravityProjectSessionDir(record.projectPath)
-  await mkdir(dir, { recursive: true })
-  const target = getSessionFilePath(record.projectPath, record.sessionId)
-  const temp = join(dir, `${record.sessionId}.${randomUUID()}.tmp`)
-  await writeFile(temp, JSON.stringify(record, null, 2), 'utf8')
-  await rename(temp, target)
 }
 
 export async function listAntigravitySessions(

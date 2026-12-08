@@ -866,7 +866,7 @@ export class SdkRuntimeBridge {
     const occupied = this.options.runs.runOfSession(owner.projectPath, owner.sessionId)
     if (occupied === null) return null
     if (occupied.owner === null) {
-      throw new SdkHostError('SESSION_OPERATION_CONFLICT', '该会话已由 Antigravity 后端接管，不能以 Pi 宿主重复打开。')
+      throw new SdkHostError('SESSION_OPERATION_CONFLICT', '该会话已被其他运行实例占用，不能重复打开。')
     }
     if (occupied.workspaceId !== owner.workspaceId) {
       throw new SdkHostError('INVALID_SESSION_TARGET', '会话运行实例与请求工作区不一致，未重新解释执行目录。')

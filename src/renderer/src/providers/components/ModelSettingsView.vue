@@ -69,7 +69,6 @@ const modelsByProvider = computed<ReadonlyMap<string, readonly ModelSummary[]>>(
 const customProviderById = computed<ReadonlyMap<string, ModelsConfigProvider>>(() => (
   new Map(customProviders.value.map(provider => [provider.id, provider]))
 ))
-const EXTENSION_PROVIDER_NAMES: Readonly<Record<string, string>> = { 'antigravity-acp': 'Google Antigravity' }
 
 function providerDisplayName(entry: ModelsConfigProvider): string {
   try {
@@ -150,7 +149,7 @@ const allProviderRows = computed<ProviderRow[]>(() => {
   for (const [providerId, models] of modelsByProvider.value) {
     if (knownIds.has(providerId) || customProviderById.value.has(providerId)) continue
     const hiddenIds = hiddenIdsOf(providerId)
-    const name = EXTENSION_PROVIDER_NAMES[providerId] ?? providerId
+    const name = providerId
     rows.push({
       id: providerId,
       name,

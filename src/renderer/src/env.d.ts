@@ -3,7 +3,6 @@
 
 import type { DesktopApi } from '../../shared/desktop-api'
 import type { AuthApi } from '../../shared/auth-api'
-import type { AntigravityApi } from '../../shared/antigravity-api'
 import type { ExtensionUiApi } from '../../shared/extension-ui-api'
 import type { GitApi } from '../../shared/git-api'
 import type { WorktreeApi } from '../../shared/worktree-api'
@@ -32,7 +31,7 @@ import type { BrowserCaptureApi } from '../../shared/browser-api'
 
 declare global {
   interface Window {
-    readonly desktop?: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & ExpertApi & TeamApi & TeamSessionApi & AntigravityApi
+    readonly desktop?: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & ExpertApi & TeamApi & TeamSessionApi
   }
 }
 

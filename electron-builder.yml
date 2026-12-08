@@ -10,9 +10,6 @@ asar: false
 # 原生依赖（node-pty）自带 N-API 预编译产物，ABI 稳定，可直接用于任意 Electron 版本。
 # 不重编译：本机编译需要工具链，重编译出的未签名二进制还会被杀软误报；因此关闭自动重建。
 npmRebuild: false
-# 按平台装配 Antigravity 启动器；macOS 签名后仍由原钩子核对内外层签名。
-afterPack: ./scripts/package-antigravity-native.cjs
-afterSign: ./scripts/package-antigravity-macos.cjs
 directories:
   output: release
   buildResources: build
@@ -45,6 +42,4 @@ mac:
   # ad-hoc 签名：无证书也能在本机直接运行；electron-builder 会带上内置的
   # allow-jit 与 disable-library-validation entitlements。换正式证书时改用 CSC_* 环境变量。
   identity: "-"
-  # 启动器已单独签入 App Sandbox 权限，不能被 Electron 默认权限重签。
-  signIgnore: '/Contents/Helpers/Antigravity(?:Network)?SandboxHelper\.app(/|$)'
   artifactName: pi-desk-${version}-mac-${arch}.${ext}

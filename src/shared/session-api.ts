@@ -92,13 +92,13 @@ export function isSessionDeleteRequest(value: unknown): value is SessionDeleteRe
 export type SessionBackend = 'pi' | 'antigravity'
 
 export interface SessionSummary {
+  readonly backend?: SessionBackend
   readonly sessionId: string
   readonly createdAt: string
   readonly updatedAt: number
   readonly sizeBytes: number
   readonly preview: string | null
   readonly forkedFromSessionId: string | null
-  readonly backend?: SessionBackend
 }
 
 export interface SessionList {
@@ -143,25 +143,22 @@ export interface SessionOpenRequest {
    * 团队就绪时根会话的专家固定为它的团长，`expertId` 不再生效；团队不可开团时忽略本字段。
    */
   readonly teamId?: string | null
-  /** 会话执行后端；缺省按 `'pi'` 处理。 */
-  readonly backend?: SessionBackend
 }
 
 /** 打开请求固定项目归属，不允许在异步信任检查后重新解释当前项目。 */
 export function isSessionOpenRequest(value: unknown): value is SessionOpenRequest {
   if (!isRecord(value)) return false
-  if (Object.keys(value).some(key => !['projectPath', 'sessionId', 'allowInterrupt', 'workspaceId', 'expertId', 'teamId', 'backend'].includes(key))) return false
+  if (Object.keys(value).some(key => !['projectPath', 'sessionId', 'allowInterrupt', 'workspaceId', 'expertId', 'teamId'].includes(key))) return false
   const workspaceIdOk = value.workspaceId === undefined || value.workspaceId === null || isWorkspaceId(value.workspaceId)
   const expertIdOk = value.expertId === undefined || value.expertId === null || isExpertId(value.expertId)
   // 团队与专家同属引用类标识，字符规则相同：目录名即标识。
   const teamIdOk = value.teamId === undefined || value.teamId === null || isExpertId(value.teamId)
-  const backendOk = value.backend === undefined || value.backend === 'pi' || value.backend === 'antigravity'
   return typeof value.projectPath === 'string' && value.projectPath.trim() !== ''
     && value.projectPath.length <= MAX_PROJECT_PATH_LENGTH
     && (value.sessionId === null || (typeof value.sessionId === 'string'
       && value.sessionId.trim() !== '' && value.sessionId.length <= 255))
     && typeof value.allowInterrupt === 'boolean'
-    && workspaceIdOk && expertIdOk && teamIdOk && backendOk
+    && workspaceIdOk && expertIdOk && teamIdOk
 }
 
 /**
@@ -192,6 +189,8 @@ export interface SessionHistoryRequest {
  * 未绑定时的结果只是展示副本：发送、回退与压缩仍以绑定是否完成为准。
  */
 export interface SessionHistoryData {
+  /** 历史没有可打开的运行实例。 */
+  readonly readOnly?: true
   readonly workspace: WorkspaceContext
   readonly projectPath: string
   readonly sessionId: string
@@ -222,16 +221,18 @@ export function isSessionHistoryResult(value: unknown): value is SessionHistoryR
   return typeof data.projectPath === 'string' && data.projectPath !== ''
     && typeof data.sessionId === 'string' && data.sessionId !== ''
     && isWorkspaceContext(data.workspace) && data.workspace.projectPath === data.projectPath
+    && (data.readOnly === undefined || data.readOnly === true)
     && isHistoryData(data.data)
 }
 
 /** 复用 Runtime 错误码族，只追加 Session 专有错误码。 */
-export type SessionErrorCode = RuntimeErrorCode | 'SESSION_NOT_FOUND' | 'SESSION_SWITCH_BLOCKED' | 'HISTORY_STALE'
+export type SessionErrorCode = RuntimeErrorCode | 'SESSION_NOT_FOUND' | 'SESSION_SWITCH_BLOCKED' | 'HISTORY_STALE' | 'SESSION_HISTORY_ONLY'
 
 /** 打开会话可能被 Project Trust 拦截，错误码集合与 Runtime 族同步维护。 */
 const SESSION_EXTRA_ERROR_CODES: readonly string[] = [
   'SESSION_NOT_FOUND',
   'SESSION_SWITCH_BLOCKED',
+  'SESSION_HISTORY_ONLY',
   /**
    * 历史读取的游标或绑定代际已不属于当前分支：请求本身合法，只是这一页已经过期。
    * 单独成码而不复用 `RUNTIME_NOT_READY` 与 `INVALID_PROJECT_PATH`，后者分别表示宿主未就绪与项目未登记，
@@ -269,8 +270,6 @@ export interface SessionOpenData {
    * 与 `expertId` 一样只回传标识，显示名与诊断由团队清单接口提供。
    */
   readonly teamId: string | null
-  readonly backend?: SessionBackend
-  readonly resumable?: boolean
 }
 
 export type SessionOpenResult =
@@ -430,8 +429,6 @@ export function isSessionOpenResult(value: unknown): value is SessionOpenResult 
     && isWorkspaceContext(data.workspace) && data.workspace.projectPath === data.projectPath
     && (data.expertId === null || isExpertId(data.expertId))
     && (data.teamId === null || isExpertId(data.teamId))
-    && (data.backend === undefined || data.backend === 'pi' || data.backend === 'antigravity')
-    && (data.resumable === undefined || typeof data.resumable === 'boolean')
 }
 
 function isSessionExpertView(value: unknown): value is SessionExpertView {

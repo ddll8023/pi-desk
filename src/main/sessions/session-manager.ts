@@ -58,7 +58,6 @@ import type { TeamSessionBindings } from './team-sessions'
 import type { TeamCatalogView, TeamView } from '../../shared/teams-api'
 import { isSdkSessionReference } from '../../sdk-host/protocol'
 import type { SdkHostFailureCode, SdkSessionReference, SdkSessionStatus, SdkSessionTarget } from '../../sdk-host/protocol'
-import type { AntigravitySessionRuntime } from '../providers/antigravity/session-runtime'
 import {
   deleteAntigravitySession,
   listAntigravitySessions,
@@ -98,8 +97,6 @@ export interface SessionManagerOptions {
   readonly projects: ProjectManager
   /** 会话后端；列表之外的会话编排都经它提交。 */
   readonly sdk: SdkRuntimeBridge
-  /** Antigravity 独立会话后端；插件停用时为 undefined。 */
-  readonly antigravity?: AntigravitySessionRuntime
   readonly workspaces: WorkspaceManager
   /** SDK 授权使用新鲜信任结果，不复用调用方传入的旧决定。 */
   readonly projectsTrust: import('../trust/trust-manager').TrustManager
@@ -325,7 +322,7 @@ export class SessionManager {
       const workspace = await this.options.workspaces.contextForSession(projectPath, request.sessionId)
       const agyData = await readAntigravitySessionHistory(projectPath, request.sessionId, request.query)
       if (agyData !== null) {
-        return { ok: true, data: { projectPath, sessionId: request.sessionId, workspace, data: agyData } }
+        return { ok: true, data: { projectPath, sessionId: request.sessionId, workspace, readOnly: true, data: agyData } }
       }
       const bound = await this.options.sdk.readBoundHistory({
         projectPath, sessionId: request.sessionId, query: request.query
@@ -413,6 +410,10 @@ export class SessionManager {
     if (!await this.options.projects.hasProject(projectPath)) {
       throw new SessionFailure('INVALID_PROJECT_PATH', '只能打开已添加项目的会话。')
     }
+    // 历史由独立的读取接口提供，不创建工作区绑定或运行实例。
+    if (request.sessionId !== null && await readAntigravitySession(projectPath, request.sessionId) !== null) {
+      throw new SessionFailure('SESSION_HISTORY_ONLY', 'Antigravity 接入已移除，仅可查看历史记录。')
+    }
     const workspace = await this.options.workspaces.resolveForSession(projectPath, request.sessionId, request.workspaceId)
     if (selection !== null) {
       if (this.options.projects.currentProjectPath() !== projectPath) {
@@ -429,36 +430,6 @@ export class SessionManager {
       const trust = await this.options.projectsTrust.refreshStatusOf(projectPath)
       if (trust.resources.length > 0 && trust.decision === null) {
         throw new SessionFailure('TRUST_REQUIRED', '该项目包含需要在桌面端作出信任决定的资源。')
-      }
-    }
-    // 判断是否为 Antigravity 独立会话：新建显式指定 backend，或已有会话命中 Antigravity 存储。
-    const isAntigravity = request.backend === 'antigravity'
-      || (request.sessionId !== null && await readAntigravitySession(projectPath, request.sessionId) !== null)
-    if (isAntigravity) {
-      if (this.options.antigravity === undefined) {
-        throw new SessionFailure('RUNTIME_COMMAND_REJECTED', 'Google Antigravity 插件已停用，当前仅可阅读历史记录。')
-      }
-      const opened = await this.options.antigravity.openSession({
-        projectPath,
-        sessionId: request.sessionId,
-        workspaceId: workspace.id,
-        allowInterrupt: request.allowInterrupt,
-        focus: placement === 'foreground'
-      })
-      if (!opened.ok) {
-        throw new SessionFailure(opened.code, opened.message)
-      }
-      await this.options.workspaces.bindSession(projectPath, opened.sessionId, workspace.id)
-      const boundWorkspace = await this.options.workspaces.authorize(projectPath, workspace.id)
-      return {
-        projectPath,
-        runId: opened.runId,
-        openedSessionId: opened.sessionId,
-        workspace: boundWorkspace,
-        expertId: null,
-        teamId: null,
-        backend: 'antigravity',
-        resumable: opened.resumable
       }
     }
 
@@ -602,18 +573,6 @@ export class SessionManager {
       // 先判断是否为 Antigravity 独立会话
       const isAntigravity = await readAntigravitySession(projectPath, request.sessionId) !== null
       if (isAntigravity) {
-        const run = this.options.ownership.runOfSession(projectPath, request.sessionId)
-        if (run !== null) {
-          if (run.phase === 'opening' || run.phase === 'closing') {
-            throw new SessionFailure('SESSION_SWITCH_BLOCKED', '该会话的运行实例正在打开或关闭，请稍后再删除。')
-          }
-          if (!request.allowInterrupt && this.options.antigravity?.runHasPendingWork(run.runId)) {
-            throw new SessionFailure('SESSION_SWITCH_BLOCKED', '该会话有正在运行的操作；确认后会先停止它再删除。')
-          }
-          if (this.options.antigravity?.hasRun(run.runId)) {
-            await this.options.antigravity.closeRun(run.runId)
-          }
-        }
         await deleteAntigravitySession(projectPath, request.sessionId)
         const refreshed = await this.list(projectPath, request.listLimit)
         if (!refreshed.ok) throw new SessionFailure(refreshed.error.code, refreshed.error.message)
@@ -691,15 +650,10 @@ export class SessionManager {
 
   /**
    * 重载编排：目标是前台运行实例当前绑定的会话，目标与会话身份在提交前固定。
-   * Antigravity 独立会话不使用 Pi 资源体系，直接拒绝重载；
    * 信任按被重载会话的归属项目复核，避免用前台项目代替它的授权范围。
    */
   private async applyReload(allowInterrupt: boolean): Promise<SessionOpenData> {
     this.requireProjectPath()
-    const foregroundRunId = this.options.sdk.foregroundRunId()
-    if (foregroundRunId !== null && this.options.antigravity?.hasRun(foregroundRunId)) {
-      throw new SessionFailure('RUNTIME_COMMAND_REJECTED', 'Antigravity 会话不支持重新加载 Pi 资源。')
-    }
     const status = this.backendStatus()
     if (status.state === 'starting' || status.state === 'stopping') {
       throw new SessionFailure('SESSION_SWITCH_BLOCKED', 'Runtime 正在启动或关闭，请稍后再重新加载资源。')
@@ -762,11 +716,6 @@ export class SessionManager {
 
   /** 门禁与幂等判断都读会话后端的实际状态，不使用第二份快照。 */
   private backendStatus(): RuntimeStatus {
-    const foregroundRunId = this.options.sdk.foregroundRunId()
-    if (foregroundRunId !== null && this.options.antigravity?.hasRun(foregroundRunId)) {
-      const agyStatus = this.options.antigravity.getStatus(foregroundRunId)
-      if (agyStatus !== null) return agyStatus
-    }
     const result = this.options.sdk.getStatus()
     if (!result.ok) {
       throw new SessionFailure('INTERNAL_ERROR', '无法读取 Runtime 状态。')

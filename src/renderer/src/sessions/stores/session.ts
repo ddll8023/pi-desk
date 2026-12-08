@@ -419,10 +419,23 @@ export const useSessionStore = defineStore('session', () => {
     // 日志读取不排队：先把已有历史显示出来，打开动作照旧串行提交；失败或过期都静默降级。
     // 同一会话已经在展示日志历史时不重复请求：补提交的打开会因为重复清空再重发而闪一下。
     const runtime = useRuntimeStore()
-    if (sessionId === null || runtime.logSessionId !== sessionId) {
+    const knownReadOnly = sessionId !== null && (tabs.isHistoryOnlyTab(targetPath, key)
+      || (targetPath === currentProjectPath() && sessions.value.some(item =>
+        item.sessionId === sessionId && item.backend === 'antigravity')))
+    const logToken = ++logSequence
+    let preview: Promise<SessionError | null> | null = null
+    if (sessionId === null || knownReadOnly || runtime.logSessionId !== sessionId) {
       runtime.clearPreview()
-      const logToken = ++logSequence
-      if (sessionId !== null) void loadLogPage(runtime, targetPath, sessionId, logToken, key)
+      if (sessionId !== null && !knownReadOnly) {
+        preview = loadLogPage(runtime, targetPath, sessionId, logToken, key)
+      }
+    }
+    async function openHistoryOnly(id: string): Promise<void> {
+      const error = await (preview ?? loadLogPage(runtime, targetPath, id, logToken, key, true))
+      if (sequence !== openSequence || currentProjectPath() !== targetPath || !tabs.hasChatTabKey(targetPath, key)) return
+      actionError.value = error ?? (tabs.isHistoryOnlyTab(targetPath, key) ? null : {
+        code: 'INVALID_RESPONSE', message: '会话历史未返回只读身份。'
+      })
     }
     openingProjectPath.value = targetPath
     clearPendingTarget()
@@ -440,12 +453,15 @@ export const useSessionStore = defineStore('session', () => {
       }
       // 同一空标签的前一次打开可能刚收敛；此时复用实际身份，不能再次按 null 新建并遗留旧实例。
       const requestedSessionId = sessionId ?? tabs.sessionIdForTab(targetPath, key)
+      if (requestedSessionId !== null && (knownReadOnly || tabs.isHistoryOnlyTab(targetPath, key))) {
+        await openHistoryOnly(requestedSessionId)
+        return
+      }
       // 新建会话带上当前选择；已有会话由主进程按持久绑定解析，页面不拿本地状态覆盖它。
       const requestExpertId = requestedSessionId === null ? selectedExpertId.value : null
       const requestTeamId = requestedSessionId === null ? selectedTeamId.value : null
-      const requestBackend = requestedSessionId === null ? tabs.draftBackendOf(key) : undefined
       const result = await openSession(
-        targetPath, requestedSessionId, allowInterrupt, workspaceId, requestExpertId, requestTeamId, requestBackend
+        targetPath, requestedSessionId, allowInterrupt, workspaceId, requestExpertId, requestTeamId
       )
       if (result.ok) {
         if (result.data.projectPath !== targetPath) {
@@ -476,6 +492,10 @@ export const useSessionStore = defineStore('session', () => {
         return
       }
       if (sequence !== openSequence || currentProjectPath() !== targetPath) return
+      if (result.error.code === 'SESSION_HISTORY_ONLY' && requestedSessionId !== null) {
+        await openHistoryOnly(requestedSessionId)
+        return
+      }
       if (result.error.code === 'SESSION_SWITCH_BLOCKED' && !allowInterrupt) {
         pendingSessionId.value = requestedSessionId
         pendingProjectPath.value = targetPath
@@ -500,26 +520,31 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   /**
-   * 日志首页：命中就先把首页历史放进展示位，绑定完成后由权威投影接管。
-   * 成功后展示目标固定为该项目与会话，后续翻页、展开轮次与续段由运行时按同一目标继续读取。
-   * 读取只是可放弃的加速，失败、结果不属于请求目标或被更晚的选择取代时都不写入，
-   * 界面退回原来的等待呈现；它不写会话日志，不改变占用或信任判定，成功后将主进程解析的工作区归属绑定到原标签。
-   * 首页读到过期时由 `readSessionFirstPage` 重发一次，重发仍失败就静默降级。
+   * 日志首页：普通 Pi 会话用它预读，失败不阻断运行绑定；绑定后由权威投影接管。
+   * 旧会话以它正式打开只读历史，失败由调用方展示，不创建运行实例。
+   * 仅采纳仍属于原项目、会话和标签的响应，并将工作区归属绑定到原标签；后续翻页和展开沿用该历史身份。
    */
   async function loadLogPage(
     runtime: ReturnType<typeof useRuntimeStore>,
     projectPath: string,
     sessionId: string,
     token: number,
-    tabKey: string
-  ): Promise<void> {
+    tabKey: string,
+    requireReadOnly = false
+  ): Promise<SessionError | null> {
     const result = await readSessionFirstPage(projectPath, sessionId)
-    if (token !== logSequence || !result.ok) return
-    if (result.data.projectPath !== projectPath || result.data.sessionId !== sessionId) return
-    if (result.data.data.kind !== 'page') return
+    const tabs = useWorkspaceTabsStore()
+    if (token !== logSequence || !tabs.hasChatTabKey(projectPath, tabKey)) return null
+    if (!result.ok) return result.error
+    if (result.data.projectPath !== projectPath || result.data.sessionId !== sessionId
+      || result.data.data.kind !== 'page' || (requireReadOnly && result.data.readOnly !== true)) {
+      return { code: 'INVALID_RESPONSE', message: '会话历史响应与打开目标不一致。' }
+    }
+    if (result.data.readOnly && !tabs.markHistoryOnlyTab(projectPath, tabKey, sessionId)) return null
     useTaskWorkspacesStore().accept(result.data.workspace)
-    useWorkspaceTabsStore().bindWorkspace(projectPath, tabKey, result.data.workspace.id)
+    tabs.bindWorkspace(projectPath, tabKey, result.data.workspace.id)
     runtime.applyLogPage(result.data.data, { projectPath, sessionId })
+    return null
   }
 
   /**

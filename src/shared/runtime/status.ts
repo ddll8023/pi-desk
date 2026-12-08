@@ -149,10 +149,6 @@ export interface RuntimeStatus {
    * 页面按「上次 Runtime 已关闭」展示并保留历史，下一次发送先恢复该会话。
    */
   readonly sessionId: string | null
-  /** 会话执行后端；缺省按 `'pi'` 处理。 */
-  readonly backend?: 'pi' | 'antigravity'
-  /** 是否允许继续发送新消息（不可恢复的历史会话为 false）。 */
-  readonly resumable?: boolean
   readonly info: RuntimeInfo | null
   /**
    * 前台宿主实际加载的 SDK 版本；宿主尚未启动或还没就绪时为 null。

@@ -23,7 +23,6 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import type { WatchStopHandle } from 'vue'
 import type { SessionRunState } from '../../../../shared/session-run-api'
-import type { SessionBackend } from '../../../../shared/session-api'
 import type { QuickCommand } from '../../../../shared/quick-commands-api'
 import type { TerminalSessionInfo } from '../../../../shared/terminal-api'
 import { BLANK_PAGE_URL, BROWSER_KEY_PREFIX, DEFAULT_BROWSER_TITLE } from '../../../../shared/browser-api'
@@ -93,6 +92,7 @@ interface NewChatState {
 
 /** 标签绑定实际会话与实例；是否空白单独记录，不用列表刷新进度充当身份。 */
 interface ChatTabRecord {
+  readonly readOnly?: true
   readonly sessionId: string | null
   readonly runId: number | null
   readonly hasMessages: boolean
@@ -149,7 +149,6 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   /** 上一次广播时正在执行的实例：只有由执行中变为已结束才算一轮回复完成，初始快照不产生标记。 */
   let streamingRunIds = new Set<number>()
   const closingTabs = new Set<string>()
-  const draftBackends = ref<Readonly<Record<string, SessionBackend>>>({})
   const newChats = ref<Readonly<Record<string, NewChatState>>>({})
   const newChatRequests = new Map<string, Promise<NewChatInTabResult>>()
   let nextNewChatInputId = 0
@@ -200,21 +199,6 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   const newChatInputKeys = computed<ReadonlySet<string>>(() => new Set(Object.values(newChats.value).map(state => state.inputKey)))
   const newChatInputBindings = computed(() => Object.values(newChats.value).filter(state => state.phase === 'bound'))
 
-  const activeDraftBackend = computed<SessionBackend>(() => {
-    const key = activeTab.value
-    return key === null ? 'pi' : (draftBackends.value[key] ?? 'pi')
-  })
-
-  function draftBackendOf(tabKey: string | null): SessionBackend {
-    return tabKey === null ? 'pi' : (draftBackends.value[tabKey] ?? 'pi')
-  }
-
-  function setDraftBackend(backend: SessionBackend): void {
-    const key = activeTab.value
-    if (key === null) return
-    draftBackends.value = { ...draftBackends.value, [key]: backend }
-  }
-
   /** 普通空标签也能在绑定前配置首发，但不参与 `/new` 的关闭与绑定状态机。 */
   const isUnboundChatDraft = computed(() => {
     const tabKey = activeTab.value
@@ -244,8 +228,18 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
    * 身份匹配已经说明主进程把该实例切到了前台，此时展示缓存内容不会把旧会话冒充成新会话；
    * 打开中、待确认等对写入的限制放在 `isChatInteractive`，不拿来隐藏已就绪的内容。
    */
+  function isHistoryOnlyTab(projectPath: string, key: string): boolean {
+    return hasChatTabKey(projectPath, key) && chatTabs.value[key]?.readOnly === true
+  }
+
+  const isChatHistoryOnly = computed(() => {
+    const key = activeTab.value
+    const projectPath = currentProjectPath.value
+    return projectPath !== null && key !== null && isHistoryOnlyTab(projectPath, key)
+  })
+
   const isChatReady = computed(() => {
-    if (isChatNewDraft.value) return false
+    if (isChatNewDraft.value || isChatHistoryOnly.value) return false
     const key = activeTab.value
     // 可见性不看 `projectStore.switching`：切换期间活动标签已指向目标项目，身份不匹配自然不显示，
     // 而拿切换状态当可见条件会让整块面板在切换途中被迫退回等待态。
@@ -583,7 +577,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     const key = activeTab.value
     if (projectPath === null || key === null || !isChatKey(key)) return { outcome: 'unavailable', intent: null }
     const record = chatTabs.value[key]
-    if (record === undefined) return { outcome: 'unavailable', intent: null }
+    if (record === undefined || record.readOnly) return { outcome: 'unavailable', intent: null }
     const pending = newChatRequests.get(key)
     if (pending !== undefined) return pending
     if (session.opening || closingTabs.has(key) || newChats.value[key]?.phase === 'closing') {
@@ -767,6 +761,16 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     next.splice(from, 1)
     next.splice(target, 0, key)
     writeOrder(projectPath, next)
+  }
+
+  /** 只读身份来自历史响应，不随列表窗口或运行登记变化。 */
+  function markHistoryOnlyTab(projectPath: string, key: string, sessionId: string): boolean {
+    const record = chatTabs.value[key]
+    if (!hasChatTabKey(projectPath, key) || record?.sessionId !== sessionId || record.runId !== null) return false
+    if (!record.readOnly) {
+      chatTabs.value = { ...chatTabs.value, [key]: { ...record, readOnly: true, hasMessages: true } }
+    }
+    return true
   }
 
   /** 仅绑定打开请求事先固定的标签；过期响应保留原实例归属，但不抢占最新选择。 */
@@ -1017,6 +1021,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     const key = activeTab.value
     const projectPath = currentProjectPath.value
     if (session.opening || projectPath === null || key === null || !isChatActive.value || isChatReady.value
+      || (isChatHistoryOnly.value && isChatLogPreview.value)
       || closingTabs.has(key) || session.actionError !== null || projectStore.switching
       || session.awaitingTrust || session.awaitingInterrupt) return null
     return focusIntent(projectPath, key)
@@ -1043,6 +1048,10 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     for (const [key, record] of Object.entries(chatTabs.value)) {
       const newChat = newChats.value[key]
       if (newChat?.phase === 'closing' || newChat?.phase === 'draft' || newChat?.phase === 'binding') {
+        next[key] = record
+        continue
+      }
+      if (record.readOnly) {
         next[key] = record
         continue
       }
@@ -1302,12 +1311,12 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     isChatActive,
     isChatReady,
     isChatLogPreview,
+    isChatHistoryOnly,
+    isHistoryOnlyTab,
+    markHistoryOnlyTab,
     isChatInteractive,
     isChatNewDraft,
     isNewConversationDraft,
-    activeDraftBackend,
-    draftBackendOf,
-    setDraftBackend,
     firstPromptSelectionKey,
     liveFirstPromptSelectionKeys,
     isChatResetting,

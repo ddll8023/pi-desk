@@ -1,5 +1,5 @@
 <!-- 输入坞内的模型胶囊：普通空标签与 `/new` 草稿使用模型目录预读，不把旧实例的模型用作新会话模型；未选项目时预读全局目录。
-     草稿选择只用于首发，绑定后仍可更正尚未发送的首发选择；通常切换只作用于当前会话，只有候选项里的「设为默认」才写 Pi 默认模型（settings.json）。候选项排除设置中隐藏的模型，且 `antigravity-acp` 不提供「设为默认」并在预读态豁免默认模型不可用告警。 -->
+     草稿选择只用于首发，绑定后仍可更正尚未发送的首发选择；通常切换只作用于当前会话，只有候选项里的「设为默认」才写 Pi 默认模型（settings.json）。候选项排除设置中隐藏的模型。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -8,7 +8,6 @@ import { useRuntimeStore } from '../../sessions/stores/runtime'
 import { runtimeStageText } from '../../sessions/runtime-stage-text'
 import { useSessionStore } from '../../sessions/stores/session'
 import { useSessionViewStore } from '../../sessions/stores/session-view'
-import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 import AppButton from '../../ui/AppButton.vue'
 import AppSelect from '../../ui/AppSelect.vue'
 
@@ -23,16 +22,12 @@ const runtimeStore = useRuntimeStore()
 const sessionStore = useSessionStore()
 const sessionViewStore = useSessionViewStore()
 const projectStore = useProjectStore()
-const workspaceTabsStore = useWorkspaceTabsStore()
 const {
-  view, currentBackend, capabilitiesView, modelSwitchView, promptView,
+  view, capabilitiesView, modelSwitchView, promptView,
   modelPreviewView, piDefaultModelView, piDefaultModelLoaded, piDefaultModel,
   availableModels, visibleModels: runtimeVisibleModels, hiddenModels
 } = storeToRefs(runtimeStore)
 const ready = computed(() => !props.newConversation && view.value.phase === 'ready')
-const isAntigravity = computed(() => (
-  ready.value ? currentBackend.value === 'antigravity' : workspaceTabsStore.activeDraftBackend === 'antigravity'
-))
 const canPrepare = computed(() => (
   props.newConversation || view.value.phase === 'idle' || view.value.phase === 'closed' || view.value.phase === 'failed'
 ))
@@ -97,7 +92,6 @@ const currentLabel = computed(() => {
     return runtimeStageText(view.value.startupStage).title
   }
   if (!props.newConversation && view.value.phase === 'stopping') return 'Pi 关闭中'
-  if (isAntigravity.value && canPrepare.value) return 'Antigravity（连接后读取）'
   if (error.value !== null) {
     // 已保存选择只是不可用时不改写触发键文案，仍展示当前选择，错误由 title 与读屏提示传达。
     if (error.value !== unavailableChoice.value) {
@@ -127,9 +121,8 @@ const triggerProvider = computed(() => pendingModel.value?.provider ?? (currentK
 const accessibilityLabel = computed(() => pendingLabel.value === undefined
   ? `${ready.value ? '当前会话模型' : '新会话模型'}：${currentIdentity.value}`
   : `会话模型：${pendingLabel.value}`)
-/** 无论会话是否就绪均可写 Pi 默认模型（只影响新建会话）；Antigravity 会话不写 Pi 默认。 */
-const canSetDefault = computed(() => !isAntigravity.value
-  && piDefaultModelLoaded.value
+/** 无论会话是否就绪均可写 Pi 默认模型（只影响新建会话）。 */
+const canSetDefault = computed(() => piDefaultModelLoaded.value
   && piDefaultModelView.value.phase !== 'saving')
 const groups = computed(() => {
   type Option = {
@@ -156,8 +149,8 @@ const groups = computed(() => {
         ? (context === undefined ? 'Pi 默认' : `${context} · Pi 默认`)
         : context,
       tag: model.imageInput === true ? '图片' : undefined,
-      // 就绪时改默认模型只能走这条次级动作；已经是默认的项或由外部插件提供的 antigravity-acp 不提供设为默认。
-      action: canSetDefault.value && !isDefault && model.provider !== 'antigravity-acp'
+      // 就绪时改默认模型只能走这条次级动作；已经是默认的项 不提供设为默认。
+      action: canSetDefault.value && !isDefault
         ? { label: '设为默认', shortcut: 'Alt+Enter' } : undefined
     })
     providers.set(model.provider, options)
@@ -171,7 +164,6 @@ const capabilitiesError = computed(() => {
 })
 const unavailableChoice = computed(() => canPrepare.value && preview.value !== null
   && preview.value.modelsError === null && piDefaultModel.value !== null
-  && piDefaultModel.value.provider !== 'antigravity-acp'
   && !models.value.some(model => (
     model.provider === piDefaultModel.value?.provider && model.id === piDefaultModel.value?.modelId
   ))
@@ -181,10 +173,9 @@ const error = computed(() => {
     if (modelSwitchView.value.phase === 'error') return modelSwitchView.value.error.message
     // 模型列表读不出来时优先报它；Pi 默认模型保存失败放在其后，避免被能力错误盖掉。
     if (capabilitiesError.value !== null) return capabilitiesError.value
-    if (!isAntigravity.value && piDefaultModelView.value.phase === 'error') return piDefaultModelView.value.error.message
+    if (piDefaultModelView.value.phase === 'error') return piDefaultModelView.value.error.message
     return null
   }
-  if (isAntigravity.value) return null
   if (!canPrepare.value) return null
   if (piDefaultModelView.value.phase === 'error') return piDefaultModelView.value.error.message
   if (modelPreviewView.value.phase === 'error') return modelPreviewView.value.error.message
@@ -197,7 +188,6 @@ const disabledReason = computed(() => {
   if (props.resetting || sessionViewStore.pendingPrompt?.phase === 'starting') return '正在准备发送，稍后可选择模型'
   if (sessionChanging.value) return '正在处理会话切换'
   if (!ready.value) {
-    if (isAntigravity.value) return '将在发送首条消息时由 Antigravity 运行时提供模型列表'
     if (!canPrepare.value) return 'Pi 正在启动或关闭'
     if (piDefaultModelView.value.phase === 'saving') return '正在保存 Pi 默认模型…'
     if (!piDefaultModelLoaded.value) return piDefaultModelView.value.phase === 'error'

@@ -1023,12 +1023,6 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
 
   return {
     view,
-    currentBackend: computed<'pi' | 'antigravity'>(() => (
-      view.value.phase === 'ready' ? (view.value.snapshot.backend ?? 'pi') : 'pi'
-    )),
-    resumable: computed<boolean>(() => (
-      view.value.phase === 'ready' ? (view.value.snapshot.resumable ?? true) : true
-    )),
     foregroundRunId,
     suspendedSessionId,
     foregroundSessionId,

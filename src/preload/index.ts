@@ -8,8 +8,7 @@
  * `updates`（版本检查与更新）、`trust`（Project Trust）、`extension-ui`（扩展交互状态与弹窗响应）、
  * `lan-remote`（局域网访问控制与设备授权）、`browser`（受限网页截图、元素选择与取消）、`memory`（用户级全局记忆）、
  * `plugins`（能力插件清单与启停）、`usage-stats`（会话用量统计）、`teams`（专家团与成员会话）、
- * `agent-home`（桌面自有 Pi agent 目录与首启导入）、`experts`（内置专家的派生与覆盖读写、自定义专家的读取与保存、删除与恢复默认、快速模式剔除清单）、
- * `antigravity`（Google Antigravity 状态、登录与额度）。
+ * `agent-home`（桌面自有 Pi agent 目录与首启导入）、`experts`（内置专家的派生与覆盖读写、自定义专家的读取与保存、删除与恢复默认、快速模式剔除清单）。
  *
  * 不暴露 Electron、任意 channel 或系统能力；沙箱不能 require 拆分模块，构建侧保持单产物。
  */
@@ -29,7 +28,6 @@ import type { PiSettingsApi } from '../shared/pi-settings-api'
 import type { TrustApi } from '../shared/trust-api'
 import type { ExtensionUiApi } from '../shared/extension-ui-api'
 import type { AuthApi } from '../shared/auth-api'
-import type { AntigravityApi } from '../shared/antigravity-api'
 import type { ModelsConfigApi } from '../shared/models-config-api'
 import type { UpdatesApi } from '../shared/updates-api'
 import type { GitApi } from '../shared/git-api'
@@ -63,10 +61,9 @@ import { agentHomeApi } from './agent-home'
 import { pluginsApi } from './plugins'
 import { expertsApi } from './experts'
 import { teamsApi } from './teams'
-import { antigravityApi } from './antigravity'
 
 /** 合并后的桥接对象：各域键互不重叠，平铺后仍是页面看到的同一份 `DesktopApi` 契约。 */
-const desktop: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & ExpertApi & TeamApi & TeamSessionApi & AntigravityApi = {
+const desktop: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & ExpertApi & TeamApi & TeamSessionApi = {
   ...desktopApi,
   ...browserApi,
   ...projectsApi,
@@ -87,8 +84,7 @@ const desktop: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & Projec
   ...agentHomeApi,
   ...pluginsApi,
   ...expertsApi,
-  ...teamsApi,
-  ...antigravityApi
+  ...teamsApi
 }
 
 contextBridge.exposeInMainWorld('desktop', desktop)

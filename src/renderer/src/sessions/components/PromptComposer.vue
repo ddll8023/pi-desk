@@ -467,22 +467,7 @@ const imageSupported = computed(() => {
 })
 
 const runtimeReady = computed(() => !workspaceTabsStore.isChatNewDraft && runtimeView.value.phase === 'ready')
-const antigravityPluginEnabled = computed(() => !pluginsStore.isDisabled('antigravity'))
-const isAntigravitySession = computed(() => (
-  runtimeReady.value
-    ? runtimeStore.currentBackend === 'antigravity'
-    : workspaceTabsStore.activeDraftBackend === 'antigravity'
-))
-const antigravityReadOnly = computed(() => (
-  runtimeReady.value && runtimeStore.currentBackend === 'antigravity' && !runtimeStore.resumable
-))
-
-function toggleDraftBackend(): void {
-  if (!workspaceTabsStore.isNewConversationDraft || !antigravityPluginEnabled.value) return
-  const next = workspaceTabsStore.activeDraftBackend === 'antigravity' ? 'pi' : 'antigravity'
-  workspaceTabsStore.setDraftBackend(next)
-  sessionViewStore.clearFirstSelection(workspaceTabsStore.firstPromptSelectionKey)
-}
+const historyOnly = computed(() => workspaceTabsStore.isChatHistoryOnly)
 const canStartRuntime = computed(() => (
   (workspaceTabsStore.isChatNewDraft && !workspaceTabsStore.isChatResetting && !workspaceTabsStore.isChatBinding)
   || runtimeView.value.phase === 'idle'
@@ -492,8 +477,6 @@ const canStartRuntime = computed(() => (
 const runtimeInfo = computed(() => (
   runtimeReady.value && runtimeView.value.phase === 'ready' ? runtimeView.value.snapshot.info : null
 ))
-/** 会话当前是否在跑扩展提供的 antigravity 模型：「用量与额度」弹窗据此决定是否请求 Antigravity 订阅额度。 */
-const antigravityInUse = computed(() => runtimeInfo.value?.modelProvider === 'antigravity-acp')
 const streaming = computed(() => runtimeInfo.value?.isStreaming === true)
 const sending = computed(() => !workspaceTabsStore.isChatNewDraft && promptView.value.phase === 'sending')
 const stopVisible = computed(() => (
@@ -624,7 +607,7 @@ async function editQueueItem(item: QueueItem): Promise<void> {
  */
 const canSubmit = computed(() => {
   // 交互条件比“可见”严：内容可以先展示，向尚未确认的目标提交则不行。
-  if (!props.active || !workspaceTabsStore.isChatInteractive) return false
+  if (historyOnly.value || !props.active || !workspaceTabsStore.isChatInteractive) return false
   if (submitting.value || sessionViewStore.pendingPrompt?.phase === 'recovering'
     || sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt) return false
   if (workspaceTabsStore.isChatNewDraft) return canStartRuntime.value && projectStore.currentProject !== null
@@ -633,8 +616,6 @@ const canSubmit = computed(() => {
     || rewindView.value.phase === 'requesting' || compactView.value.phase === 'requesting'
     || (rewindView.value.phase === 'error' && rewindView.value.blocked)) return false
   if (runtimeReady.value) {
-    if (antigravityReadOnly.value) return false
-    if (runtimeStore.currentBackend === 'antigravity' && streaming.value) return false
     // 运行中允许提交：由宿主按排队方式接住，不在此拦。压缩进行中官方不接受排队，仍然禁用。
     return projectionSync.value === 'synced' && runtimeInfo.value?.isCompacting !== true
   }
@@ -1338,6 +1319,7 @@ function onEditorNav(direction: 'up' | 'down' | 'accept' | 'dismiss'): void {
  * `steer` 由 Ctrl/⌘+Enter 带来：运行中要求插队，其余情况由宿主按空闲处理，等价普通发送。
  */
 async function submit(steer = false): Promise<void> {
+  if (historyOnly.value) return
   if (submitting.value || sessionViewStore.pendingPrompt !== null) {
     if (draft.value.trim() === '/new' || draft.value === '/compact' || draft.value.startsWith('/compact ')) {
       showCommandHint('消息正在提交，稍后再执行界面命令；当前草稿已保留。')
@@ -2021,7 +2003,10 @@ onMounted(() => {
 
 <template>
   <!-- 与画布同色（沉陷面由 .session-canvas 提供），输入坞靠描边与阴影浮起；不再用顶部分隔线切开两块。上下内距与消息列底部留白同节奏。 -->
-  <section class="px-4 pt-3 pb-4 sm:px-6">
+  <p v-if="historyOnly" class="chat-column px-4 py-3 text-desk-muted" role="status">
+    Antigravity 接入已移除，仅可查看历史记录。
+  </p>
+  <section v-else class="px-4 pt-3 pb-4 sm:px-6">
     <div class="chat-column mx-auto">
       <div v-if="pendingSyncPrompt !== null" class="mb-2 flex flex-wrap items-center gap-2">
         <p v-if="pendingSyncPrompt.phase === 'unconfirmed'" class="text-xs text-desk-muted" role="status">提交结果未确认，文字和附件已保留。</p>
@@ -2333,18 +2318,6 @@ onMounted(() => {
 
           <!-- 模型与思考程度：常驻输入行右侧、发送键之前；新会话可在首条消息前选档位。 -->
           <div class="prompt-composer-runtime-capsules">
-            <AppButton
-              v-if="workspaceTabsStore.isNewConversationDraft && antigravityPluginEnabled"
-              variant="compact"
-              :aria-pressed="isAntigravitySession"
-              aria-label="切换会话后端"
-              @click="toggleDraftBackend"
-            >
-              <template #tooltip>
-                {{ isAntigravitySession ? '当前后端：Google Antigravity（点击切回 Pi）' : '当前后端：Pi（点击切换为 Google Antigravity）' }}
-              </template>
-              {{ isAntigravitySession ? 'Antigravity' : 'Pi' }}
-            </AppButton>
             <RuntimeModelSelect
               :new-conversation="workspaceTabsStore.isNewConversationDraft"
               :resetting="workspaceTabsStore.isChatResetting || workspaceTabsStore.isChatBinding"
@@ -2443,7 +2416,6 @@ onMounted(() => {
         :open="usageOpen"
         :usage="usage"
         :rate="rate"
-        :antigravity-in-use="antigravityInUse"
         @close="usageOpen = false"
       />
       <MemoryInjectionDialog

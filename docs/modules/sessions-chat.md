@@ -14,7 +14,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `src/main/sessions/session-manager.ts` | 列表、前后台新建／打开、重载、删除与 SDK 目标授权编排；合并 Pi 与 Antigravity 会话列表并按后端分流；解析会话专家绑定并随目标下发，新会话在打开成功时落盘绑定，回显与落盘共用同一次解析 |
+| `src/main/sessions/session-manager.ts` | 列表、前后台新建／打开、重载、删除与 SDK 目标授权编排；合并 Pi 与旧 Antigravity 会话列表；旧会话只提供历史读取和手动软删除，不创建运行实例；解析会话专家绑定并随目标下发，新会话在打开成功时落盘绑定，回显与落盘共用同一次解析 |
 | `src/main/sessions/session-experts.ts` | 会话专家绑定解析：已有会话以持久绑定为准，新会话才用打开请求里的值；持久绑定与打开请求各用一个键查找 |
 | `src/main/sessions/expert-catalog.ts` | 合并随包与自定义专家目录（同标识的自定义定义覆盖内置，视图带`overridesBuiltin`），产出选择器视图（含派生来源、是否超长截断与能力范围）与加载诊断（含 MCP 服务器引用）；另提供能力候选（随包、产品目录与共享目录三类技能，全局 MCP 服务器，随包清单声明的工具，默认基线）与主会话可见技能／子代理专用技能上下文（项目技能不进候选）；不启动宿主 |
 | `src/shared-process/skill-sources.ts` | 技能来源目录清单：全局来源（产品 agent 目录与共享目录）与项目来源（`<cwd>/.pi/skills`、逐级 `.agents/skills` 到仓库根）由这里统一计算，装配、预读与设置页候选共用同一口径 |
@@ -35,8 +35,8 @@
 | `src/main/sessions/sdk-host-manager.ts` | utilityProcess 启动、协议请求、超时、身份和退出监督 |
 | `src/main/sessions/extension-ui-manager.ts` | 扩展 UI 投影、等待与回应管理 |
 | `src/main/sessions/prompt-input.ts` | Prompt、图片及绑定标注的校验与受限载荷重建 |
-| `src/main/sessions/ipc.ts` | 会话列表、打开、重载、删除、按会话读取历史，以及运行清单查询、释放与结束的通道注册（按 `runId` 合并或分流至 Antigravity 运行时） |
-| `src/main/sessions/runtime-ipc.ts` | 执行主链通道注册：状态、中止、回退、模型、思考程度、压缩、Prompt（含运行中排队方式）、队列查询与重排、投影快照与确认，按 `runId` 路由至 Pi SDK 宿主或 Antigravity 独立会话运行时 |
+| `src/main/sessions/ipc.ts` | 会话列表、打开、重载、删除、按会话读取历史，以及运行清单查询、释放与结束的通道注册 |
+| `src/main/sessions/runtime-ipc.ts` | 执行主链通道注册：状态、中止、回退、模型、思考程度、压缩、Prompt（含运行中排队方式）、队列查询与重排、投影快照与确认，按 `runId` 路由至 Pi SDK 宿主 |
 | `src/main/sessions/extension-ui-ipc.ts` | 扩展交互通道注册：对话、通知与 widget 快照读取及应答提交 |
 | `src/main/usage/usage-stats-service.ts` | 跨项目遍历会话目录，并另扫 `<agentDir>/team-sessions/` 下成员会话目录；按文件 stamp 增量扫描后完成项目名映射与团队归属标记，输出「会话明细数组 + 扫描时间」的单一数据源，自身不做视图聚合 |
 | `src/main/usage/usage-stats-index.ts` | 会话用量索引缓存与原子落盘，按文件 stamp 增量复用 |
@@ -136,13 +136,12 @@
 | `src/renderer/src/sessions/components/ChatTurnItem.vue` | 按轮摘要、展开与原文内容、多分支切换，同轮连续的纯过程消息统一收纳为单行工作过程摘要，运行中折叠头实时透出当前阶段与意图／工具摘要并接入 SVG 运行边框，结束后默认收起以突出最终回答正文；含交付卡片的响应不算纯过程，不进过程抽屉，直接按正文行展示 |
 | `src/renderer/src/sessions/components/TurnBranchSwitcher.vue` | 轮次多分支微型切换器（`‹ 1 / 2 ›`） |
 | `src/renderer/src/sessions/components/WorktreeTaskBanner.vue` | 任务工作区状态底栏、固定目标与审阅合并（支持 Squash 与自动清理）、运行终端关闭确认与放弃删除流程 |
-| `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、过程抽屉内省略独立表头行的时间线节点与同行右端用量微标、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计）；Antigravity 会话消息含变更提案时提供「预览差异并写回」入口 |
-| `src/renderer/src/sessions/components/AntigravityWritebackDialog.vue` | Antigravity 工作区差异预览与写回确认弹窗：展示逐文件增删行数与内容对比，用户确认后经宿主复核基线原子写回或软删除 |
+| `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、过程抽屉内省略独立表头行的时间线节点与同行右端用量微标、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计） |
 | `src/renderer/src/sessions/components/HistoryLoadSentinel.vue` | 历史加载触发哨兵 |
 | `src/renderer/src/sessions/components/ToolCard.vue` | 单行紧凑展示操作分类徽章、真实工具名、语境化参数、可选同行用量微标与状态耗时胶囊；展开区展示结构化结果卡片、Diff 与调试抽屉，原文按需展开 |
 | `src/renderer/src/sessions/components/PresentCard.vue` | 会话内卡片：按固定外壳展示标题（头部带）、字段网格、能力勾选区（浅底面板）与写入范围编辑框（与专家保存契约同一上限，非法项与超限就地报错，留空即只读；更新模式按定义三态回填，靠单选区分不限制／只读／指定路径）、团队草案段（团长单选与成员多选，候选与设置页同一份专家清单，清单外的模型引用按「当前不可用」列出，换团长自动移出成员，引用失效阻止保存）、更新模式编辑面（带目标标识时先读定义回填名称、简介、正文与勾选，字段可直接修改，定义读不到锁定保存）、交付汇总的文件清单（三组相对路径，行内「定位」复用 `desktop:project-entry-reveal`，工作区目标由当前项目与运行实例推导，失败原因就地显示）、记忆候选（条目已落库：默认全选、可编辑类型／标题／正文／规则键与非规则状态，未改动的条目不进保存请求，替代链引用不展示，形式不完整就地标错，保存后锁定编辑）、可折叠正文与主次按钮带；占满消息列做独立展示行，不限宽居中、不套执行面板；技能、MCP 与工具用能力选择器列出候选（候选与基线取自能力候选通道），选受保护工具保持勾选且不可取消，勾选按与编辑对话框同一套规则换算成保存字段；按钮按动作 ID 转发到既有通道（`expert.save` → 专家保存或更新并刷新清单，`team.save` → 团队保存通道并刷新团队面板同源清单，`memory.save` → 候选修订通道 `desktop:memory-save-candidates`（新增并替代原记录），未关联项目按全局记忆落库并就地提示，`copy.text` → 剪贴板），终态与失败原因就地展示；窄容器下字段转纵向堆叠 |
 | `src/renderer/src/sessions/components/ToolResultPreview.vue` | 工具结果的计数口径、命中内容、来源、历史状态与省略提示；只展示投影，不发起额外查询 |
-| `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex、OpenCode Go、Antigravity 账户额度展示、按需读取与手动刷新；Antigravity 段按当前会话模型为 `antigravity-acp` 且插件未停用门控 |
+| `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex 与 OpenCode Go 账户额度展示、按需读取与手动刷新 |
 | `src/renderer/src/sessions/components/MemoryInjectionDialog.vue` | 记忆注入卡片：四个分段（适用偏好、语气风格、常驻约定、当前项目近况）以 tab 切换，点击条目展开摘要，被截断时记录条目按 ID、画像条目按领域、风格条目按 ID 只读取全文 |
 | `src/renderer/src/sessions/components/SessionArtifactsRail.vue` | 会话快照面板：按整个会话聚合状态与回顾（运行态、最后一条回答首段、结束时刻）、计划（宿主会话级 `plan`，标出提交轮次）、产物（`activity.files` 按最近写入轮次降序）、执行活动（分节：技能、扩展工具、子智能体、MCP）与来源（宿主聚合的网页与检索）；不列 shell 命令与环境信息；每条可跳的条目向左侧对应轮发 `requestJump`，产物开编辑器、网页开内置浏览器；分组为空就不渲染该组，分组与摘要全空时整块不渲染；分组标题整行可折叠（箭头 + `aria-expanded`，右侧显示条目数），折叠状态不持久化；面板高度锁在画布内（相对画布容器的 100% 减上下外边距，按视口算会让底边被裁），头部固定、摘要与分组在内部滚动；与右侧文件树面板互斥，右侧面板占列时不渲染，面板收起后开合按会话键存进界面偏好（`artifactsPanelOpenBySession`，上限 50 个会话），收起态只留 34px 竖向入口；画布窄于 1280px（对账列下限 + 面板宽）时整块不渲染，由 WorkspaceView 实测画布宽度决定 |
 | `src/renderer/src/sessions/session-artifacts.ts` | 会话级快照的纯函数派生：输入宿主累计的 `SessionActivity`（含跨轮计划、来源与文件最近写入轮）、全量工具执行、chat-view 轮视图与环境事实；只做排序、映射跳转锚点与拼接展示文本，不重新推导宿主已聚合的事实 |
@@ -167,12 +166,12 @@
 - [记忆](memory.md)：宿主初始化时携带受管记忆配置并在资源加载前写入，会话按插件启用状态装配内联记忆能力（`src/sdk-host/memory/`）。
 - [F-ui](shared.md#f-ui前端共享展示共享)、[F-style](shared.md#f-style全局主题与业务样式混合)：Markdown、数学、复制、浮层和聊天样式。
 - [项目与信任](projects-trust.md)：登记项目与目标授权；[工作区](workspace-tabs.md)：原标签绑定、选择与关闭，以及浏览器批注的来源固定和目标切换编排。输入坞的 `mergeBrowserAnnotation` 在目标就绪后复核身份并合并草稿，两模块不拥有 SDK 分配权。
-- [供应商](providers-auth.md)：`RuntimeModelSelect.vue` 提供输入行内的模型胶囊，持久默认模型不等于当前会话模型；`UsageDetailDialog.vue` 经认证服务读取 Codex 与 OpenCode Go 账户额度、经 antigravity 服务读取 Antigravity 订阅额度，查询机制与凭据边界由供应商模块维护。
+- [供应商](providers-auth.md)：`RuntimeModelSelect.vue` 提供输入行内的模型胶囊，持久默认模型不等于当前会话模型；`UsageDetailDialog.vue` 经认证服务读取 Codex 与 OpenCode Go 账户额度，查询机制与凭据边界由供应商模块维护。
 - [文件](files-editor.md)：`project-file` Store 提供 `@` 文件候选；[资源](resources-mcp.md) 提供技能和命令补全；[偏好](preferences.md) 提供快捷输入。
 
 ## 关键调用链
 
-输入坞的用量指标打开“用量与额度”弹窗，保留本会话统计并按需读取 Codex、OpenCode Go 与 Antigravity 账户额度，支持手动刷新。三段额度各自独立：未登录或没有可用账户凭据、没有 OpenCode Go API Key、Antigravity 未登录时对应区块整块不展示，加载中同样不占位；Antigravity 段另按当前会话模型为 `antigravity-acp` 且插件未停用门控，并与另两段不同源；接口失败和缺失窗口分别展示，不把账户额度计入会话用量；关闭或卸载后忽略迟到响应，重新打开时读取当前账户快照。查询链路见[供应商与认证](providers-auth.md#调用链与数据所有者)，不经过会话 SDK 宿主。
+输入坞的用量指标打开“用量与额度”弹窗，保留本会话统计并按需读取 Codex 与 OpenCode Go 账户额度，支持手动刷新。两段独立：缺少可用凭据时不展示对应区块，加载中不占位；接口失败和缺失窗口分别展示，不把账户额度计入会话用量；关闭或卸载后忽略迟到响应，重新打开时读取当前账户快照。查询链路见[供应商与认证](providers-auth.md#调用链与数据所有者)，不经过会话 SDK 宿主。
 
 输入坞提交 `/memory status` 时由 Desktop 拦下并打开“记忆注入”卡片：数据来自宿主内会话分支上最近一条注入审计（只读请求，不跑命令、不读库），卡片把适用偏好、语气风格、常驻约定与当前项目近况四个分段做成 tab 切换，点击条目展开摘要，被截断时记录条目经只读记录接口取全文、画像条目经只读画像接口按领域取全文、风格条目经只读风格接口按 ID 取要点与全部原句；带参数形式（如 `status json`）仍交给扩展命令输出文本，两者不并行展示。
 
@@ -207,7 +206,7 @@
 
 两条路径的「这一页已经过期」（绑定代际变化、日志文件被改写或游标不再属于当前分支）在会话编排层统一归成 `HISTORY_STALE`，页面据此按权威基准重建一次，而不是当成项目未登记或宿主未就绪报错；其余失败仍按原分类上报。
 
-查看历史仍要有一个宿主进程承担解析。只读宿主池按项目保活这样的进程：它不承载会话、不登记运行实例、不进入页面运行清单，也不参与项目移除的活动判定。日志读取优先复用该会话仍可用的原服务宿主，再借同项目执行宿主，没有才用池中宿主；只有宿主失效才重选一次，文件版本、游标与解析错误不盲目重试。池中宿主在打开已有会话时按原对象接管，接上运行身份与授权回路，进程内缓存无需搬运；读取不新增执行占用，也不因此改为共享多会话执行宿主或默认常驻。
+Pi 日志由 SDK 宿主解析；旧 Antigravity 会话按本页的只读边界由主进程直接读取，不经 SDK 宿主。只读宿主池按项目保活用于解析 Pi 日志的进程：它不承载会话、不登记运行实例、不进入页面运行清单，也不参与项目移除的活动判定。日志读取优先复用该会话仍可用的原服务宿主，再借同项目执行宿主，没有才用池中宿主；只有宿主失效才重选一次，文件版本、游标与解析错误不盲目重试。池中宿主在打开已有会话时按原对象接管，接上运行身份与授权回路，进程内缓存无需搬运；读取不新增执行占用，也不因此改为共享多会话执行宿主或默认常驻。
 
 新建会话没有会话标识，按会话寻址根本命中不到池宿主，因此它也按项目接管同项目已预热的那个进程：启动时预热或读取列表后建立的解析宿主直接成为执行宿主，首个新对话不必重付一次进程冷启动。接管路径统一经 `prepareHost` 补上授权回路，接管后的会话与新建宿主行为一致，不因来源不同而缺工具。
 

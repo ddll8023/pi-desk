@@ -36,7 +36,7 @@ import type {
 } from '../../shared/runtime-api'
 import { handle } from '../ipc/dispatch'
 import { isTrustedCaller } from '../ipc/dispatch'
-import { antigravitySessionRuntime, sdkRuntime } from '../services'
+import { sdkRuntime } from '../services'
 
 export function runtimeFailure(code: RuntimeErrorCode, message: string): RuntimeResult {
   return { ok: false, error: { code, message } }
@@ -62,11 +62,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
     if (args.length !== 0) {
       return runtimeFailure('INVALID_REQUEST', 'Runtime 状态接口不接受参数。')
     }
-    const foregroundRunId = sdkRuntime.foregroundRunId()
-    if (foregroundRunId !== null && antigravitySessionRuntime.hasRun(foregroundRunId)) {
-      const agyStatus = antigravitySessionRuntime.getStatus(foregroundRunId)
-      if (agyStatus !== null) return { ok: true, data: agyStatus }
-    }
     return sdkRuntime.getStatus()
   })
 
@@ -79,9 +74,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       }
       if (args.length !== 1 || !isRuntimeTarget(args[0])) {
         return runtimeFailure('INVALID_REQUEST', '中止操作只接受运行实例与绑定代际。')
-      }
-      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
-        return antigravitySessionRuntime.abort(args[0])
       }
       return sdkRuntime.abort(args[0])
     }
@@ -97,9 +89,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       if (args.length !== 1 || !isSubAgentCancelRequest(args[0])) {
         return runtimeFailure('INVALID_REQUEST', '取消子任务只接受运行实例、绑定代际与任务标识。')
       }
-      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
-        return runtimeFailure('RUNTIME_COMMAND_REJECTED', 'Antigravity 会话不支持子任务取消操作。')
-      }
       return sdkRuntime.cancelSubAgents(args[0])
     }
   )
@@ -113,9 +102,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       }
       if (args.length !== 1 || !isRuntimeRewindRequest(args[0])) {
         return { ok: false, error: { code: 'INVALID_REQUEST', message: '回退只接受运行实例、Runtime、会话与消息身份。' } }
-      }
-      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
-        return { ok: false, error: { code: 'RUNTIME_COMMAND_REJECTED', message: 'Antigravity 会话不支持回退操作。' } }
       }
       return sdkRuntime.rewind(args[0])
     }
@@ -131,9 +117,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       if (args.length !== 1 || !isRuntimeTarget(args[0])) {
         return capabilitiesFailure('INVALID_REQUEST', '能力读取只接受运行实例与绑定代际。')
       }
-      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
-        return antigravitySessionRuntime.getCapabilities(args[0])
-      }
       return sdkRuntime.readCapabilities(args[0])
     }
   )
@@ -147,9 +130,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       }
       if (args.length !== 1 || !isRuntimeSetModelRequest(args[0])) {
         return runtimeFailure('INVALID_REQUEST', '模型切换只接受运行实例、Runtime 代际、供应商和模型 ID。')
-      }
-      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
-        return antigravitySessionRuntime.setModel(args[0])
       }
       return sdkRuntime.setModel(args[0])
     }
@@ -165,11 +145,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       if (args.length !== 1 || !isRuntimeSetThinkingLevelRequest(args[0])) {
         return capabilitiesFailure('INVALID_REQUEST', '思考程度切换只接受运行实例、Runtime 代际与档位。')
       }
-      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
-        const res = await antigravitySessionRuntime.setThinkingLevel(args[0])
-        if (!res.ok) return res
-        return antigravitySessionRuntime.getCapabilities({ runId: args[0].runId, runtimeId: args[0].runtimeId })
-      }
       return sdkRuntime.setThinkingLevel(args[0])
     }
   )
@@ -183,9 +158,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       }
       if (args.length !== 1 || !isRuntimeCompactRequest(args[0])) {
         return runtimeFailure('INVALID_REQUEST', '压缩只接受运行实例、Runtime 代际、会话身份与可选说明文本。')
-      }
-      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
-        return runtimeFailure('RUNTIME_COMMAND_REJECTED', 'Antigravity 会话不支持手动压缩。')
       }
       return sdkRuntime.compact(args[0])
     }
@@ -252,9 +224,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
             ...(annotations === undefined ? {} : { annotations }) })
         }
       }
-      if (antigravitySessionRuntime.hasRun(target.runId)) {
-        return antigravitySessionRuntime.prompt(target, message, images)
-      }
       return sdkRuntime.prompt(target, message, images, behavior)
     }
   )
@@ -287,9 +256,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
         return { ok: false, error: { code: 'INVALID_REQUEST', message: '排队条目下标必须是非负整数。' } }
       }
       const index = (action === 'promote' || action === 'remove') && typeof rawIndex === 'number' ? rawIndex : 0
-      if (antigravitySessionRuntime.hasRun(fields.target.runId)) {
-        return { ok: false, error: { code: 'RUNTIME_COMMAND_REJECTED', message: 'Antigravity 会话不支持消息队列重排。' } }
-      }
       return sdkRuntime.queueCommand(fields.target, action, index)
     }
   )
@@ -303,9 +269,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       }
       if (args.length !== 1 || !isRuntimeTarget(args[0])) {
         return projectionFailure('INVALID_REQUEST', '投影快照接口只接受运行实例与绑定代际。')
-      }
-      if (antigravitySessionRuntime.hasRun(args[0].runId)) {
-        return antigravitySessionRuntime.getProjection(args[0])
       }
       return sdkRuntime.getProjection(args[0])
     }
@@ -324,7 +287,6 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       const { seq } = fields
       if (!isRuntimeTarget(target)) return
       if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0) return
-      if (antigravitySessionRuntime.hasRun(target.runId)) return
       sdkRuntime.ackProjection(target, seq)
     }
   )
