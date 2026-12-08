@@ -6,6 +6,7 @@ import type { ThinkingLevel } from '../../../../shared/runtime-api'
 import { useRuntimeStore } from '../stores/runtime'
 import { useSessionStore } from '../stores/session'
 import { useSessionViewStore } from '../stores/session-view'
+import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 import AppSelect from '../../ui/AppSelect.vue'
 import { useModelTuningStore } from '../../providers/stores/model-tuning'
 
@@ -19,6 +20,7 @@ const props = withDefaults(defineProps<{
 const runtimeStore = useRuntimeStore()
 const sessionStore = useSessionStore()
 const sessionViewStore = useSessionViewStore()
+const workspaceTabsStore = useWorkspaceTabsStore()
 const {
   view, modelPreviewView, piDefaultModel, thinkingLevelView, thinkingLevel, availableThinkingLevels
 } = storeToRefs(runtimeStore)
@@ -30,6 +32,7 @@ watch(() => props.newConversation, isNew => {
 }, { immediate: true })
 
 const ready = computed(() => !props.newConversation && view.value.phase === 'ready')
+const isAntigravityDraft = computed(() => !ready.value && workspaceTabsStore.activeDraftBackend === 'antigravity')
 const identity = computed(() => ready.value && view.value.phase === 'ready'
   ? view.value.snapshot.info?.modelProvider && view.value.snapshot.info.modelId
     ? { provider: view.value.snapshot.info.modelProvider, modelId: view.value.snapshot.info.modelId } : null
@@ -46,6 +49,7 @@ const currentLevel = computed(() => ready.value
 const visible = computed(() => props.newConversation || (ready.value
   && (availableThinkingLevels.value.length > 1 || selectedLevel.value !== null)))
 const currentLabel = computed(() => {
+  if (isAntigravityDraft.value) return '连接后可选'
   if (currentLevel.value !== null) return currentLevel.value
   if (!props.newConversation) return '思考'
   if (identity.value === null) return '先选模型'
@@ -78,6 +82,7 @@ const errorMessage = computed(() => (
 ))
 const disabledReason = computed(() => {
   if (props.resetting || sessionViewStore.pendingPrompt?.phase === 'starting') return '正在准备发送，稍后可调整思考程度'
+  if (isAntigravityDraft.value) return '将在建立 Antigravity 会话后读取可用思考档位'
   if (props.newConversation) {
     if (identity.value === null) return '请先选择模型'
     if (modelPreviewView.value.phase === 'loading' || modelPreviewView.value.phase === 'idle') return '正在读取模型思考能力'

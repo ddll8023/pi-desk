@@ -89,6 +89,8 @@ export function isSessionDeleteRequest(value: unknown): value is SessionDeleteRe
  * 列表是窗口而不是全量：主进程按最近修改时间排序后只读取窗口内的文件，因此窗口外的会话既没有摘要，
  * 也没有参与归属校验；`remaining` 是窗口外的文件数上界，只用于表达"还有更多可加载"。
  */
+export type SessionBackend = 'pi' | 'antigravity'
+
 export interface SessionSummary {
   readonly sessionId: string
   readonly createdAt: string
@@ -96,6 +98,7 @@ export interface SessionSummary {
   readonly sizeBytes: number
   readonly preview: string | null
   readonly forkedFromSessionId: string | null
+  readonly backend?: SessionBackend
 }
 
 export interface SessionList {
@@ -140,22 +143,25 @@ export interface SessionOpenRequest {
    * 团队就绪时根会话的专家固定为它的团长，`expertId` 不再生效；团队不可开团时忽略本字段。
    */
   readonly teamId?: string | null
+  /** 会话执行后端；缺省按 `'pi'` 处理。 */
+  readonly backend?: SessionBackend
 }
 
 /** 打开请求固定项目归属，不允许在异步信任检查后重新解释当前项目。 */
 export function isSessionOpenRequest(value: unknown): value is SessionOpenRequest {
   if (!isRecord(value)) return false
-  if (Object.keys(value).some(key => !['projectPath', 'sessionId', 'allowInterrupt', 'workspaceId', 'expertId', 'teamId'].includes(key))) return false
+  if (Object.keys(value).some(key => !['projectPath', 'sessionId', 'allowInterrupt', 'workspaceId', 'expertId', 'teamId', 'backend'].includes(key))) return false
   const workspaceIdOk = value.workspaceId === undefined || value.workspaceId === null || isWorkspaceId(value.workspaceId)
   const expertIdOk = value.expertId === undefined || value.expertId === null || isExpertId(value.expertId)
   // 团队与专家同属引用类标识，字符规则相同：目录名即标识。
   const teamIdOk = value.teamId === undefined || value.teamId === null || isExpertId(value.teamId)
+  const backendOk = value.backend === undefined || value.backend === 'pi' || value.backend === 'antigravity'
   return typeof value.projectPath === 'string' && value.projectPath.trim() !== ''
     && value.projectPath.length <= MAX_PROJECT_PATH_LENGTH
     && (value.sessionId === null || (typeof value.sessionId === 'string'
       && value.sessionId.trim() !== '' && value.sessionId.length <= 255))
     && typeof value.allowInterrupt === 'boolean'
-    && workspaceIdOk && expertIdOk && teamIdOk
+    && workspaceIdOk && expertIdOk && teamIdOk && backendOk
 }
 
 /**
@@ -263,6 +269,8 @@ export interface SessionOpenData {
    * 与 `expertId` 一样只回传标识，显示名与诊断由团队清单接口提供。
    */
   readonly teamId: string | null
+  readonly backend?: SessionBackend
+  readonly resumable?: boolean
 }
 
 export type SessionOpenResult =
@@ -384,6 +392,7 @@ function isSessionSummary(value: unknown): value is SessionSummary {
     && value.sizeBytes >= 0
     && (value.preview === null || typeof value.preview === 'string')
     && (value.forkedFromSessionId === null || typeof value.forkedFromSessionId === 'string')
+    && (value.backend === undefined || value.backend === 'pi' || value.backend === 'antigravity')
 }
 
 function isSessionList(value: unknown): value is SessionList {
@@ -421,6 +430,8 @@ export function isSessionOpenResult(value: unknown): value is SessionOpenResult 
     && isWorkspaceContext(data.workspace) && data.workspace.projectPath === data.projectPath
     && (data.expertId === null || isExpertId(data.expertId))
     && (data.teamId === null || isExpertId(data.teamId))
+    && (data.backend === undefined || data.backend === 'pi' || data.backend === 'antigravity')
+    && (data.resumable === undefined || typeof data.resumable === 'boolean')
 }
 
 function isSessionExpertView(value: unknown): value is SessionExpertView {

@@ -29,12 +29,13 @@ private func fail(_ status: LaunchStatus) -> Never {
 
 private enum LaunchMode: String {
     case acp
+    case acpSession = "acp-session"
     case login
     case usage
 
     var childArguments: [String] {
         switch self {
-        case .acp: return ["acp"]
+        case .acp, .acpSession: return ["acp"]
         case .login: return ["acp", "--login"]
         case .usage: return ["-p", "/usage", "--output-format", "json"]
         }
@@ -43,7 +44,7 @@ private enum LaunchMode: String {
     var requiresNetwork: Bool {
         switch self {
         case .acp: return false
-        case .login, .usage: return true
+        case .acpSession, .login, .usage: return true
         }
     }
 }

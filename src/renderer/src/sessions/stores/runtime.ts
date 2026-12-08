@@ -102,6 +102,8 @@ export const useRuntimeStore = defineStore('runtime', () => {
 
   return {
     view: core.view,
+    currentBackend: core.currentBackend,
+    resumable: core.resumable,
     foregroundRunId: core.foregroundRunId,
     suspendedSessionId: core.suspendedSessionId,
     foregroundSessionId: core.foregroundSessionId,

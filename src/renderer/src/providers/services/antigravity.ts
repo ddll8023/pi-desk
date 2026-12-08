@@ -11,7 +11,11 @@ import type {
   AntigravityLoginStartPayload,
   AntigravityQuotaView,
   AntigravityResult,
-  AntigravityStatusView
+  AntigravityStatusView,
+  AntigravityWorkspaceApplyRequest,
+  AntigravityWorkspaceDiffPreview,
+  AntigravityWorkspacePreviewRequest,
+  AntigravityWorkspaceWritebackResult
 } from '../../../../shared/antigravity-api'
 
 function unavailable<T>(): AntigravityResult<T> {
@@ -95,6 +99,30 @@ export async function cancelAntigravityLogin(sessionId: string): Promise<Antigra
   if (bridge === null) return unavailable()
   try {
     return await bridge.cancelAntigravityLogin(sessionId)
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+export async function previewAntigravityWorkspaceChanges(
+  request: AntigravityWorkspacePreviewRequest
+): Promise<AntigravityResult<AntigravityWorkspaceDiffPreview>> {
+  const bridge = antigravityBridge()
+  if (bridge === null || typeof bridge.previewAntigravityWorkspaceChanges !== 'function') return unavailable()
+  try {
+    return await bridge.previewAntigravityWorkspaceChanges(request)
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+export async function applyAntigravityWorkspaceWriteback(
+  request: AntigravityWorkspaceApplyRequest
+): Promise<AntigravityResult<AntigravityWorkspaceWritebackResult>> {
+  const bridge = antigravityBridge()
+  if (bridge === null || typeof bridge.applyAntigravityWorkspaceWriteback !== 'function') return unavailable()
+  try {
+    return await bridge.applyAntigravityWorkspaceWriteback(request)
   } catch (error) {
     return callFailed(error)
   }

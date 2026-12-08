@@ -16,8 +16,18 @@ import { userMessagePayload } from '../chat-view'
 import type { ChatBlock, ChatMessageView, ChatToolBlock } from '../chat-view'
 import type { PresentCardView } from '../../../../shared/present-card-view'
 import type { HistoryChunk } from '../../../../shared/runtime-api'
-import { historyChunkKey } from '../stores/runtime'
+import { historyChunkKey, useRuntimeStore } from '../stores/runtime'
 import type { HistoryChunkLoadState } from '../stores/runtime'
+import type {
+  AntigravityWorkspaceChangeProposal,
+  AntigravityWorkspaceDiffPreview,
+  AntigravityWorkspaceWritebackResult
+} from '../../../../shared/antigravity-api'
+import {
+  applyAntigravityWorkspaceWriteback,
+  previewAntigravityWorkspaceChanges
+} from '../../providers/services/antigravity'
+import AntigravityWritebackDialog from './AntigravityWritebackDialog.vue'
 import HistoryLoadSentinel from './HistoryLoadSentinel.vue'
 import { formatDuration, useTickingNow } from '../clock'
 import { summarizeThinkingIntent } from '../live-status'
@@ -91,7 +101,87 @@ const assistantText = computed(() => props.message.blocks.flatMap(block => (
     ? [block.text.trim()]
     : []
 )).join('\n\n'))
+const runtimeStore = useRuntimeStore()
 const hasAssistantText = computed(() => assistantText.value !== '')
+
+const AGY_CHANGES_BLOCK_PATTERN = /```antigravity-changes\s*([\s\S]*?)```/g
+
+const agyChangeProposals = computed<readonly AntigravityWorkspaceChangeProposal[]>(() => {
+  if (isUser.value || isCompaction.value || runtimeStore.currentBackend !== 'antigravity') return []
+  const text = assistantText.value
+  if (!text.includes('antigravity-changes')) return []
+  const parsed: AntigravityWorkspaceChangeProposal[] = []
+  for (const match of text.matchAll(AGY_CHANGES_BLOCK_PATTERN)) {
+    const raw = match[1]?.trim()
+    if (!raw) continue
+    try {
+      const json: unknown = JSON.parse(raw)
+      if (!Array.isArray(json)) continue
+      for (const item of json) {
+        if (typeof item !== 'object' || item === null || Array.isArray(item)) continue
+        const rec = item as Record<string, unknown>
+        if (typeof rec.relativePath !== 'string' || rec.relativePath.trim() === '') continue
+        if (rec.operation !== 'create' && rec.operation !== 'modify' && rec.operation !== 'delete') continue
+        parsed.push({
+          relativePath: rec.relativePath,
+          operation: rec.operation,
+          ...(typeof rec.content === 'string' ? { content: rec.content } : {})
+        })
+      }
+    } catch {
+      // 未闭合或非 JSON 块忽略
+    }
+  }
+  return parsed
+})
+
+const writebackOpen = ref(false)
+const writebackLoading = ref(false)
+const writebackApplying = ref(false)
+const writebackPreview = ref<AntigravityWorkspaceDiffPreview | null>(null)
+const writebackApplied = ref<AntigravityWorkspaceWritebackResult | null>(null)
+const writebackError = ref<string | null>(null)
+
+async function openWritebackPreview(): Promise<void> {
+  const target = runtimeStore.currentTarget()
+  if (target === null || target.runtimeId === null || agyChangeProposals.value.length === 0) return
+  writebackOpen.value = true
+  writebackLoading.value = true
+  writebackApplying.value = false
+  writebackPreview.value = null
+  writebackApplied.value = null
+  writebackError.value = null
+  const result = await previewAntigravityWorkspaceChanges({
+    runId: target.runId,
+    runtimeId: target.runtimeId,
+    proposals: [...agyChangeProposals.value]
+  })
+  writebackLoading.value = false
+  if (result.ok) {
+    writebackPreview.value = result.data
+  } else {
+    writebackError.value = result.error.message
+  }
+}
+
+async function confirmWriteback(): Promise<void> {
+  const target = runtimeStore.currentTarget()
+  const preview = writebackPreview.value
+  if (target === null || target.runtimeId === null || preview === null || writebackApplying.value) return
+  writebackApplying.value = true
+  writebackError.value = null
+  const result = await applyAntigravityWorkspaceWriteback({
+    runId: target.runId,
+    runtimeId: target.runtimeId,
+    previewId: preview.previewId
+  })
+  writebackApplying.value = false
+  if (result.ok) {
+    writebackApplied.value = result.data
+  } else {
+    writebackError.value = result.error.message
+  }
+}
 /** 复制内容按角色取：用户消息取还原后的输入，AI 消息取整条回复正文。 */
 const copySource = computed(() => (props.message.role === 'user' ? messageText.value : assistantText.value))
 
@@ -814,6 +904,14 @@ function onEditKeydown(event: KeyboardEvent): void {
           </svg>
           <span :id="`${tooltipId}-copy-reply`" role="tooltip" class="chat-message-action-tooltip">{{ copySucceeded ? '已复制' : '复制回复' }}</span>
         </AppButton>
+        <AppButton
+          v-if="agyChangeProposals.length > 0"
+          variant="compact"
+          aria-label="预览差异并写回"
+          @click="openWritebackPreview"
+        >
+          预览差异并写回（{{ agyChangeProposals.length }}）
+        </AppButton>
       </div>
     </div>
 
@@ -838,6 +936,17 @@ function onEditKeydown(event: KeyboardEvent): void {
     <p v-if="message.failure" role="alert" class="status-notice status-notice-error self-start">
       {{ message.failure }}
     </p>
+
+    <AntigravityWritebackDialog
+      :open="writebackOpen"
+      :loading="writebackLoading"
+      :applying="writebackApplying"
+      :preview="writebackPreview"
+      :applied="writebackApplied"
+      :error="writebackError"
+      @close="writebackOpen = false"
+      @apply="confirmWriteback"
+    />
   </article>
 </template>
 

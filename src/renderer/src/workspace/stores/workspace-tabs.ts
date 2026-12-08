@@ -23,6 +23,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import type { WatchStopHandle } from 'vue'
 import type { SessionRunState } from '../../../../shared/session-run-api'
+import type { SessionBackend } from '../../../../shared/session-api'
 import type { QuickCommand } from '../../../../shared/quick-commands-api'
 import type { TerminalSessionInfo } from '../../../../shared/terminal-api'
 import { BLANK_PAGE_URL, BROWSER_KEY_PREFIX, DEFAULT_BROWSER_TITLE } from '../../../../shared/browser-api'
@@ -148,6 +149,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   /** 上一次广播时正在执行的实例：只有由执行中变为已结束才算一轮回复完成，初始快照不产生标记。 */
   let streamingRunIds = new Set<number>()
   const closingTabs = new Set<string>()
+  const draftBackends = ref<Readonly<Record<string, SessionBackend>>>({})
   const newChats = ref<Readonly<Record<string, NewChatState>>>({})
   const newChatRequests = new Map<string, Promise<NewChatInTabResult>>()
   let nextNewChatInputId = 0
@@ -197,6 +199,21 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   const newChatError = computed(() => activeNewChat.value?.phase === 'failed' ? activeNewChat.value.error : null)
   const newChatInputKeys = computed<ReadonlySet<string>>(() => new Set(Object.values(newChats.value).map(state => state.inputKey)))
   const newChatInputBindings = computed(() => Object.values(newChats.value).filter(state => state.phase === 'bound'))
+
+  const activeDraftBackend = computed<SessionBackend>(() => {
+    const key = activeTab.value
+    return key === null ? 'pi' : (draftBackends.value[key] ?? 'pi')
+  })
+
+  function draftBackendOf(tabKey: string | null): SessionBackend {
+    return tabKey === null ? 'pi' : (draftBackends.value[tabKey] ?? 'pi')
+  }
+
+  function setDraftBackend(backend: SessionBackend): void {
+    const key = activeTab.value
+    if (key === null) return
+    draftBackends.value = { ...draftBackends.value, [key]: backend }
+  }
 
   /** 普通空标签也能在绑定前配置首发，但不参与 `/new` 的关闭与绑定状态机。 */
   const isUnboundChatDraft = computed(() => {
@@ -1288,6 +1305,9 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     isChatInteractive,
     isChatNewDraft,
     isNewConversationDraft,
+    activeDraftBackend,
+    draftBackendOf,
+    setDraftBackend,
     firstPromptSelectionKey,
     liveFirstPromptSelectionKeys,
     isChatResetting,

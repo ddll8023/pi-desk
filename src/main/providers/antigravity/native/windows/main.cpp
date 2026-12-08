@@ -18,7 +18,7 @@ constexpr int kStatusFd = 3;
 constexpr wchar_t kProfileName[] = L"io.pidesk.desktop.antigravity-sandbox";
 
 enum class LaunchStatus : char { ready = 'R', sandboxUnavailable = 'S', startFailed = 'E' };
-enum class LaunchMode { acp, login, usage };
+enum class LaunchMode { acp, acpSession, login, usage };
 
 struct CloseHandleDeleter {
     void operator()(HANDLE handle) const { CloseHandle(handle); }
@@ -78,6 +78,10 @@ bool parseMode(int argc, wchar_t* argv[], LaunchMode& mode) {
         mode = LaunchMode::acp;
         return true;
     }
+    if (wcscmp(argv[2], L"acp-session") == 0) {
+        mode = LaunchMode::acpSession;
+        return true;
+    }
     if (wcscmp(argv[2], L"login") == 0) {
         mode = LaunchMode::login;
         return true;
@@ -91,7 +95,9 @@ bool parseMode(int argc, wchar_t* argv[], LaunchMode& mode) {
 
 const wchar_t* modeArgs(LaunchMode mode) {
     switch (mode) {
-        case LaunchMode::acp: return L"acp";
+        case LaunchMode::acp:
+        case LaunchMode::acpSession:
+            return L"acp";
         case LaunchMode::login: return L"acp --login";
         case LaunchMode::usage: return L"-p /usage --output-format json";
     }
@@ -252,7 +258,7 @@ int wmain(int argc, wchar_t* argv[]) {
     SID_AND_ATTRIBUTES netCapability{};
     SECURITY_CAPABILITIES security{};
     security.AppContainerSid = sid.get();
-    if (mode == LaunchMode::login || mode == LaunchMode::usage) {
+    if (mode == LaunchMode::acpSession || mode == LaunchMode::login || mode == LaunchMode::usage) {
         if (!CreateWellKnownSid(WinCapabilityInternetClientSid, nullptr, netSidBuffer, &netSidSize)) {
             return fail(LaunchStatus::sandboxUnavailable);
         }

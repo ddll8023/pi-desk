@@ -9,6 +9,9 @@ import { TERMINAL_DATA_EVENT, TERMINAL_EXIT_EVENT } from '../shared/terminal-api
 import { DesktopConfigStore } from './config/desktop-config-store'
 import { AuthManager } from './providers/auth-manager'
 import { AntigravityManager } from './providers/antigravity/manager'
+import { AntigravitySessionRuntime } from './providers/antigravity/session-runtime'
+import { isPluginDisabledAtStartup } from './plugins/plugin-gate'
+import { RUNTIME_PROJECTION_EVENT, RUNTIME_STATUS_EVENT } from '../shared/runtime-api'
 import { ModelsConfigManager } from './providers/models-config-manager'
 import { PiSettingsManager } from './providers/pi-settings-manager'
 import { PreferencesManager } from './preferences/preferences-manager'
@@ -100,9 +103,17 @@ export const workspaceManager: WorkspaceManager = new WorkspaceManager({
   releaseViews: id => { projectDirectoryWatcher.releaseWorkspace(id); projectHtmlPreview.releaseWorkspace(id); projectFileIndex.invalidate(id) }
 })
 
+/** Antigravity 独立会话运行时：直接管理联网隔离 ACP 会话，不走 Pi SDK。 */
+export const antigravitySessionRuntime = new AntigravitySessionRuntime({
+  runs: sessionRuns,
+  onStatusChanged: status => sendToRenderer(RUNTIME_STATUS_EVENT, status),
+  onProjectionBatch: batch => sendToRenderer(RUNTIME_PROJECTION_EVENT, batch)
+})
+
 export const sessionManager = new SessionManager({
   projects: projectManager,
   sdk: sdkRuntime,
+  antigravity: isPluginDisabledAtStartup('antigravity') ? undefined : antigravitySessionRuntime,
   projectsTrust: trustManager,
   ownership: sessionRuns,
   workspaces: workspaceManager,
@@ -221,13 +232,7 @@ export const authManager = new AuthManager({ store: configStore, isPackaged: app
 /** Antigravity 订阅能力管理器：独立于 auth-helper，由本机 agy CLI 探测登录与额度。 */
 export const antigravityManager = new AntigravityManager({
   onLoginOutput: broadcastAntigravityLoginOutput,
-  onLoginDone: broadcastAntigravityLoginDone,
-  // 声明副本的版本只能从版本检查读：主进程不另行加载 SDK，也不重复包管理器的目录约定。
-  readDeclaredExtension: () => {
-    const declared = updateChecker.getSnapshot().extensions
-      .find(entry => /^npm:pi-agy-acp(?:@|$)/.test(entry.source))
-    return declared?.installedVersion ?? null
-  }
+  onLoginDone: broadcastAntigravityLoginDone
 })
 
 export const preferencesManager = new PreferencesManager({ store: configStore })

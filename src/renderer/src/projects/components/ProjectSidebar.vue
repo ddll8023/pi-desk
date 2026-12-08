@@ -656,6 +656,7 @@ onBeforeUnmount(() => {
                           :selection-transition="selectionTransition"
                           :busy="sessionBusy" :menu-open="isSessionMenuOpen(row.session.sessionId)"
                           :has-menu="!row.pending || row.needsRelease"
+                          :backend="row.session.backend"
                           @open="openSessionRow(node, row)"
                           @menu-request="(event, toggle) => openMenu({ kind: 'session', projectPath: node.project.path, session: row.session, pending: row.pending }, event, toggle)"
                           @row-keydown="onRowKeydown({ kind: 'session', projectPath: node.project.path, session: row.session, pending: row.pending }, $event)"

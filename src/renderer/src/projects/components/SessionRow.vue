@@ -11,6 +11,7 @@
 import { Motion } from 'motion-v'
 import type { Options } from 'motion-v'
 import type { SessionRunBadge } from '../../sessions/stores/session-runs'
+import type { SessionBackend } from '../../../../shared/session-api'
 import AppButton from '../../ui/AppButton.vue'
 import SessionStatusMark from './SessionStatusMark.vue'
 
@@ -32,6 +33,8 @@ defineProps<{
   readonly menuOpen: boolean
   /** 是否提供更多操作入口：没有文件条目的会话只保留阻塞态的释放动作。 */
   readonly hasMenu: boolean
+  /** 会话执行后端；Antigravity 会话显示简明区分徽标。 */
+  readonly backend?: SessionBackend
 }>()
 
 const emit = defineEmits<{
@@ -65,6 +68,7 @@ function onContextMenu(event: MouseEvent): void {
       @click="emit('open')"
     >
       <span class="sidebar-session-title">{{ title }}</span>
+      <span v-if="backend === 'antigravity'" class="sidebar-session-chip">AGY</span>
       <!-- 需要留意时才出 chip；已就绪与已回收保持安静，只留状态标记。 -->
       <span v-if="chip !== null && badge !== null" class="sidebar-session-chip" :class="`is-${badge}`">{{ chip }}</span>
       <!-- 分叉来源只用字形占位，完整来源与时间一样留在操作浮层里。 -->

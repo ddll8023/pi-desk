@@ -15,9 +15,9 @@ import { alignProjectIdentities } from './config/project-identity-migration'
 import { registerAgentHomeHandlers } from './agent-home/ipc'
 import { runSharedImport } from './agent-home/shared-import'
 import { isPluginDisabledAtStartup } from './plugins/plugin-gate'
-import { ensureAntigravityPackageInstalled } from './providers/antigravity/package-install'
 import {
   antigravityManager,
+  antigravitySessionRuntime,
   authManager,
   configStore,
   lanRemote,
@@ -174,8 +174,9 @@ export function registerLifecycle(): void {
     // 终端不再随应用退出而终止：终端由独立守护进程持有，应用退出后继续运行；这里只断开连接，
     // 下次启动按同一端点接回。用户要结束终端时用「关闭全部终端」或关闭对应标签。
     terminals.shutdown()
-    // Antigravity 的 ACP 诊断、登录与 CLI 查询子进程在退出前统一回收。
+    // Antigravity 的 ACP 诊断、登录、独立会话与 CLI 查询子进程在退出前统一回收。
     antigravityManager.shutdown()
+    const agySessionsShutdown = antigravitySessionRuntime.disposeAll().catch(() => {})
     // 文件监听没有待落盘的数据，先拆掉，避免关闭链期间继续产生事件。
     projectDirectoryWatcher.dispose()
     void (async () => {
@@ -183,7 +184,7 @@ export function registerLifecycle(): void {
       await Promise.race([windowState.flush(), wait(WINDOW_STATE_FLUSH_MS)])
       // 认证辅助进程没有自己的业务状态，只按关闭链终止。
       await Promise.race([authManager.stop(), wait(QUIT_DEADLINE_MS)])
-      await Promise.race([Promise.all([sdkShutdown, lanShutdown]), wait(QUIT_DEADLINE_MS)])
+      await Promise.race([Promise.all([sdkShutdown, lanShutdown, agySessionsShutdown]), wait(QUIT_DEADLINE_MS)])
       app.exit(0)
     })()
   })
@@ -254,15 +255,4 @@ export async function startApplication(): Promise<void> {
   // 首次检查结束后按开关决定要不要自动更新一次扩展；这一次不阻塞窗口显示。
   const initialCheck = updateChecker.startInitialCheck()
   if (initialCheck !== null) void initialCheck.then(runStartupAutoUpdate)
-  // Antigravity 的 pi-agy-acp 装为 Pi 包：只为让它进入可检查、可更新的扩展清单，
-  // 装配仍会在未装好时回退随包副本，因此不必等它完成。
-  void ensureAntigravityPackageInstalled({
-    isEnabled: !isPluginDisabledAtStartup('antigravity'),
-    configStore,
-    updateChecker
-  }).then(result => {
-    if (result === 'failed') console.warn('[antigravity] pi-agy-acp 未完成包化安装，本次启动回退随包副本')
-  }).catch(error => {
-    console.warn('[antigravity] pi-agy-acp 包化安装未完成：', error)
-  })
 }

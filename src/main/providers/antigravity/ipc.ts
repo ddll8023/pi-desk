@@ -11,9 +11,13 @@ import {
   ANTIGRAVITY_LOGIN_SUBMIT_CODE_CHANNEL,
   ANTIGRAVITY_QUOTA_CHANNEL,
   ANTIGRAVITY_STATUS_CHANNEL,
+  ANTIGRAVITY_WORKSPACE_APPLY_CHANNEL,
+  ANTIGRAVITY_WORKSPACE_PREVIEW_CHANNEL,
   isAntigravityLoginCancelRequest,
   isAntigravityLoginSubmitCodeRequest,
-  isAntigravityQuotaRequest
+  isAntigravityQuotaRequest,
+  isAntigravityWorkspaceApplyRequest,
+  isAntigravityWorkspacePreviewRequest
 } from '../../../shared/antigravity-api'
 import type {
   AntigravityAcpDiagnosticView,
@@ -21,10 +25,12 @@ import type {
   AntigravityLoginStartPayload,
   AntigravityQuotaView,
   AntigravityResult,
-  AntigravityStatusView
+  AntigravityStatusView,
+  AntigravityWorkspaceDiffPreview,
+  AntigravityWorkspaceWritebackResult
 } from '../../../shared/antigravity-api'
 import { handle, isTrustedCaller } from '../../ipc/dispatch'
-import { antigravityManager } from '../../services'
+import { antigravityManager, antigravitySessionRuntime } from '../../services'
 
 function fail<T>(code: AntigravityIssueCode, message: string): AntigravityResult<T> {
   return { ok: false, error: { code, message } }
@@ -106,6 +112,32 @@ export function registerAntigravityHandlers(pageUrl: string): void {
         return fail('INVALID_REQUEST', '取消 Antigravity 登录必须传入合法 sessionId。')
       }
       return antigravityManager.cancelLogin(args[0].sessionId)
+    }
+  )
+
+  handle(
+    ANTIGRAVITY_WORKSPACE_PREVIEW_CHANNEL,
+    (event: IpcMainInvokeEvent, ...args: unknown[]): AntigravityResult<AntigravityWorkspaceDiffPreview> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return fail('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isAntigravityWorkspacePreviewRequest(args[0])) {
+        return fail('INVALID_REQUEST', '差异预览请求必须包含合法的运行实例与变更提案。')
+      }
+      return antigravitySessionRuntime.previewWorkspaceChanges(args[0])
+    }
+  )
+
+  handle(
+    ANTIGRAVITY_WORKSPACE_APPLY_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AntigravityResult<AntigravityWorkspaceWritebackResult>> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return fail('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isAntigravityWorkspaceApplyRequest(args[0])) {
+        return fail('INVALID_REQUEST', '写回请求必须包含合法的运行实例与预览标识。')
+      }
+      return antigravitySessionRuntime.applyWorkspaceChanges(args[0])
     }
   )
 }

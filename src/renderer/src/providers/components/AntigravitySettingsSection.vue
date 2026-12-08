@@ -1,10 +1,9 @@
-<!-- Google Antigravity 插件设置面板：展示扩展、CLI、手动 ACP 诊断、登录与订阅额度。
+<!-- Google Antigravity 插件设置面板：展示 CLI、手动 ACP 诊断、登录与订阅额度。
      凭据由本机官方 agy CLI 持有，不进入 Pi 的 auth.json；组件只在本次启动插件未停用时调用桌面桥接，
      不提供模型选择器（模型切换仍在会话输入区的既有选择器完成）。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import {
-  ANTIGRAVITY_MIN_EXTENSION_VERSION,
   type AntigravityAcpDiagnosticFailure,
   type AntigravityAcpDiagnosticView,
   type AntigravityQuotaView,
@@ -67,38 +66,12 @@ let quotaSeq = 0
 let stopOutputSub: () => void = () => {}
 let stopDoneSub: () => void = () => {}
 
-const extensionState = computed(() => status.value?.extension ?? null)
-/** `outdated` 也算就绪：扩展已经加载，只是版本低于应用要求的下限。 */
-const extensionReady = computed(() => extensionState.value !== null && extensionState.value.state !== 'missing')
 const cliReady = computed(() => status.value?.cli.state === 'ready')
 const signedIn = computed(() => status.value?.login === 'signed-in')
 const loginBusy = computed(() => loginPhase.value !== 'idle')
 const showQuotaSection = computed(() => (
-  !disabledAtStartup.value && extensionReady.value && cliReady.value && (signedIn.value || quota.value !== null)
+  !disabledAtStartup.value && cliReady.value && (signedIn.value || quota.value !== null)
 ))
-
-const EXTENSION_STATE_TEXT = {
-  installed: '已就绪',
-  outdated: '版本过低',
-  missing: '未安装'
-} as const
-
-const extensionSourceText = computed(() => {
-  const extension = extensionState.value
-  if (extension === null || extension.source === null) return ''
-  return extension.source === 'declared' ? 'Pi 包' : '随包内置'
-})
-
-const extensionStateText = computed(() => {
-  const extension = extensionState.value
-  if (extension === null) return '—'
-  const state = EXTENSION_STATE_TEXT[extension.state]
-  const version = extension.version === null ? null : `v${extension.version}`
-  const head = [extensionSourceText.value, state].filter(Boolean).join('·')
-  if (version === null) return head
-  if (extension.state === 'outdated') return `${head}（${version}，需 ≥ ${ANTIGRAVITY_MIN_EXTENSION_VERSION}）`
-  return `${head}（${version}）`
-})
 
 const cliStateText = computed(() => {
   const cli = status.value?.cli
@@ -187,7 +160,7 @@ async function loadStatus(withQuota = true): Promise<void> {
     return
   }
   status.value = result.data
-  if (withQuota && result.data.extension.state !== 'missing' && result.data.cli.state === 'ready' && result.data.login === 'signed-in') {
+  if (withQuota && result.data.cli.state === 'ready' && result.data.login === 'signed-in') {
     void loadQuota(false)
   } else if (result.data.login === 'signed-out') {
     quota.value = null
@@ -336,10 +309,6 @@ onUnmounted(() => {
 
       <div class="space-y-2">
         <div class="settings-row">
-          <span class="text-sm font-medium">Pi 扩展</span>
-          <span class="text-xs text-desk-muted">{{ extensionStateText }}</span>
-        </div>
-        <div class="settings-row">
           <span class="text-sm font-medium">官方 CLI（agy）</span>
           <span class="text-xs text-desk-muted">{{ cliStateText }}</span>
         </div>
@@ -374,10 +343,6 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
-
-      <p v-if="status !== null && !extensionReady" role="alert" class="status-notice status-notice-error">
-        <code>pi-agy-acp</code> 扩展不可用：随包副本缺失且没有可用的 Pi 包声明，请重新安装或构建应用。
-      </p>
 
       <div v-if="status !== null && !cliReady" class="status-notice status-notice-warn space-y-2">
         <p>

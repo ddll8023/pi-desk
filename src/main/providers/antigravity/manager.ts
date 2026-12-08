@@ -1,7 +1,5 @@
 /**
- * Antigravity 能力主进程管理器：聚合安装态、CLI 状态、手动 ACP 诊断、登录态探测与额度读取。
- *
- * 扩展安装态优先按 Pi 包声明报告（可独立更新），没有声明时退回随包副本；两者版本判断同一口径。
+ * Antigravity 能力主进程管理器：聚合 CLI 状态、手动 ACP 诊断、登录态探测与额度读取。
  *
  * 登录与额度探测各自串行化并发请求；登录开始与完成时同步清零状态与额度缓存，
  * 避免登录前缓存的 `signed-out` 遮蔽新会话状态。应用退出时统一收敛全部在途子进程。
@@ -18,7 +16,6 @@ import type {
 import { probeAgyAcp } from './acp-client'
 import { probeAgyCli, runAgyUsage, terminateActiveAgyCommands } from './agy-cli'
 import type { AgyCliProbe } from './agy-cli'
-import { readAntigravityExtensionState } from './install-state'
 import { AntigravityLoginRunner } from './login'
 import { AntigravityQuotaReader, interpretUsageOutput } from './quota'
 
@@ -27,8 +24,6 @@ const STATUS_LOGIN_CACHE_TTL_MS = 60_000
 export interface AntigravityManagerOptions {
   readonly onLoginOutput: (event: AntigravityLoginOutputEvent) => void
   readonly onLoginDone: (event: AntigravityLoginDoneEvent) => void
-  /** 已安装的 Pi 包副本版本：Pi 声明了 `npm:pi-agy-acp` 时非 null，由更新检查的结论给出。 */
-  readonly readDeclaredExtension: () => string | null
 }
 
 export class AntigravityManager {
@@ -43,10 +38,8 @@ export class AntigravityManager {
   private readonly acpShutdown = new AbortController()
   private acpInFlight: Promise<AntigravityResult<AntigravityAcpDiagnosticView>> | null = null
   private generation = 0
-  private readonly readDeclaredExtension: () => string | null
 
   constructor(options: AntigravityManagerOptions) {
-    this.readDeclaredExtension = options.readDeclaredExtension
     this.loginRunner = new AntigravityLoginRunner({
       onOutput: options.onLoginOutput,
       onDone: options.onLoginDone,
@@ -86,13 +79,11 @@ export class AntigravityManager {
     }
     const currentGeneration = this.generation
     const task = (async (): Promise<AntigravityResult<AntigravityStatusView>> => {
-      const extension = readAntigravityExtensionState(this.readDeclaredExtension())
       const cli = await probeAgyCli()
       if (cli.state !== 'ready' || cli.command === null) {
         return {
           ok: true,
           data: {
-            extension,
             cli: { state: cli.state, version: cli.version },
             login: 'unknown',
             account: null,
@@ -105,7 +96,6 @@ export class AntigravityManager {
         return {
           ok: true,
           data: {
-            extension,
             cli: { state: cli.state, version: cli.version },
             login: this.loginCache.login,
             account: null,
@@ -134,7 +124,6 @@ export class AntigravityManager {
       return {
         ok: true,
         data: {
-          extension,
           cli: { state: cli.state, version: cli.version },
           login,
           account: null,
@@ -178,16 +167,6 @@ export class AntigravityManager {
   }
 
   async getQuota(force: boolean): Promise<AntigravityResult<AntigravityQuotaView>> {
-    const extension = readAntigravityExtensionState(this.readDeclaredExtension())
-    if (extension.state === 'missing') {
-      return {
-        ok: false,
-        error: {
-          code: 'ANTIGRAVITY_EXTENSION_MISSING',
-          message: 'pi-agy-acp 扩展不可用，请在设置中检查扩展安装。'
-        }
-      }
-    }
     const cli = await probeAgyCli()
     if (cli.state !== 'ready' || cli.command === null) {
       return this.cliNotReadyError(cli)

@@ -14,7 +14,7 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `src/main/sessions/session-manager.ts` | 列表、前后台新建／打开、重载、删除与 SDK 目标授权编排；解析会话专家绑定并随目标下发，新会话在打开成功时落盘绑定，回显与落盘共用同一次解析 |
+| `src/main/sessions/session-manager.ts` | 列表、前后台新建／打开、重载、删除与 SDK 目标授权编排；合并 Pi 与 Antigravity 会话列表并按后端分流；解析会话专家绑定并随目标下发，新会话在打开成功时落盘绑定，回显与落盘共用同一次解析 |
 | `src/main/sessions/session-experts.ts` | 会话专家绑定解析：已有会话以持久绑定为准，新会话才用打开请求里的值；持久绑定与打开请求各用一个键查找 |
 | `src/main/sessions/expert-catalog.ts` | 合并随包与自定义专家目录（同标识的自定义定义覆盖内置，视图带`overridesBuiltin`），产出选择器视图（含派生来源、是否超长截断与能力范围）与加载诊断（含 MCP 服务器引用）；另提供能力候选（随包、产品目录与共享目录三类技能，全局 MCP 服务器，随包清单声明的工具，默认基线）与主会话可见技能／子代理专用技能上下文（项目技能不进候选）；不启动宿主 |
 | `src/shared-process/skill-sources.ts` | 技能来源目录清单：全局来源（产品 agent 目录与共享目录）与项目来源（`<cwd>/.pi/skills`、逐级 `.agents/skills` 到仓库根）由这里统一计算，装配、预读与设置页候选共用同一口径 |
@@ -36,7 +36,7 @@
 | `src/main/sessions/extension-ui-manager.ts` | 扩展 UI 投影、等待与回应管理 |
 | `src/main/sessions/prompt-input.ts` | Prompt、图片及绑定标注的校验与受限载荷重建 |
 | `src/main/sessions/ipc.ts` | 会话列表、打开、重载、删除、按会话读取历史，以及运行清单查询、释放与结束的通道注册 |
-| `src/main/sessions/runtime-ipc.ts` | 执行主链通道注册：状态、中止、回退、模型、思考程度、压缩、Prompt（含运行中排队方式）、队列查询与重排、投影快照与确认 |
+| `src/main/sessions/runtime-ipc.ts` | 执行主链通道注册：状态、中止、回退、模型、思考程度、压缩、Prompt（含运行中排队方式）、队列查询与重排、投影快照与确认，按 `runId` 路由至 Pi SDK 宿主或 Antigravity 独立会话运行时 |
 | `src/main/sessions/extension-ui-ipc.ts` | 扩展交互通道注册：对话、通知与 widget 快照读取及应答提交 |
 | `src/main/usage/usage-stats-service.ts` | 跨项目遍历会话目录，并另扫 `<agentDir>/team-sessions/` 下成员会话目录；按文件 stamp 增量扫描后完成项目名映射与团队归属标记，输出「会话明细数组 + 扫描时间」的单一数据源，自身不做视图聚合 |
 | `src/main/usage/usage-stats-index.ts` | 会话用量索引缓存与原子落盘，按文件 stamp 增量复用 |
@@ -136,7 +136,8 @@
 | `src/renderer/src/sessions/components/ChatTurnItem.vue` | 按轮摘要、展开与原文内容、多分支切换，同轮连续的纯过程消息统一收纳为单行工作过程摘要，运行中折叠头实时透出当前阶段与意图／工具摘要并接入 SVG 运行边框，结束后默认收起以突出最终回答正文；含交付卡片的响应不算纯过程，不进过程抽屉，直接按正文行展示 |
 | `src/renderer/src/sessions/components/TurnBranchSwitcher.vue` | 轮次多分支微型切换器（`‹ 1 / 2 ›`） |
 | `src/renderer/src/sessions/components/WorktreeTaskBanner.vue` | 任务工作区状态底栏、固定目标与审阅合并（支持 Squash 与自动清理）、运行终端关闭确认与放弃删除流程 |
-| `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、过程抽屉内省略独立表头行的时间线节点与同行右端用量微标、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计） |
+| `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、过程抽屉内省略独立表头行的时间线节点与同行右端用量微标、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计）；Antigravity 会话消息含变更提案时提供「预览差异并写回」入口 |
+| `src/renderer/src/sessions/components/AntigravityWritebackDialog.vue` | Antigravity 工作区差异预览与写回确认弹窗：展示逐文件增删行数与内容对比，用户确认后经宿主复核基线原子写回或软删除 |
 | `src/renderer/src/sessions/components/HistoryLoadSentinel.vue` | 历史加载触发哨兵 |
 | `src/renderer/src/sessions/components/ToolCard.vue` | 单行紧凑展示操作分类徽章、真实工具名、语境化参数、可选同行用量微标与状态耗时胶囊；展开区展示结构化结果卡片、Diff 与调试抽屉，原文按需展开 |
 | `src/renderer/src/sessions/components/PresentCard.vue` | 会话内卡片：按固定外壳展示标题（头部带）、字段网格、能力勾选区（浅底面板）与写入范围编辑框（与专家保存契约同一上限，非法项与超限就地报错，留空即只读；更新模式按定义三态回填，靠单选区分不限制／只读／指定路径）、团队草案段（团长单选与成员多选，候选与设置页同一份专家清单，清单外的模型引用按「当前不可用」列出，换团长自动移出成员，引用失效阻止保存）、更新模式编辑面（带目标标识时先读定义回填名称、简介、正文与勾选，字段可直接修改，定义读不到锁定保存）、交付汇总的文件清单（三组相对路径，行内「定位」复用 `desktop:project-entry-reveal`，工作区目标由当前项目与运行实例推导，失败原因就地显示）、记忆候选（条目已落库：默认全选、可编辑类型／标题／正文／规则键与非规则状态，未改动的条目不进保存请求，替代链引用不展示，形式不完整就地标错，保存后锁定编辑）、可折叠正文与主次按钮带；占满消息列做独立展示行，不限宽居中、不套执行面板；技能、MCP 与工具用能力选择器列出候选（候选与基线取自能力候选通道），选受保护工具保持勾选且不可取消，勾选按与编辑对话框同一套规则换算成保存字段；按钮按动作 ID 转发到既有通道（`expert.save` → 专家保存或更新并刷新清单，`team.save` → 团队保存通道并刷新团队面板同源清单，`memory.save` → 候选修订通道 `desktop:memory-save-candidates`（新增并替代原记录），未关联项目按全局记忆落库并就地提示，`copy.text` → 剪贴板），终态与失败原因就地展示；窄容器下字段转纵向堆叠 |

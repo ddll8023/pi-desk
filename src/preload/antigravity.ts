@@ -14,6 +14,8 @@ import {
   ANTIGRAVITY_LOGIN_SUBMIT_CODE_CHANNEL,
   ANTIGRAVITY_QUOTA_CHANNEL,
   ANTIGRAVITY_STATUS_CHANNEL,
+  ANTIGRAVITY_WORKSPACE_APPLY_CHANNEL,
+  ANTIGRAVITY_WORKSPACE_PREVIEW_CHANNEL,
   isAntigravityAcpDiagnosticView,
   isAntigravityLoginCancelRequest,
   isAntigravityLoginDoneEvent,
@@ -23,7 +25,11 @@ import {
   isAntigravityNull,
   isAntigravityQuotaView,
   isAntigravityResult,
-  isAntigravityStatusView
+  isAntigravityStatusView,
+  isAntigravityWorkspaceApplyRequest,
+  isAntigravityWorkspaceDiffPreview,
+  isAntigravityWorkspacePreviewRequest,
+  isAntigravityWorkspaceWritebackResult
 } from '../shared/antigravity-api'
 import type {
   AntigravityAcpDiagnosticView,
@@ -33,7 +39,11 @@ import type {
   AntigravityLoginStartPayload,
   AntigravityQuotaView,
   AntigravityResult,
-  AntigravityStatusView
+  AntigravityStatusView,
+  AntigravityWorkspaceApplyRequest,
+  AntigravityWorkspaceDiffPreview,
+  AntigravityWorkspacePreviewRequest,
+  AntigravityWorkspaceWritebackResult
 } from '../shared/antigravity-api'
 
 async function invokeChecked<T>(
@@ -124,6 +134,34 @@ export const antigravityApi: AntigravityApi = {
       request,
       isAntigravityNull,
       '桌面接口返回了无法识别的 Antigravity 取消结果。'
+    )
+  },
+
+  async previewAntigravityWorkspaceChanges(
+    request: AntigravityWorkspacePreviewRequest
+  ): Promise<AntigravityResult<AntigravityWorkspaceDiffPreview>> {
+    if (!isAntigravityWorkspacePreviewRequest(request)) {
+      return { ok: false, error: { code: 'INVALID_REQUEST', message: '差异预览请求参数不合法。' } }
+    }
+    return invokeChecked(
+      ANTIGRAVITY_WORKSPACE_PREVIEW_CHANNEL,
+      request,
+      isAntigravityWorkspaceDiffPreview,
+      '桌面接口返回了无法识别的差异预览结果。'
+    )
+  },
+
+  async applyAntigravityWorkspaceWriteback(
+    request: AntigravityWorkspaceApplyRequest
+  ): Promise<AntigravityResult<AntigravityWorkspaceWritebackResult>> {
+    if (!isAntigravityWorkspaceApplyRequest(request)) {
+      return { ok: false, error: { code: 'INVALID_REQUEST', message: '写回请求参数不合法。' } }
+    }
+    return invokeChecked(
+      ANTIGRAVITY_WORKSPACE_APPLY_CHANNEL,
+      request,
+      isAntigravityWorkspaceWritebackResult,
+      '桌面接口返回了无法识别的写回结果。'
     )
   },
 

@@ -58,6 +58,13 @@ import type { TeamSessionBindings } from './team-sessions'
 import type { TeamCatalogView, TeamView } from '../../shared/teams-api'
 import { isSdkSessionReference } from '../../sdk-host/protocol'
 import type { SdkHostFailureCode, SdkSessionReference, SdkSessionStatus, SdkSessionTarget } from '../../sdk-host/protocol'
+import type { AntigravitySessionRuntime } from '../providers/antigravity/session-runtime'
+import {
+  deleteAntigravitySession,
+  listAntigravitySessions,
+  readAntigravitySession,
+  readAntigravitySessionHistory
+} from '../providers/antigravity/session-store'
 
 /** SDK 目标授权失败只返回分类，底层路径与配置异常不作为宿主通信载荷。 */
 export class SdkTargetFailure extends Error {
@@ -91,6 +98,8 @@ export interface SessionManagerOptions {
   readonly projects: ProjectManager
   /** 会话后端；列表之外的会话编排都经它提交。 */
   readonly sdk: SdkRuntimeBridge
+  /** Antigravity 独立会话后端；插件停用时为 undefined。 */
+  readonly antigravity?: AntigravitySessionRuntime
   readonly workspaces: WorkspaceManager
   /** SDK 授权使用新鲜信任结果，不复用调用方传入的旧决定。 */
   readonly projectsTrust: import('../trust/trust-manager').TrustManager
@@ -272,7 +281,23 @@ export class SessionManager {
       if (!await this.options.projects.hasProject(requested)) {
         throw new SessionFailure('INVALID_PROJECT_PATH', '只能读取已添加项目的会话。')
       }
-      const list = await listSessions(requested, limit)
+      const [piList, agyList] = await Promise.all([
+        listSessions(requested, limit),
+        listAntigravitySessions(requested, limit)
+      ])
+      const merged = [
+        ...piList.sessions.map(item => ({ ...item, backend: 'pi' as const })),
+        ...agyList.sessions
+      ].sort((a, b) => b.updatedAt - a.updatedAt)
+      const visible = merged.slice(0, limit)
+      const overflow = Math.max(0, merged.length - visible.length)
+      const list = {
+        sessions: visible,
+        skipped: piList.skipped + agyList.skipped,
+        remaining: piList.remaining + Math.max(0, agyList.total - agyList.sessions.length) + overflow,
+        limit,
+        projectPath: piList.projectPath
+      }
       // 列表读取成功后预热该项目的只读解析宿主，为后续历史读取准备 SDK。
       // 预热只保活一个解析进程，不改登记、不占会话、不报错，失败也只是退回冷启动。
       this.options.sdk.prepareProject(requested)
@@ -298,6 +323,10 @@ export class SessionManager {
         throw new SessionFailure('INVALID_PROJECT_PATH', '只能读取已添加项目的会话历史。')
       }
       const workspace = await this.options.workspaces.contextForSession(projectPath, request.sessionId)
+      const agyData = await readAntigravitySessionHistory(projectPath, request.sessionId, request.query)
+      if (agyData !== null) {
+        return { ok: true, data: { projectPath, sessionId: request.sessionId, workspace, data: agyData } }
+      }
       const bound = await this.options.sdk.readBoundHistory({
         projectPath, sessionId: request.sessionId, query: request.query
       })
@@ -402,6 +431,36 @@ export class SessionManager {
         throw new SessionFailure('TRUST_REQUIRED', '该项目包含需要在桌面端作出信任决定的资源。')
       }
     }
+    // 判断是否为 Antigravity 独立会话：新建显式指定 backend，或已有会话命中 Antigravity 存储。
+    const isAntigravity = request.backend === 'antigravity'
+      || (request.sessionId !== null && await readAntigravitySession(projectPath, request.sessionId) !== null)
+    if (isAntigravity) {
+      if (this.options.antigravity === undefined) {
+        throw new SessionFailure('RUNTIME_COMMAND_REJECTED', 'Google Antigravity 插件已停用，当前仅可阅读历史记录。')
+      }
+      const opened = await this.options.antigravity.openSession({
+        projectPath,
+        sessionId: request.sessionId,
+        workspaceId: workspace.id,
+        allowInterrupt: request.allowInterrupt
+      })
+      if (!opened.ok) {
+        throw new SessionFailure(opened.code, opened.message)
+      }
+      await this.options.workspaces.bindSession(projectPath, opened.sessionId, workspace.id)
+      const boundWorkspace = await this.options.workspaces.authorize(projectPath, workspace.id)
+      return {
+        projectPath,
+        runId: opened.runId,
+        openedSessionId: opened.sessionId,
+        workspace: boundWorkspace,
+        expertId: null,
+        teamId: null,
+        backend: 'antigravity',
+        resumable: opened.resumable
+      }
+    }
+
     // 已占用的会话可复用实际实例，即使会话文件尚未落盘也不视为列表过期。
     if (request.sessionId !== null && !this.isSessionOccupied(projectPath, request.sessionId)
       && await resolveSessionFile(projectPath, request.sessionId) === null) {
@@ -539,6 +598,19 @@ export class SessionManager {
       if (!await this.options.projects.hasProject(projectPath)) {
         throw new SessionFailure('INVALID_PROJECT_PATH', '只能删除已添加项目的会话。')
       }
+      // 先判断是否为 Antigravity 独立会话
+      const isAntigravity = await readAntigravitySession(projectPath, request.sessionId) !== null
+      if (isAntigravity) {
+        const run = this.options.ownership.runOfSession(projectPath, request.sessionId)
+        if (run !== null && this.options.antigravity?.hasRun(run.runId)) {
+          await this.options.antigravity.closeRun(run.runId)
+        }
+        await deleteAntigravitySession(projectPath, request.sessionId)
+        const refreshed = await this.list(projectPath, request.listLimit)
+        if (!refreshed.ok) throw new SessionFailure(refreshed.error.code, refreshed.error.message)
+        return { ok: true, data: refreshed.data }
+      }
+
       // 文件归属先于占用收敛：解析不到的目标不释放任何运行实例，页面拿到可重试的列表过期提示。
       if (await resolveSessionFile(projectPath, request.sessionId) === null) {
         throw new SessionFailure('SESSION_NOT_FOUND', '当前项目下找不到该会话；列表可能已过期。')

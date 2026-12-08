@@ -42,17 +42,17 @@
 | `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 供应商凭据、端点摘要、自定义定义入口与只读扩展状态 |
 | `src/renderer/src/providers/components/SubagentModelPolicySection.vue` | 子代理模型及思考程度的 Desktop 偏好设置，支持默认值和任务类型覆盖 |
 | `src/renderer/src/providers/components/ProviderFirstModelPicker.vue` | 先选供应商再搜索模型的子代理模型选择器；扩展独有供应商显示为不可用 |
-| `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换与候选项独立设为默认（排除 `antigravity-acp`） |
+| `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换与候选项独立设为默认（Antigravity 独立会话读取 ACP 会话模型，不设 Pi 默认） |
 | `src/main/providers/antigravity/agy-cli.ts` | 本机 `agy` CLI 定位、版本检查与经隔离启动器执行的只读 `/usage` 查询 |
-| `src/main/providers/antigravity/acp-client.ts` | 随包无网/联网隔离启动器交接、一次性 ACP 握手、能力协商与进程回收 |
-| `src/main/providers/antigravity/install-state.ts` | `pi-agy-acp` 就绪判定：优先取 Pi 声明包的已装版本，没有声明时检测随包副本与入口，低于下限判 `outdated` |
-| `src/main/providers/antigravity/package-install.ts` | 启动时将 `pi-agy-acp` 装为 Pi 包（`npm:pi-agy-acp`）的一次性编排与完成标记 |
+| `src/main/providers/antigravity/acp-client.ts` | 随包无网/联网隔离启动器交接、一次性 ACP 握手、能力协商、全双工 `AgyAcpConnection` 会话客户端与进程回收 |
+| `src/main/providers/antigravity/session-store.ts` | `<userData>/antigravity/sessions/` 下的 Antigravity 独立会话列表、轮次历史与软删除存储 |
+| `src/main/providers/antigravity/session-runtime.ts` | Antigravity 独立会话运行时：隔离启动 `agy acp`、ACP 通知投影、模型/思考切换、授权上下文打包与差异预览写回 |
 | `src/main/providers/antigravity/quota.ts` | `/usage` JSON 归一化、60s 内存缓存与 `stale` 回退 |
 | `src/main/providers/antigravity/login.ts` | 隔离内 `agy acp --login` 进程控制、输出与授权 URL 提取、OOB 授权码写入及轮询完成判定 |
 | `src/main/providers/antigravity/workspace-bridge.ts` | Antigravity 授权工作区只读上下文打包、差异预览与写回前信任/边界/基线复核 |
-| `src/main/providers/antigravity/manager.ts` | 编排 Antigravity 状态、手动 ACP 诊断、登录（含授权码提交）与额度，合并在途诊断并在应用退出时取消 |
-| `src/main/providers/antigravity/ipc.ts` | Antigravity 插件的可信主窗口 IPC 处理器（随插件启用装配） |
-| `src/shared/antigravity-api.ts` | Antigravity 状态、ACP 诊断、登录、额度与事件的跨进程契约及校验 |
+| `src/main/providers/antigravity/manager.ts` | 编排 Antigravity CLI 状态、手动 ACP 诊断、登录（含授权码提交）与额度，合并在途诊断并在应用退出时取消 |
+| `src/main/providers/antigravity/ipc.ts` | Antigravity 插件的可信主窗口 IPC 处理器（状态、诊断、登录、额度与工作区差异预览/写回） |
+| `src/shared/antigravity-api.ts` | Antigravity 状态、ACP 诊断、登录、额度、工作区差异预览/写回与事件的跨进程契约及校验 |
 | `src/renderer/src/providers/services/antigravity.ts` | Antigravity 渲染端桥接（含手动 ACP 诊断与授权码提交）与外链打开封装 |
 | `src/renderer/src/providers/components/AntigravitySettingsSection.vue` | 设置页「插件 → Google Antigravity」状态、手动 ACP 诊断、隔离登录（含授权码输入）与额度面板 |
 | `src/renderer/src/providers/components/AntigravityQuotaList.vue` | 设置页与会话「用量与额度」弹窗共用的 Antigravity 额度列表 |
@@ -89,7 +89,7 @@
 | 显示／隐藏 | 模型目录行开关 → Runtime Store → preferences 服务／管理器 | Desktop 配置的隐藏模型列表 |
 | 子代理模型策略 | 模型页策略区 → preferences 服务／管理器；新建或重载会话时由 SessionManager 随 SDK 目标下发给委派扩展 | Desktop 配置分别保存模型和思考程度的默认值与任务覆盖；模型候选的可用档位来自模型目录 |
 | 刷新模型目录 | 供应商设置抽屉 → auth Store／服务 → IPC → AuthManager → 辅助进程 → 官方 SDK | agent 目录 `models-store.json`；更新后清理主进程资源预读缓存 |
-| 刷新扩展提供的模型目录 | 会话绑定后 sdk-host 对该 provider 做一次带网络刷新 → 能力清单 → 页面重读 | 宿主内存快照与 agent 目录 `models-store.json`；预读只读缓存，不再联网 |
+| Antigravity 独立会话与差异写回 | 输入坞（Antigravity 后端）→ session/runtime 服务 → IPC → `AntigravitySessionRuntime` → 联网隔离启动器 → `agy acp`；变更提案经 `workspace-bridge` 预览并复核写回 | `<userData>/antigravity/sessions/` 保存本地历史与远端 `acpSessionId`，不写入 Pi 会话与配置目录 |
 
 ## 生命周期与安全边界
 

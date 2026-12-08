@@ -443,7 +443,10 @@ export const useSessionStore = defineStore('session', () => {
       // 新建会话带上当前选择；已有会话由主进程按持久绑定解析，页面不拿本地状态覆盖它。
       const requestExpertId = requestedSessionId === null ? selectedExpertId.value : null
       const requestTeamId = requestedSessionId === null ? selectedTeamId.value : null
-      const result = await openSession(targetPath, requestedSessionId, allowInterrupt, workspaceId, requestExpertId, requestTeamId)
+      const requestBackend = requestedSessionId === null ? tabs.draftBackendOf(key) : undefined
+      const result = await openSession(
+        targetPath, requestedSessionId, allowInterrupt, workspaceId, requestExpertId, requestTeamId, requestBackend
+      )
       if (result.ok) {
         if (result.data.projectPath !== targetPath) {
           if (sequence === openSequence) actionError.value = {

@@ -412,6 +412,8 @@ export function isRuntimeStatus(value: unknown): value is RuntimeStatus {
   if (value.modelCatalogVersion !== undefined
     && (typeof value.modelCatalogVersion !== 'number' || !Number.isSafeInteger(value.modelCatalogVersion)
       || value.modelCatalogVersion < 0)) return false
+  if (value.backend !== undefined && value.backend !== 'pi' && value.backend !== 'antigravity') return false
+  if (value.resumable !== undefined && typeof value.resumable !== 'boolean') return false
   return value.info === null || isRuntimeInfo(value.info)
 }
 

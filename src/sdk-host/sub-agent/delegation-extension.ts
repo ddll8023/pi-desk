@@ -1053,12 +1053,6 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'model_unavailable', errorMessage: message }
           return failure(spec.type, spec.taskId, 'model_unavailable', message, Date.now() - taskStart)
         }
-        if (selectedModel.provider === 'antigravity-acp') {
-          const message = 'Google Antigravity 由扩展提供，子代理隔离进程未加载扩展；请为子代理选择其他供应商模型。'
-          state.phase = 'failed'
-          state.extra = { errorCode: 'model_unavailable', errorMessage: message }
-          return failure(spec.type, spec.taskId, 'model_unavailable', message, Date.now() - taskStart)
-        }
         const request = {
           subagent_type: spec.type,
           task_id: spec.taskId,

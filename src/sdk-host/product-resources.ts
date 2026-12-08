@@ -1,7 +1,7 @@
 /**
  * 桌面产品资源装配：产品件来自随包产物，用户级 Agent 资产从终端 CLI 的目录只读加载；
- * 随应用携带的第三方插件扩展（如 `pi-agy-acp`）按「Pi 包声明优先、随包副本兜底」装配，
- * 并受启动期 `PI_DESK_DISABLED_PLUGINS` 约束。
+ * 并受启动期 `PI_DESK_DISABLED_PLUGINS` 约束。内置 Antigravity 走独立 ACP 会话后端，
+ * 加载用户扩展时跳过既有 `pi-agy-acp` 包声明。
  *
  * 不修改用户 settings、不移除用户文件，也不用加载后的 extensionsOverride 掩盖重复注册。
  * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先；技能可见集随后按专家许可集收窄（`skillPermit`），
@@ -159,37 +159,16 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
     if (issues.length >= RESOURCE_ISSUE_LIMIT || !isResourceIssue(issue)) return
     issues.push(issue)
   }
-  const disabledPlugins = new Set(
-    (process.env.PI_DESK_DISABLED_PLUGINS ?? '')
-      .split(',')
-      .map(item => item.trim())
-      .filter(Boolean)
-  )
-  const antigravityDisabled = disabledPlugins.has('antigravity')
-  // Antigravity 扩展：声明同名的 Pi 包优先（用户可独立更新），否则回退应用随包副本。
-  // 停用时装两处都不加载，避免停用开关被另一条路径绕过。
-  let antigravityFromDeclaration = false
   for (const resource of resolved.extensions) {
     if (!resource.enabled) continue
+    // 单轨切换后内置 Antigravity 走独立 ACP 会话后端；跳过既有 pi-agy-acp 包声明，防止其接管能力。
     if (/(?:^|[\\/])pi-agy-acp(?:[\\/]|$)/i.test(resource.path)) {
-      if (!antigravityDisabled) {
-        externalExtensions.push(resource.path)
-        antigravityFromDeclaration = true
-      }
       continue
     }
     // 产品件与内联例子不在发现结果里；其余都是用户自装的扩展与包，按原样显式加载。
     externalExtensions.push(resource.path)
   }
   const bundledPluginExtensions: string[] = []
-  if (antigravityDisabled) {
-    diagnostics.push('Google Antigravity 插件已停用，扩展未加载')
-  } else {
-    const agyEntry = antigravityFromDeclaration ? null : resolveBundledPiExtensionEntry(input.directory, 'pi-agy-acp')
-    if (agyEntry !== null) bundledPluginExtensions.push(agyEntry)
-    else if (antigravityFromDeclaration) diagnostics.push('Google Antigravity 扩展来自 Pi 包声明')
-    else diagnostics.push('Google Antigravity 内置扩展入口缺失，未加载 pi-agy-acp')
-  }
 
   const productSkills = bundle.skills.flatMap(item =>
     loadProductSkill(sdk, agentResourcePath(bundle.root, item.entry), item.id))

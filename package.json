@@ -73,7 +73,6 @@
     "motion-v": "2.6.0",
     "node-pty": "1.1.0",
     "pdfjs-dist": "^6.5.438",
-    "pi-agy-acp": "^0.2.5",
     "pinia": "4.0.3",
     "qrcode-generator": "2.0.4",
     "vue": "3.5.43",

@@ -10,6 +10,8 @@ export const ANTIGRAVITY_QUOTA_CHANNEL = 'desktop:antigravity-quota'
 export const ANTIGRAVITY_LOGIN_START_CHANNEL = 'desktop:antigravity-login-start'
 export const ANTIGRAVITY_LOGIN_SUBMIT_CODE_CHANNEL = 'desktop:antigravity-login-submit-code'
 export const ANTIGRAVITY_LOGIN_CANCEL_CHANNEL = 'desktop:antigravity-login-cancel'
+export const ANTIGRAVITY_WORKSPACE_PREVIEW_CHANNEL = 'desktop:antigravity-workspace-preview'
+export const ANTIGRAVITY_WORKSPACE_APPLY_CHANNEL = 'desktop:antigravity-workspace-apply'
 /** 登录输出与结束事件，主进程 → 页面单向推送。 */
 export const ANTIGRAVITY_LOGIN_OUTPUT_EVENT = 'desktop:antigravity-login-output'
 export const ANTIGRAVITY_LOGIN_DONE_EVENT = 'desktop:antigravity-login-done'
@@ -21,7 +23,6 @@ export const ANTIGRAVITY_MAX_SESSION_ID_CHARS = 128
 export const ANTIGRAVITY_MAX_AUTH_CODE_CHARS = 4_096
 
 export type AntigravityIssueCode =
-  | 'ANTIGRAVITY_EXTENSION_MISSING'
   | 'ANTIGRAVITY_CLI_MISSING'
   | 'ANTIGRAVITY_CLI_OUTDATED'
   | 'ANTIGRAVITY_SANDBOX_UNAVAILABLE'
@@ -30,13 +31,15 @@ export type AntigravityIssueCode =
   | 'ANTIGRAVITY_LOGIN_BUSY'
   | 'FORBIDDEN'
   | 'INVALID_REQUEST'
+  | 'CONFLICT'
+  | 'NOT_FOUND'
+  | 'TRUST_REQUIRED'
   | 'INTERNAL_ERROR'
   | 'INVALID_RESPONSE'
   | 'BRIDGE_UNAVAILABLE'
   | 'BRIDGE_CALL_FAILED'
 
 const ANTIGRAVITY_ISSUE_CODES: readonly AntigravityIssueCode[] = [
-  'ANTIGRAVITY_EXTENSION_MISSING',
   'ANTIGRAVITY_CLI_MISSING',
   'ANTIGRAVITY_CLI_OUTDATED',
   'ANTIGRAVITY_SANDBOX_UNAVAILABLE',
@@ -45,6 +48,9 @@ const ANTIGRAVITY_ISSUE_CODES: readonly AntigravityIssueCode[] = [
   'ANTIGRAVITY_LOGIN_BUSY',
   'FORBIDDEN',
   'INVALID_REQUEST',
+  'CONFLICT',
+  'NOT_FOUND',
+  'TRUST_REQUIRED',
   'INTERNAL_ERROR',
   'INVALID_RESPONSE',
   'BRIDGE_UNAVAILABLE',
@@ -70,22 +76,7 @@ export interface AntigravityQuotaGroup {
   readonly windows: readonly AntigravityQuotaWindow[]
 }
 
-/** 扩展来源：Pi 声明的包（可独立更新）或应用随包副本（离线与安装失败时的兜底）。 */
-export type AntigravityExtensionSource = 'declared' | 'bundled'
-
-/** 扩展版本下限：与 `package.json` 的生产依赖一致，低于它的 ACP 行为与本应用实现不匹配。 */
-export const ANTIGRAVITY_MIN_EXTENSION_VERSION = '0.2.5'
-
-/** 扩展就绪状态；`outdated` 表示已加载但版本低于应用要求的下限。 */
-export interface AntigravityExtensionView {
-  readonly state: 'installed' | 'outdated' | 'missing'
-  readonly source: AntigravityExtensionSource | null
-  readonly version: string | null
-}
-
 export interface AntigravityStatusView {
-  /** `pi-agy-acp` 扩展的就绪状态、来源与已装版本；两个来源都不可用时为 `missing`。 */
-  readonly extension: AntigravityExtensionView
   /** `agy` 可执行性与版本；`outdated` 指低于 `1.5.18`。 */
   readonly cli: { readonly state: 'ready' | 'missing' | 'outdated'; readonly version: string | null }
   /** 登录态由一次 `/usage` 探测判定；`unknown` 表示探测失败且无法区分未登录与网络故障。 */
@@ -158,6 +149,48 @@ export interface AntigravityLoginSubmitCodeRequest {
   readonly codeOrUrl: string
 }
 
+export type AntigravityWorkspaceChangeOperation = 'create' | 'modify' | 'delete'
+
+export interface AntigravityWorkspaceChangeProposal {
+  readonly relativePath: string
+  readonly operation: AntigravityWorkspaceChangeOperation
+  readonly content?: string
+}
+
+export interface AntigravityWorkspaceDiffEntry {
+  readonly relativePath: string
+  readonly operation: AntigravityWorkspaceChangeOperation
+  readonly beforeSha256: string | null
+  readonly afterSha256: string | null
+  readonly beforeContent: string | null
+  readonly afterContent: string | null
+  readonly addedLines: number
+  readonly removedLines: number
+}
+
+export interface AntigravityWorkspaceDiffPreview {
+  readonly previewId: string
+  readonly projectPath: string
+  readonly createdAt: string
+  readonly entries: readonly AntigravityWorkspaceDiffEntry[]
+}
+
+export interface AntigravityWorkspaceWritebackResult {
+  readonly appliedPaths: readonly string[]
+}
+
+export interface AntigravityWorkspacePreviewRequest {
+  readonly runId: number
+  readonly runtimeId: number
+  readonly proposals: readonly AntigravityWorkspaceChangeProposal[]
+}
+
+export interface AntigravityWorkspaceApplyRequest {
+  readonly runId: number
+  readonly runtimeId: number
+  readonly previewId: string
+}
+
 export interface AntigravityApi {
   readonly getAntigravityStatus: () => Promise<AntigravityResult<AntigravityStatusView>>
   readonly diagnoseAntigravityAcp: () => Promise<AntigravityResult<AntigravityAcpDiagnosticView>>
@@ -165,6 +198,12 @@ export interface AntigravityApi {
   readonly startAntigravityLogin: () => Promise<AntigravityResult<AntigravityLoginStartPayload>>
   readonly submitAntigravityLoginCode: (sessionId: string, codeOrUrl: string) => Promise<AntigravityResult<null>>
   readonly cancelAntigravityLogin: (sessionId: string) => Promise<AntigravityResult<null>>
+  readonly previewAntigravityWorkspaceChanges: (
+    request: AntigravityWorkspacePreviewRequest
+  ) => Promise<AntigravityResult<AntigravityWorkspaceDiffPreview>>
+  readonly applyAntigravityWorkspaceWriteback: (
+    request: AntigravityWorkspaceApplyRequest
+  ) => Promise<AntigravityResult<AntigravityWorkspaceWritebackResult>>
   readonly onAntigravityLoginOutput: (listener: (event: AntigravityLoginOutputEvent) => void) => () => void
   readonly onAntigravityLoginDone: (listener: (event: AntigravityLoginDoneEvent) => void) => () => void
 }
@@ -213,19 +252,10 @@ function isQuotaGroup(value: unknown): value is AntigravityQuotaGroup {
     && value.windows.every(isQuotaWindow)
 }
 
-/** 扩展视图：来源与版本允许缺失，状态必须在联合内。 */
-function isAntigravityExtensionView(value: unknown): value is AntigravityExtensionView {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['state', 'source', 'version'])) return false
-  if (value.state !== 'installed' && value.state !== 'outdated' && value.state !== 'missing') return false
-  if (value.source !== null && value.source !== 'declared' && value.source !== 'bundled') return false
-  return isNullableString(value.version)
-}
-
 export function isAntigravityStatusView(value: unknown): value is AntigravityStatusView {
-  if (!isRecord(value) || !hasOnlyKeys(value, ['extension', 'cli', 'login', 'account', 'checkedAt'])) {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['cli', 'login', 'account', 'checkedAt'])) {
     return false
   }
-  if (!isAntigravityExtensionView(value.extension)) return false
   if (!isRecord(value.cli) || !hasOnlyKeys(value.cli, ['state', 'version'])) return false
   if (value.cli.state !== 'ready' && value.cli.state !== 'missing' && value.cli.state !== 'outdated') {
     return false
@@ -314,4 +344,54 @@ export function isAntigravityLoginDoneEvent(value: unknown): value is Antigravit
     && value.sessionId.length > 0
     && (value.outcome === 'signed-in' || value.outcome === 'failed' || value.outcome === 'cancelled')
     && typeof value.message === 'string'
+}
+
+function isWorkspaceProposal(value: unknown): value is AntigravityWorkspaceChangeProposal {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['relativePath', 'operation', 'content'])) return false
+  if (typeof value.relativePath !== 'string' || value.relativePath.trim() === '') return false
+  if (value.operation !== 'create' && value.operation !== 'modify' && value.operation !== 'delete') return false
+  return value.content === undefined || typeof value.content === 'string'
+}
+
+export function isAntigravityWorkspacePreviewRequest(value: unknown): value is AntigravityWorkspacePreviewRequest {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['runId', 'runtimeId', 'proposals'])) return false
+  return typeof value.runId === 'number' && Number.isSafeInteger(value.runId) && value.runId > 0
+    && typeof value.runtimeId === 'number' && Number.isSafeInteger(value.runtimeId) && value.runtimeId > 0
+    && Array.isArray(value.proposals) && value.proposals.length > 0 && value.proposals.length <= 32
+    && value.proposals.every(isWorkspaceProposal)
+}
+
+export function isAntigravityWorkspaceApplyRequest(value: unknown): value is AntigravityWorkspaceApplyRequest {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['runId', 'runtimeId', 'previewId'])) return false
+  return typeof value.runId === 'number' && Number.isSafeInteger(value.runId) && value.runId > 0
+    && typeof value.runtimeId === 'number' && Number.isSafeInteger(value.runtimeId) && value.runtimeId > 0
+    && typeof value.previewId === 'string' && value.previewId.trim() !== '' && value.previewId.length <= 128
+}
+
+function isWorkspaceDiffEntry(value: unknown): value is AntigravityWorkspaceDiffEntry {
+  if (!isRecord(value) || !hasOnlyKeys(value, [
+    'relativePath', 'operation', 'beforeSha256', 'afterSha256',
+    'beforeContent', 'afterContent', 'addedLines', 'removedLines'
+  ])) return false
+  return typeof value.relativePath === 'string'
+    && (value.operation === 'create' || value.operation === 'modify' || value.operation === 'delete')
+    && isNullableString(value.beforeSha256)
+    && isNullableString(value.afterSha256)
+    && isNullableString(value.beforeContent)
+    && isNullableString(value.afterContent)
+    && typeof value.addedLines === 'number' && Number.isInteger(value.addedLines) && value.addedLines >= 0
+    && typeof value.removedLines === 'number' && Number.isInteger(value.removedLines) && value.removedLines >= 0
+}
+
+export function isAntigravityWorkspaceDiffPreview(value: unknown): value is AntigravityWorkspaceDiffPreview {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['previewId', 'projectPath', 'createdAt', 'entries'])) return false
+  return typeof value.previewId === 'string' && value.previewId !== ''
+    && typeof value.projectPath === 'string' && value.projectPath !== ''
+    && typeof value.createdAt === 'string'
+    && Array.isArray(value.entries) && value.entries.every(isWorkspaceDiffEntry)
+}
+
+export function isAntigravityWorkspaceWritebackResult(value: unknown): value is AntigravityWorkspaceWritebackResult {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['appliedPaths'])) return false
+  return Array.isArray(value.appliedPaths) && value.appliedPaths.every(item => typeof item === 'string')
 }

@@ -467,6 +467,21 @@ const imageSupported = computed(() => {
 })
 
 const runtimeReady = computed(() => !workspaceTabsStore.isChatNewDraft && runtimeView.value.phase === 'ready')
+const antigravityPluginEnabled = computed(() => !pluginsStore.isDisabled('antigravity'))
+const isAntigravitySession = computed(() => (
+  runtimeReady.value
+    ? runtimeStore.currentBackend === 'antigravity'
+    : workspaceTabsStore.activeDraftBackend === 'antigravity'
+))
+const antigravityReadOnly = computed(() => (
+  runtimeReady.value && runtimeStore.currentBackend === 'antigravity' && !runtimeStore.resumable
+))
+
+function toggleDraftBackend(): void {
+  if (!workspaceTabsStore.isNewConversationDraft || !antigravityPluginEnabled.value) return
+  const next = workspaceTabsStore.activeDraftBackend === 'antigravity' ? 'pi' : 'antigravity'
+  workspaceTabsStore.setDraftBackend(next)
+}
 const canStartRuntime = computed(() => (
   (workspaceTabsStore.isChatNewDraft && !workspaceTabsStore.isChatResetting && !workspaceTabsStore.isChatBinding)
   || runtimeView.value.phase === 'idle'
@@ -617,6 +632,8 @@ const canSubmit = computed(() => {
     || rewindView.value.phase === 'requesting' || compactView.value.phase === 'requesting'
     || (rewindView.value.phase === 'error' && rewindView.value.blocked)) return false
   if (runtimeReady.value) {
+    if (antigravityReadOnly.value) return false
+    if (runtimeStore.currentBackend === 'antigravity' && streaming.value) return false
     // 运行中允许提交：由宿主按排队方式接住，不在此拦。压缩进行中官方不接受排队，仍然禁用。
     return projectionSync.value === 'synced' && runtimeInfo.value?.isCompacting !== true
   }
@@ -2315,6 +2332,18 @@ onMounted(() => {
 
           <!-- 模型与思考程度：常驻输入行右侧、发送键之前；新会话可在首条消息前选档位。 -->
           <div class="prompt-composer-runtime-capsules">
+            <AppButton
+              v-if="workspaceTabsStore.isNewConversationDraft && antigravityPluginEnabled"
+              variant="compact"
+              :aria-pressed="isAntigravitySession"
+              aria-label="切换会话后端"
+              @click="toggleDraftBackend"
+            >
+              <template #tooltip>
+                {{ isAntigravitySession ? '当前后端：Google Antigravity（点击切回 Pi）' : '当前后端：Pi（点击切换为 Google Antigravity）' }}
+              </template>
+              {{ isAntigravitySession ? 'Antigravity' : 'Pi' }}
+            </AppButton>
             <RuntimeModelSelect
               :new-conversation="workspaceTabsStore.isNewConversationDraft"
               :resetting="workspaceTabsStore.isChatResetting || workspaceTabsStore.isChatBinding"
