@@ -1,12 +1,15 @@
-/** 渲染端 Runtime 状态、模型与思考程度选择、Prompt、回退、手动压缩、投影同步与记忆注入审计的受限桥接入口；通信异常转换为安全的展示结果。 */
+/** 渲染端 Runtime 状态、模型与思考程度选择、Prompt、排队查询与重排、回退、手动压缩、投影同步与记忆注入审计的受限桥接入口；通信异常转换为安全的展示结果。 */
 import { cloneImageAnnotations } from '../../../../shared/image-annotation'
 import type {
   CapabilitiesResult,
   MemoryInjectionResult,
   ProjectionBatch,
   ProjectionResult,
+  PromptBehavior,
   PromptImageInput,
   PromptResult,
+  QueueAction,
+  QueueViewResult,
   RuntimeCompactRequest,
   RuntimeError,
   RuntimeResult,
@@ -73,7 +76,8 @@ export async function cancelRuntimeSubAgents(target: RuntimeTarget, taskIds: rea
 export async function sendPrompt(
   target: RuntimeTarget,
   message: string,
-  images: readonly PromptImageInput[] = []
+  images: readonly PromptImageInput[] = [],
+  behavior: PromptBehavior = 'followUp'
 ): Promise<PromptResult> {
   const bridge = window.desktop
   if (!bridge || typeof bridge.sendPrompt !== 'function') return unavailable()
@@ -82,8 +86,24 @@ export async function sendPrompt(
       { runId: target.runId, runtimeId: target.runtimeId },
       message,
       images.map((image) => ({ name: image.name, mimeType: image.mimeType, data: image.data,
-        ...(image.annotations === undefined ? {} : { annotations: cloneImageAnnotations(image.annotations) }) }))
+        ...(image.annotations === undefined ? {} : { annotations: cloneImageAnnotations(image.annotations) }) })),
+      behavior
     )
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 排队输入的查询与重排；文本由主进程回传，页面只负责展示与回填草稿。 */
+export async function queueRuntime(
+  target: RuntimeTarget,
+  action: QueueAction,
+  index?: number
+): Promise<QueueViewResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.queueRuntime !== 'function') return unavailable()
+  try {
+    return await bridge.queueRuntime({ runId: target.runId, runtimeId: target.runtimeId }, action, index)
   } catch (error) {
     return callFailed(error)
   }

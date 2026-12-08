@@ -1,4 +1,4 @@
-/** Runtime 的状态、目标、错误与命令契约：运行状态快照、Prompt、回退、压缩、切换模型，以及这些命令的请求与结果校验。 */
+/** Runtime 的状态、目标、错误与命令契约：运行状态快照、Prompt、排队查询与重排、回退、压缩、切换模型，以及这些命令的请求与结果校验。 */
 
 import type { ExtensionErrorEntry, OutputRate, ProjectionBatch, SessionUsage } from './projection'
 import type { ThinkingLevel } from './models'
@@ -7,6 +7,8 @@ import type { ImageAnnotationDocument } from '../image-annotation'
 
 export const RUNTIME_STATUS_CHANNEL = 'desktop:runtime-status'
 export const RUNTIME_PROMPT_CHANNEL = 'desktop:runtime-prompt'
+/** 排队输入的查询与重排：snapshot 只读，clear 撤回，promote 改成插队，remove 删除。 */
+export const RUNTIME_QUEUE_CHANNEL = 'desktop:runtime-queue'
 /** 仅回退对话；目标由主进程核对，页面不能指定任意会话文件或 Pi 条目。 */
 export const RUNTIME_REWIND_CHANNEL = 'desktop:runtime-rewind'
 export const RUNTIME_ABORT_CHANNEL = 'desktop:runtime-abort'
@@ -104,6 +106,8 @@ export interface RuntimeInfo {
   readonly isStreaming: boolean
   /** 压缩或分支摘要正在进行；界面据此把运行中提示写成压缩文案。 */
   readonly isCompacting: boolean
+  /** 已排队但尚未派发的输入条数（steer 与 followUp 合计）。 */
+  readonly pendingMessages: number
   /** 会话累计用量与上下文占用；统计未取到或形状不符时为 null。 */
   readonly usage: SessionUsage | null
   /** 输出速率；未结算到有效值时为 null。 */
@@ -250,6 +254,28 @@ export const PROMPT_IMAGE_MAX_CHARS = 7_340_032
 /** prompt 结果只表达请求被接受、排队或被处理，不等待 Agent 执行结束。 */
 export type PromptResult =
   | { readonly ok: true; readonly data: { readonly disposition: PromptDisposition } }
+  | { readonly ok: false; readonly error: RuntimeError }
+
+/**
+ * 运行中提交的排队方式，取值与 SDK 一致：`followUp` 等当前 run 全部结束再作为下一轮，
+ * `steer` 在当前助手回合与其工具调用结束后插队。
+ */
+export type PromptBehavior = 'followUp' | 'steer'
+
+/**
+ * 排队输入的动作集合：`promote`/`remove` 以「清空后按原顺序重入」实现，
+ * 因此队列里的图片会随重排丢弃；`snapshot` 只读，`clear` 撤回全部文本。
+ */
+export type QueueAction = 'snapshot' | 'clear' | 'promote' | 'remove'
+
+/** 排队视图：文本按 steer 在前、followUp 在后排列，供页面逐条渲染。 */
+export interface QueueView {
+  readonly steering: readonly string[]
+  readonly followUp: readonly string[]
+}
+
+export type QueueViewResult =
+  | { readonly ok: true; readonly data: QueueView }
   | { readonly ok: false; readonly error: RuntimeError }
 
 /**

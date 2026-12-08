@@ -23,7 +23,8 @@ interface Props {
 const props = defineProps<Props>()
 const emit = defineEmits<{
   'update:modelValue': [text: string]
-  submit: []
+  /** 运行中按 Enter 走排队；带修饰键（Ctrl/⌘）表示要求插队。 */
+  submit: [steer: boolean]
   'paste-files': [files: File[]]
   /** 光标前的 `@` 引用查询串；不在引用里时为 null。 */
   'file-query': [query: string | null]
@@ -333,7 +334,8 @@ function onKeydown(event: KeyboardEvent): void {
       emit('nav', 'dismiss')
       return
     }
-    if (event.key === 'Enter' && !event.shiftKey && props.enterConsumes) {
+    // 带修饰键的 Enter 是显式插队发送，不能被候选接收吞掉；引用没选完时仍宁可吞掉普通 Enter。
+    if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey && props.enterConsumes) {
       // 引用没选完时宁可吞掉 Enter，也不把半截路径发出去。
       event.preventDefault()
       emit('nav', 'accept')
@@ -347,7 +349,8 @@ function onKeydown(event: KeyboardEvent): void {
     insertText('\n')
     return
   }
-  emit('submit')
+  // 修饰键只在运行中有意义：空闲时宿主同样按普通发送处理，不额外分支。
+  emit('submit', event.ctrlKey || event.metaKey)
 }
 
 function onInput(): void {

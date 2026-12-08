@@ -7,13 +7,22 @@ import type { CapabilitiesResult } from './models'
 import type { MemoryInjectionResult } from './memory'
 import type { McpCommandAction, McpCommandResult, McpConfigResult, McpInspectAbortResult, McpInspectionResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
 import type { ProjectionBatch, ProjectionResult } from './projection'
-import type { PromptImageInput, PromptResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
+import type { PromptBehavior, PromptImageInput, PromptResult, QueueAction, QueueViewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
 
 
 export interface RuntimeApi {
   readonly getRuntimeStatus: () => Promise<RuntimeResult>
-  /** 提交 Prompt 到目标运行实例的当前绑定；成功只表达接受、排队或已处理。 */
-  readonly sendPrompt: (target: RuntimeTarget, message: string, images?: readonly PromptImageInput[]) => Promise<PromptResult>
+  /**
+   * 提交 Prompt 到目标运行实例的当前绑定；成功只表达接受、排队或已处理。
+   * 运行中缺省按 `followUp` 排队，传 `steer` 才在工具调用结束后插队。
+   */
+  readonly sendPrompt: (target: RuntimeTarget, message: string, images?: readonly PromptImageInput[],
+    behavior?: PromptBehavior) => Promise<PromptResult>
+  /**
+   * 排队输入的查询与重排：snapshot 只读，clear 撤回全部，promote 把条目改成插队，remove 删除条目。
+   * 重排以「清空后重入」实现，队列里的图片会随之丢弃，返回文本按 steer 在前排列。
+   */
+  readonly queueRuntime: (target: RuntimeTarget, action: QueueAction, index?: number) => Promise<QueueViewResult>
   /** 请求中止目标运行实例的当前操作；成功只表示 Pi 已确认取消，运行状态仍以事件流为准。 */
   readonly abortRuntime: (target: RuntimeTarget) => Promise<RuntimeResult>
   /** 只取消指定子任务；目标与任务标识都由主进程核对，成功只表示已发出停止。 */

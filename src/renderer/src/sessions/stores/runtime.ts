@@ -147,6 +147,7 @@ export const useRuntimeStore = defineStore('runtime', () => {
     initialize,
     dispose,
     send: core.send,
+    queueCommand: core.queueCommand,
     syncProjection: core.syncProjection,
     rewind: core.rewind,
     compact: core.compact,

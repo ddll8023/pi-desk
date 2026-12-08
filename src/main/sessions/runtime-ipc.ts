@@ -1,4 +1,4 @@
-/** 会话执行主链的 IPC：状态查询、中止、回退、可用模型与切换、思考程度切换、手动压缩、Prompt 提交、投影快照与确认。目标身份、绑定代际与会话归属全部由主进程核对，页面不能指定任意会话文件或 Pi 条目；历史读取走会话通道。 */
+/** 会话执行主链的 IPC：状态查询、中止、回退、可用模型与切换、思考程度切换、手动压缩、Prompt 提交、排队查询与重排、投影快照与确认。目标身份、绑定代际与会话归属全部由主进程核对，页面不能指定任意会话文件或 Pi 条目；历史读取走会话通道。 */
 
 import type { IpcMainInvokeEvent } from 'electron'
 import { parseImageAnnotations } from '../../shared/image-annotation'
@@ -11,6 +11,7 @@ import {
   RUNTIME_SET_MODEL_CHANNEL,
   RUNTIME_SET_THINKING_LEVEL_CHANNEL,
   RUNTIME_PROMPT_CHANNEL,
+  RUNTIME_QUEUE_CHANNEL,
   RUNTIME_REWIND_CHANNEL,
   RUNTIME_PROJECTION_ACK_CHANNEL,
   RUNTIME_PROJECTION_CHANNEL,
@@ -25,8 +26,10 @@ import {
 import type {
   CapabilitiesResult,
   ProjectionResult,
+  PromptBehavior,
   PromptImageInput,
   PromptResult,
+  QueueViewResult,
   RuntimeErrorCode,
   RuntimeResult,
   RuntimeRewindResult
@@ -160,7 +163,7 @@ export function registerRuntimeHandlers(pageUrl: string): void {
     }
   )
 
-  /** 只接受运行目标、Prompt 文本与图片附件；不接受可执行文件路径、启动参数或排队选项。 */
+  /** 只接受运行目标、Prompt 文本、图片附件与排队方式；不接受可执行文件路径或启动参数。 */
   handle(
     RUNTIME_PROMPT_CHANNEL,
     async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<PromptResult> => {
@@ -175,9 +178,15 @@ export function registerRuntimeHandlers(pageUrl: string): void {
         return promptFailure('INVALID_REQUEST', '提交 Prompt 参数格式不正确。')
       }
       const fields = request as Record<string, unknown>
-      if (Object.keys(fields).some((key) => key !== 'target' && key !== 'message' && key !== 'images')) {
+      if (Object.keys(fields).some((key) => key !== 'target' && key !== 'message' && key !== 'images'
+        && key !== 'behavior')) {
         return promptFailure('INVALID_REQUEST', '提交 Prompt 参数包含未支持的字段。')
       }
+      // 运行中的排队方式只接受契约内的两档，缺省由宿主按 followUp 处理。
+      if (fields.behavior !== undefined && fields.behavior !== 'followUp' && fields.behavior !== 'steer') {
+        return promptFailure('INVALID_REQUEST', '排队方式只能是 followUp 或 steer。')
+      }
+      const behavior: PromptBehavior = fields.behavior === 'steer' ? 'steer' : 'followUp'
       const target = fields.target
       if (!isRuntimeTarget(target)) {
         return promptFailure('INVALID_REQUEST', '提交 Prompt 必须给出运行实例与绑定代际。')
@@ -215,7 +224,39 @@ export function registerRuntimeHandlers(pageUrl: string): void {
             ...(annotations === undefined ? {} : { annotations }) })
         }
       }
-      return sdkRuntime.prompt(target, message, images)
+      return sdkRuntime.prompt(target, message, images, behavior)
+    }
+  )
+
+  /** 排队输入只接受运行目标、动作与下标；队列内容由宿主给出，页面不得指定文本。 */
+  handle(
+    RUNTIME_QUEUE_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<QueueViewResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
+      }
+      const request = args[0]
+      if (args.length !== 1 || typeof request !== 'object' || request === null || Array.isArray(request)) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '排队操作只接受一个请求对象。' } }
+      }
+      const fields = request as Record<string, unknown>
+      if (Object.keys(fields).some(key => key !== 'target' && key !== 'action' && key !== 'index')) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '排队操作包含未支持的字段。' } }
+      }
+      if (!isRuntimeTarget(fields.target)) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '排队操作必须给出运行实例与绑定代际。' } }
+      }
+      const action = fields.action
+      if (action !== 'snapshot' && action !== 'clear' && action !== 'promote' && action !== 'remove') {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '排队动作只能是 snapshot、clear、promote 或 remove。' } }
+      }
+      // 下标只对重排有意义；其余动作忽略页面传入的下标，避免越界值进入宿主。
+      const rawIndex = fields.index
+      if (rawIndex !== undefined && (typeof rawIndex !== 'number' || !Number.isSafeInteger(rawIndex) || rawIndex < 0)) {
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '排队条目下标必须是非负整数。' } }
+      }
+      const index = (action === 'promote' || action === 'remove') && typeof rawIndex === 'number' ? rawIndex : 0
+      return sdkRuntime.queueCommand(fields.target, action, index)
     }
   )
 

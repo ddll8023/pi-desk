@@ -42,6 +42,8 @@ export function toRuntimeInfo(data: unknown): RuntimeInfo | null {
     isStreaming,
     // 预读是一次性进程，不会处于压缩中；仅在 get_state 明确回报布尔值时才采信。
     isCompacting: typeof data.isCompacting === 'boolean' ? data.isCompacting : false,
+    // 预读进程没有排队输入，恒为 0；运行中的条数以宿主状态为准。
+    pendingMessages: 0,
     // 用量与速率不来自 get_state；预读不提供它们。
     usage: null,
     rate: { average: null }

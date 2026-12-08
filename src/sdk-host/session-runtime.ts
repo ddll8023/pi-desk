@@ -37,7 +37,7 @@ import type { ActivityCheckpointIdentity, ProjectionCheckpoints } from './projec
 import { OutputRateTracker } from './projection/output-rate'
 import { SDK_HOST_PROTOCOL_VERSION } from './protocol'
 import type {
-  SdkHostFailureCode, SdkMcpCommandAction,
+  SdkHostFailureCode, SdkMcpCommandAction, SdkPromptBehavior, SdkQueueAction,
   SdkSessionAuthorization, SdkSessionReference, SdkSessionRequest,
   SdkSessionStatus, SdkSessionTarget
 } from './protocol'
@@ -150,6 +150,15 @@ const USAGE_REFRESH_MS = 1_000
  * 只有到期且会话确实没有进入运行态，才可以按冲突收敛。
  */
 const PROMPT_ACCEPT_TIMEOUT_MS = 30_000
+
+/**
+ * 入队深度上限：队列本身没有官方上限，队列帧的文本校验按有界数组设计，
+ * 这里收窄到更小的深度，保证合法入队的队列一定落在队列帧的校验范围内。
+ */
+const QUEUE_DEPTH_MAX = 32
+
+/** 队列派发空档的等待上限：官方在 agent_settled 钩子与自动压缩判定之间会短暂离开流式态。 */
+const QUEUE_DISPATCH_WAIT_MS = 400
 
 /** 助手消息的事件身份；只有它参与速率结算与统计。 */
 function isAssistantMessage(message: unknown): boolean {
@@ -617,17 +626,28 @@ export class SdkSessionRuntime {
 
   /**
    * 提交只返回接受、排队或已处理：本轮完成由官方事件表达，不把回答结束当作提交成功。
-   * 运行中不排队，保持桌面既有语义；图片本体按线格式转交官方输入。
-   * 标注通过本轮独立资料消息附带，不并入提示词，也不作为命令或模板的文字参数。
+   * 运行中默认排队（`followUp`：等当前 run 结束再作为下一轮），调用方可显式要求 `steer` 在工具调用后插队；
+   * 仍然直接拒绝的只有：并发提交、压缩进行中、非流式忙碌（独立 Bash、等待交互、队列派发空档）、队列已满。
+   * 图片本体按线格式转交官方输入，并随该轮一起入队；标注通过本轮独立资料消息附带，
+   * 不并入提示词，也不作为命令或模板的文字参数，因此排队时不会保留。
    *
    * 接受回执可能晚于扩展钩子与凭据校验，因此等待期限只是兜底：
-   * 到期时若会话已在运行，说明 Prompt 已被接受，只按已开始回报，不误报冲突。
+   * 到期时若会话已在流式态，说明 Prompt 已被接住——已排队按排队回报，否则按已开始回报，不误报冲突。
    */
   async submit(bindingId: number, message: string, images: readonly { readonly data: string; readonly mimeType: string;
-    readonly annotations?: ImageAnnotationDocument }[]): Promise<'started' | 'queued' | 'handled'> {
+    readonly annotations?: ImageAnnotationDocument }[], behavior: SdkPromptBehavior = 'followUp'):
+    Promise<'started' | 'queued' | 'handled'> {
     const session = this.requireBoundSession(bindingId)
     if (this.needsHostRebuild || this.operationId !== null) throw new SdkSessionFailure('SESSION_BUSY')
-    if (this.promptInFlight || this.isBusy()) throw new SdkSessionFailure('SESSION_BUSY')
+    if (this.promptInFlight) throw new SdkSessionFailure('SESSION_BUSY')
+    // 队列仍在派发时官方会短暂离开流式态：先等窗口打开，避免把用户输入当成失败退回草稿。
+    if (!session.isStreaming) await this.waitForDispatchWindow(session)
+    // 排队的唯一入口是官方流式态：非流式忙碌（独立 Bash、等待交互、队列已排空但仍在收尾）仍按原语义拒绝。
+    if (!session.isStreaming && this.isBusy()) throw new SdkSessionFailure('SESSION_BUSY')
+    // 队列深度上限保证撤回帧始终落在协议校验范围内，不靠校验端放宽来容忍越界。
+    if (session.isStreaming && session.pendingMessageCount >= QUEUE_DEPTH_MAX) {
+      throw new SdkSessionFailure('SESSION_BUSY')
+    }
     let disposition: 'started' | 'queued' | 'handled' | null = null
     let rejection: unknown = null
     let reportAccepted: () => void = () => {}
@@ -637,6 +657,8 @@ export class SdkSessionRuntime {
       const prompt = this.imageAnnotations.run(images, () => session.prompt(message, {
         images: images.map(image => ({ type: 'image' as const, data: image.data, mimeType: image.mimeType })),
         source: 'rpc',
+        // 官方只在流式态消费该取值；非流式时忽略，因此始终传入由官方决定最终处置。
+        streamingBehavior: behavior,
         // 接受结果与拒绝都以官方回调为准；原始错误不外传，只映射到既有分类。
         preflightResult: value => { disposition = value; reportAccepted() }
       }))
@@ -653,12 +675,78 @@ export class SdkSessionRuntime {
     }
     // 官方明确拒绝：不等满窗口、不重发，分类保持在既有集合内。
     if (rejection !== null) throw new SdkSessionFailure('SESSION_OPERATION_CONFLICT')
-    // 兜底到期但会话已在运行：回执只是晚到，按已开始回报，避免误报冲突并保留草稿。
+    // 兜底到期但会话仍在流式态：回执只是晚到，按排队回报，页面才不会把已排队输入当成新一轮。
+    if (session.isStreaming) {
+      this.publish()
+      return 'queued'
+    }
+    // 非流式忙碌：回执晚到但本轮已启动，按已开始回报，避免误报冲突并保留草稿。
     if (this.isBusy()) {
       this.publish()
       return 'started'
     }
     throw new SdkSessionFailure('SESSION_OPERATION_CONFLICT')
+  }
+
+  /**
+   * 排队输入的操作入口：`snapshot` 只读，`clear` 撤回全部，`promote` 把指定条目改成插队，
+   * `remove` 删除指定条目。返回的文本按 steer 在前、followUp 在后的顺序，页面据此逐条渲染。
+   *
+   * 官方只提供「清空全部」，因此重排以「取出顺序 → 清空 → 按原行为重入」实现：
+   * 队列里的图片不参与重入，会随重排丢弃，页面在有图片入队时禁用这两个动作。
+   * 在途提交期间任何操作都会与「刚入队的输入」竞态，因此统一拒绝。
+   */
+  async queueCommand(bindingId: number, action: SdkQueueAction, index: number):
+    Promise<{ steering: readonly string[]; followUp: readonly string[] }> {
+    const session = this.requireBoundSession(bindingId)
+    if (this.promptInFlight) throw new SdkSessionFailure('SESSION_BUSY')
+    if (action === 'snapshot') return this.readQueue(session)
+    if (action === 'clear') {
+      session.clearQueue()
+      this.publish()
+      return { steering: [], followUp: [] }
+    }
+    const entries = [
+      ...session.getSteeringMessages().map(text => ({ text, steer: true })),
+      ...session.getFollowUpMessages().map(text => ({ text, steer: false }))
+    ]
+    // 重入依赖官方流式态；会话已不在跑时重排会把条目变成新一轮，语义不同，直接拒绝。
+    if (!session.isStreaming || index >= entries.length) {
+      throw new SdkSessionFailure('SESSION_OPERATION_CONFLICT')
+    }
+    const [target] = entries.splice(index, 1)
+    if (target === undefined) throw new SdkSessionFailure('SESSION_OPERATION_CONFLICT')
+    if (action === 'promote') entries.unshift({ text: target.text, steer: true })
+    session.clearQueue()
+    try {
+      for (const entry of entries) {
+        if (entry.steer) await session.steer(entry.text)
+        else await session.followUp(entry.text)
+      }
+    } catch {
+      // 重入期间运行结束或状态变化：队列已清空，剩下的条目无法再入队，按冲突回报而不是伪装成功。
+      this.publish()
+      throw new SdkSessionFailure('SESSION_OPERATION_CONFLICT')
+    }
+    this.publish()
+    return this.readQueue(session)
+  }
+
+  /** 当前排队文本：只读快照，不改变队列与运行状态。 */
+  private readQueue(session: AgentSession): { steering: readonly string[]; followUp: readonly string[] } {
+    return { steering: [...session.getSteeringMessages()], followUp: [...session.getFollowUpMessages()] }
+  }
+
+  /**
+   * 队列尚有条目但官方暂时不在流式态时，等派发窗口重新打开。
+   * 队列排空同样算窗口打开：此时按普通启动路径提交，而不是当成冲突。
+   */
+  private async waitForDispatchWindow(session: AgentSession): Promise<void> {
+    const deadline = Date.now() + QUEUE_DISPATCH_WAIT_MS
+    while (Date.now() < deadline) {
+      if (session.isStreaming || session.pendingMessageCount === 0) return
+      await new Promise<void>(resolvePromise => setTimeout(resolvePromise, 15))
+    }
   }
 
   /** 模型切换以官方实际状态为准；凭据不足由官方拒绝，不在宿主内旁路校验。 */

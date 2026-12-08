@@ -29,12 +29,12 @@
 | 文件 | 模块相关符号与范围 |
 | --- | --- |
 | `src/renderer/src/sessions/stores/runtime.ts` | 只做装配与初始化／释放编排，不含业务状态；按原成员名转发到下列四个切片 |
-| `src/renderer/src/sessions/stores/runtime-core.ts` | 前台实例身份、Prompt／回退／中止／压缩等动作状态、投影分片与后台留底；保留 `rewind`、`compact`、`stopOperation` 及快照收敛 |
+| `src/renderer/src/sessions/stores/runtime-core.ts` | 前台实例身份、Prompt／排队／回退／中止／压缩等动作状态、投影分片与后台留底；保留 `rewind`、`compact`、`stopOperation`、`queueCommand` 及快照收敛 |
 | `src/renderer/src/sessions/stores/runtime-history.ts` | 历史分页、展开轮次的原文与续段状态及缓存淘汰；读取目标与会话键由调用方注入 |
 | `src/renderer/src/sessions/stores/runtime-models.ts` | 可用模型能力清单、Runtime 未就绪时的候选预读、Pi 默认模型、当前会话 `switchModel` |
 | `src/renderer/src/sessions/stores/runtime-model-display.ts` | 对话页隐藏模型偏好、乐观更新与串行写回、失败回滚 |
 | `src/shared/runtime-api.ts` | 只再导出 `./runtime/`，外部导入路径不变 |
-| `src/shared/runtime/status.ts` | 运行目标、状态、错误与命令（Prompt、回退、压缩、切换模型） |
+| `src/shared/runtime/status.ts` | 运行目标、状态、错误与命令（Prompt、排队查询与重排、回退、压缩、切换模型） |
 | `src/shared/runtime/projection.ts` | 消息／工具／历史／活动／用量／速率投影，以及工具语义摘要与传输边界 |
 | `src/shared/runtime/models.ts` | 模型标识、摘要与 agent 能力清单 |
 | `src/shared/runtime/resources.ts` | 资源、诊断与 MCP 契约，并集中校验 Runtime、消息投影、历史及工具语义摘要载荷 |

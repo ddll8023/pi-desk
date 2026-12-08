@@ -42,10 +42,13 @@ const connectionLabel = computed(() => connection.value === 'checking' || pairBu
   : connection.value === 'unpaired' ? '未连接' : connection.value === 'blocked' ? '需要更新'
     : connection.value === 'offline' ? '连接中断' : sync.value === 'synced' ? '已同步'
       : sync.value === 'retrying' || sync.value === 'connecting' ? '同步中' : sync.value === 'paused' ? '已暂停同步' : '已连接')
+/** 已排队条数：手机端也按队列语义提交，运行中发送不再报错，需要在状态行说明它还排在队里。 */
+const queuedCount = computed(() => status.value?.info?.pendingMessages ?? 0)
 const runtimeLabel = computed(() => newSessionDraft.value ? (actionBusy.value ? '正在创建会话并提交首条消息…' : '发送第一条消息后开始新会话')
   : sync.value !== 'synced' ? '连接未同步，电脑上的任务状态待刷新'
   : pendingWrite.value?.request.command.operation === 'compact' || status.value?.info?.isCompacting ? '正在压缩上下文'
-    : isRunning.value ? 'Agent 正在运行' : currentQuestion.value ? '等待你的回应' : '可以继续对话')
+    : isRunning.value ? (queuedCount.value > 0 ? `Agent 正在运行 · 已排队 ${queuedCount.value} 条` : 'Agent 正在运行')
+      : currentQuestion.value ? '等待你的回应' : '可以继续对话')
 function resizeInput(): void {
   const element = input.value
   if (!element) return

@@ -41,8 +41,11 @@ import type {
   ProjectionBatch,
   ProjectionResult,
   ProjectionSnapshot,
+  PromptBehavior,
   PromptImageInput,
   PromptResult,
+  QueueAction,
+  QueueViewResult,
   ResourcesResult,
   RuntimeCompactRequest,
   RuntimeDiagnosticsResult,
@@ -201,6 +204,7 @@ function mapInfo(session: SdkSessionStatus): RuntimeInfo {
     messageCount: session.messageCount,
     isStreaming: !session.isIdle,
     isCompacting: session.isCompacting,
+    pendingMessages: session.pendingMessages,
     usage: session.usage,
     rate: session.rate
   }
@@ -247,6 +251,8 @@ function sameStatus(left: RuntimeStatus, right: RuntimeStatus): boolean {
     && left.info?.sessionId === right.info?.sessionId
     && left.info?.isStreaming === right.info?.isStreaming
     && left.info?.isCompacting === right.info?.isCompacting
+    // 排队条数变化必须广播，否则页面上的排队条不会随派发回落。
+    && left.info?.pendingMessages === right.info?.pendingMessages
     && left.info?.modelProvider === right.info?.modelProvider
     && left.info?.modelId === right.info?.modelId
     && left.info?.messageCount === right.info?.messageCount
@@ -1061,11 +1067,15 @@ export class SdkRuntimeBridge {
     }
   }
 
-  /** 提交只表达接受、排队或已处理；文本与图片仍由宿主再次校验。 */
+  /**
+   * 提交只表达接受、排队或已处理；文本与图片仍由宿主再次校验。
+   * 运行中按 `behavior` 排队（缺省 followUp），主进程不做空闲判断。
+   */
   async prompt(
     target: RuntimeTarget,
     message: string,
-    images: readonly PromptImageInput[]
+    images: readonly PromptImageInput[],
+    behavior: PromptBehavior = 'followUp'
   ): Promise<PromptResult> {
     const matched = this.matchedRun(target)
     if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }
@@ -1079,13 +1089,26 @@ export class SdkRuntimeBridge {
       if (projectPath === null || workspaceId === null) return { ok: false, error: TARGET_CHANGED_ERROR }
       await this.options.workspaces.authorize(projectPath, workspaceId)
       if (this.matchedRun(target)?.bindingId !== matched.bindingId) return { ok: false, error: TARGET_CHANGED_ERROR }
-      return { ok: true, data: { disposition: await matched.run.owner.prompt(message, images) } }
+      return { ok: true, data: { disposition: await matched.run.owner.prompt(message, images, behavior) } }
     } catch (error) {
       return { ok: false, error: runtimeErrorOf(error) }
     } finally {
       const remaining = (this.submittingRuns.get(runId) ?? 1) - 1
       if (remaining === 0) this.submittingRuns.delete(runId)
       else this.submittingRuns.set(runId, remaining)
+    }
+  }
+
+  /** 排队输入的查询与操作；当前 run 不受影响，结果只含文本。 */
+  async queueCommand(target: RuntimeTarget, action: QueueAction, index: number): Promise<QueueViewResult> {
+    const matched = this.matchedRun(target)
+    if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }
+    if (matched.bindingId === null) return { ok: false, error: UNBOUND_ERROR }
+    this.keepAlive(matched.run.runId)
+    try {
+      return { ok: true, data: await matched.run.owner.queueCommand(action, index) }
+    } catch (error) {
+      return { ok: false, error: runtimeErrorOf(error) }
     }
   }
 

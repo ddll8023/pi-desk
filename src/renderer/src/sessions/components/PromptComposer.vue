@@ -1,14 +1,14 @@
 <!-- 图片与编号说明由坞内附件区独立管理；点击发送即固定提示词、图片及标注快照，说明由 SDK 独立资料消息承接。
      结果未确认时可补读同步，确认结束原运行后恢复输入，不自动重发。
      原位新建以独立草稿承接输入：旧实例结束期间可编辑但不发送，首次发送才建立新会话。
-     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用，点击发送时才校验会话空闲；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、执行模式、专家 / 团队、技能、常用消息；执行模式与常用消息两行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余四项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条）；执行模式两档互斥；专家与团队共用一个面板、专家一个会话只选一个、选中团队时专家即为团长，三者都只在新建会话时可选，已开始的会话只显示当前值不可改），中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（仅标准模式提交清单后出现）与一行专家失效提示（绑定的定义已不在清单里时才渲染，坞内身份徽标团队优先、同一身份只显示一次）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
+     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、执行模式、专家 / 团队、技能、常用消息；执行模式与常用消息两行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余四项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条）；执行模式两档互斥；专家与团队共用一个面板、专家一个会话只选一个、选中团队时专家即为团长，三者都只在新建会话时可选，已开始的会话只显示当前值不可改），中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（仅标准模式提交清单后出现）与一行专家失效提示（绑定的定义已不在清单里时才渲染，坞内身份徽标团队优先、同一身份只显示一次）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { cloneImageAnnotations, imageAnnotationError } from '../../../../shared/image-annotation'
+import { cloneImageAnnotations, hasImageAnnotations, imageAnnotationError } from '../../../../shared/image-annotation'
 import type { ImageAnnotationDocument } from '../../../../shared/image-annotation'
 import { PROMPT_IMAGE_MAX_COUNT } from '../../../../shared/runtime-api'
-import type { OutputRate, PiResourceEntry, PiResourceKind, PromptDisposition, PromptImageInput, RuntimeTarget } from '../../../../shared/runtime-api'
+import type { OutputRate, PiResourceEntry, PiResourceKind, PromptBehavior, PromptDisposition, PromptImageInput, QueueAction, QueueView, RuntimeTarget } from '../../../../shared/runtime-api'
 import type { ExecutionMode } from '../../../../shared/preferences-api'
 import type { SessionExpertView } from '../../../../shared/session-api'
 import { useExtensionUiStore } from '../stores/extension-ui'
@@ -66,6 +66,11 @@ let startupPromptId: number | null = null
 let mounted = true
 let startupProjectPath: string | null = null
 let startupTabKey: string | null = null
+/**
+ * 本次派发的排队方式：按待发送输入的唯一编号临时记录，只在派发时读取一次。
+ * 不进入草稿持久化，也不改会话状态——排队语义完全由宿主按此值决定。
+ */
+const promptBehaviors = new Map<number, PromptBehavior>()
 const submitting = ref(false)
 /** 记忆注入卡片：`/memory status` 在桌面打开它，带参数时仍走扩展命令的文本输出。 */
 const memoryInjectionOpen = ref(false)
@@ -478,7 +483,129 @@ const sending = computed(() => !workspaceTabsStore.isChatNewDraft && promptView.
 const stopVisible = computed(() => (
   runtimeReady.value && (streaming.value || abortView.value.phase === 'requesting')
 ))
-/** 就绪后仅在 Agent 空闲、投影同步且无提交、压缩或模型/会话切换时允许发送；未就绪时仅允许有项目且没有并发启动的首次启动请求。 */
+/** 已排队条数直接取宿主快照，页面不自行计数，也不按发送结果累加。 */
+const queuedCount = computed(() => (runtimeReady.value ? runtimeInfo.value?.pendingMessages ?? 0 : 0))
+/** 排队条目视图：只由宿主回传，页面不缓存文本，也不按顺序自行推断。 */
+const queueView = ref<QueueView | null>(null)
+const queueBusy = ref(false)
+/** 队列里有过图片：重排以「清空后重入」实现，会丢图片，因此此时禁用单条操作。 */
+const queueHasImages = ref(false)
+
+interface QueueItem {
+  readonly key: string
+  readonly index: number
+  readonly text: string
+  readonly steer: boolean
+}
+
+/** 条目顺序与宿主一致：steer 在前、followUp 在后；`index` 直接用于 promote/remove。 */
+const queueItems = computed<readonly QueueItem[]>(() => {
+  const view = queueView.value
+  if (view === null) return []
+  return [
+    ...view.steering.map((text, offset) => ({ key: `s${offset}`, index: offset, text, steer: true })),
+    ...view.followUp.map((text, offset) => (
+      { key: `f${offset}`, index: view.steering.length + offset, text, steer: false }
+    ))
+  ]
+})
+
+/**
+ * 计数或前台归属变化时重读明细：宿主是队列真源，页面只在条数变化时拉取一次。
+ * 非活动标签不读：Runtime 目标属于前台实例，后台标签读到的会是别人的队列。
+ */
+let queueReadToken = 0
+watch([queuedCount, () => props.active] as const, ([count]) => {
+  if (!props.active) return
+  if (count === 0) {
+    queueReadToken += 1
+    queueView.value = null
+    queueHasImages.value = false
+    return
+  }
+  void refreshQueue()
+}, { immediate: true })
+
+async function refreshQueue(): Promise<void> {
+  if (!props.active) return
+  const token = ++queueReadToken
+  const result = await runtimeStore.queueCommand('snapshot')
+  if (token !== queueReadToken) return
+  // 读不到明细就清空条目：按过期下标操作会作用到别的消息上，宁可只留条数与撤回入口。
+  queueView.value = result !== null && result.ok ? result.data : null
+}
+
+/** 执行一次队列操作并同步视图；成功与失败的提示都由调用方给出，这里只回报结果。 */
+async function runQueueCommand(action: QueueAction, index?: number): Promise<QueueView | null> {
+  if (queueBusy.value) return null
+  queueBusy.value = true
+  try {
+    const result = await runtimeStore.queueCommand(action, index)
+    if (result === null) {
+      showCommandHint('排队操作的结果未能确认，请稍后重试。')
+      return null
+    }
+    if (!result.ok) {
+      showCommandHint(`排队操作失败：${result.error.message}`)
+      return null
+    }
+    queueView.value = result.data
+    // 队列已空：图片标记随队列一起失效，后续提交重新判定。
+    if (result.data.steering.length + result.data.followUp.length === 0) queueHasImages.value = false
+    return result.data
+  } finally {
+    queueBusy.value = false
+  }
+}
+
+/** 撤回全部并返回可回填的文本；`null` 表示操作未确认或失败，与「队列里只有图片」区分开。 */
+async function takeQueuedTexts(): Promise<string[] | null> {
+  const view = await runQueueCommand('clear')
+  if (view === null) return null
+  return [...view.steering, ...view.followUp].filter(text => text.trim() !== '')
+}
+
+async function clearQueuedPrompts(): Promise<void> {
+  if (queueBusy.value) return
+  const texts = await takeQueuedTexts()
+  if (texts === null) return
+  if (texts.length === 0) {
+    showCommandHint('已撤回排队输入；队列里只有图片，图片已随撤回丢弃。')
+    return
+  }
+  draft.value = [texts.join('\n'), draft.value].filter(Boolean).join('\n')
+  showCommandHint(texts.length === 1
+    ? '已撤回排队输入；图片附件不会随队列恢复。'
+    : `已撤回 ${texts.length} 条排队输入；图片附件不会随队列恢复。`)
+}
+
+/** 插队：该条改为在当前助手回合与工具调用结束后送达。 */
+async function promoteQueueItem(item: QueueItem): Promise<void> {
+  const view = await runQueueCommand('promote', item.index)
+  if (view !== null) showCommandHint('已插队，将在当前工具调用结束后送达。')
+}
+
+/** 删除单条：官方只支持清空全部，宿主按剩余条目重入，图片不参与重入。 */
+async function removeQueueItem(item: QueueItem): Promise<void> {
+  const view = await runQueueCommand('remove', item.index)
+  if (view !== null) showCommandHint('已删除该条排队消息。')
+}
+
+/** 编辑单条：先删除再从队列视图里取回原文放入输入框，避免页面另存一份文本。 */
+async function editQueueItem(item: QueueItem): Promise<void> {
+  const text = item.text
+  const view = await runQueueCommand('remove', item.index)
+  if (view === null) return
+  draft.value = [text, draft.value].filter(Boolean).join('\n')
+  showCommandHint('该条排队消息已交回输入框。')
+}
+
+/**
+ * 就绪后允许发送的条件：投影同步、未在提交、未压缩、未切模型或回退。
+ * 运行中不再拦：输入交给宿主排队（缺省 followUp，Ctrl/⌘+Enter 为 steer）；
+ * 压缩进行中是唯一仍禁用的运行态，因为官方在该阶段不接受排队。
+ * 未就绪时仅允许有项目且没有并发启动的首次启动请求。
+ */
 const canSubmit = computed(() => {
   // 交互条件比“可见”严：内容可以先展示，向尚未确认的目标提交则不行。
   if (!props.active || !workspaceTabsStore.isChatInteractive) return false
@@ -490,7 +617,8 @@ const canSubmit = computed(() => {
     || rewindView.value.phase === 'requesting' || compactView.value.phase === 'requesting'
     || (rewindView.value.phase === 'error' && rewindView.value.blocked)) return false
   if (runtimeReady.value) {
-    return projectionSync.value === 'synced' && !streaming.value
+    // 运行中允许提交：由宿主按排队方式接住，不在此拦。压缩进行中官方不接受排队，仍然禁用。
+    return projectionSync.value === 'synced' && runtimeInfo.value?.isCompacting !== true
   }
   return canStartRuntime.value && projectStore.currentProject !== null
 })
@@ -1189,8 +1317,9 @@ function onEditorNav(direction: 'up' | 'down' | 'accept' | 'dismiss'): void {
  * 在途提交先拦住界面命令并保留草稿；无在途提交时，`/compact`、`/new` 在启动分支与普通发送门禁之前处理。
  * 命令被拦下时说明原因；未就绪的压缩只保留草稿、不启动 Runtime。
  * 其余输入点击即移交待发送展示，Runtime 未就绪时先启动，就绪后提交固定快照；失败交回输入。
+ * `steer` 由 Ctrl/⌘+Enter 带来：运行中要求插队，其余情况由宿主按空闲处理，等价普通发送。
  */
-async function submit(): Promise<void> {
+async function submit(steer = false): Promise<void> {
   if (submitting.value || sessionViewStore.pendingPrompt !== null) {
     if (draft.value.trim() === '/new' || draft.value === '/compact' || draft.value.startsWith('/compact ')) {
       showCommandHint('消息正在提交，稍后再执行界面命令；当前草稿已保留。')
@@ -1248,12 +1377,23 @@ async function submit(): Promise<void> {
 
   if (!canSend.value) return
 
+  // 图片本体随该轮入队，但标注资料只在启动用户轮次时作为独立消息附带，
+  // 排队会让它错过所属轮次，因此带标注的图片要求等本轮结束再发，而不是静默丢弃。
+  if (runtimeInfo.value?.isStreaming === true
+    && pendingImages.value.some(image => hasImageAnnotations(image.annotations))) {
+    showCommandHint('带标注的图片不能排队，请等本轮结束再发送。')
+    return
+  }
+
   const projectPath = projectStore.currentProject?.path ?? null
   const tabKey = workspaceTabsStore.activeTab
   if (projectPath === null || tabKey === null) return
   const pending = sessionViewStore.beginPendingPrompt(projectPath, tabKey, sessionViewStore.key,
     { draft: draft.value, images: [...pendingImages.value] })
   if (pending === null) return
+  if (steer) promptBehaviors.set(pending.id, 'steer')
+  // 运行中带图片提交会把图片放进官方队列；重排无法重入图片，先标记以禁用单条操作。
+  if (runtimeInfo.value?.isStreaming === true && pendingImages.value.length > 0) queueHasImages.value = true
   draft.value = ''
   pendingImages.value = []
 
@@ -1281,6 +1421,8 @@ async function submit(): Promise<void> {
 /** 恢复时合并后续草稿；离开原标签后的迟到失败只能写回原输入身份。 */
 function restorePendingPrompt(id: number): void {
   const pending = sessionViewStore.takePendingPrompt(id)
+  // 排队意图随本次提交失效：恢复后的输入一律按缺省 followUp 重新提交。
+  promptBehaviors.delete(id)
   if (pending === null) return
   if (!workspaceTabsStore.hasChatTabKey(pending.projectPath, pending.tabKey)) {
     sessionViewStore.releaseImages(pending.input.images)
@@ -1307,6 +1449,8 @@ function cancelStartup(beforeInputSwitch = false): void {
   if (beforeInputSwitch) {
     // 首次绑定之前可能只有 idle/run 身份，不能把恢复内容留在公共输入框里带进另一标签。
     // 连同启动期间的新草稿一起留在原标签，回来后再交回输入；不再自动发送。
+    // 本次提交没有发出，插队意图随之作废，避免恢复后再提交时沿用。
+    promptBehaviors.delete(id)
     sessionViewStore.updatePendingPrompt(id, { phase: 'cancelled', input: {
       draft: [pending.input.draft, draft.value].filter(Boolean).join('\n'),
       images: [...pending.input.images, ...pendingImages.value]
@@ -1398,7 +1542,10 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
       restorePendingPrompt(id)
       return
     }
-    const result = await runtimeStore.send(pending.input.draft, images)
+    // 排队方式只按本次提交读取一次；缺省 followUp，让运行中的输入等当前 run 结束。
+    const behavior = promptBehaviors.get(id) ?? 'followUp'
+    promptBehaviors.delete(id)
+    const result = await runtimeStore.send(pending.input.draft, images, behavior)
     if (firstSelection !== null && (result?.ok || projected)) sessionViewStore.clearFirstSelection(firstSelection.key)
     if (result?.ok) {
       if (result.data.disposition === 'handled' && pending.input.images.length > 0) {
@@ -1527,7 +1674,19 @@ async function confirmPendingRecovery(): Promise<void> {
   }
 }
 
+/** 停止：先把尚未派发的排队文本交回草稿，再中止——宿主中止时会一并清空队列，文本否则静默丢失。 */
 function stop(): void {
+  if (queuedCount.value > 0) {
+    void (async () => {
+      const restored = await takeQueuedTexts()
+      if (restored !== null && restored.length > 0) {
+        draft.value = [restored.join('\n'), draft.value].filter(Boolean).join('\n')
+        showCommandHint('已停止，排队消息已交回输入框；其中的图片不会恢复。')
+      }
+      await runtimeStore.stopOperation()
+    })()
+    return
+  }
   void runtimeStore.stopOperation()
 }
 
@@ -1858,6 +2017,33 @@ onMounted(() => {
           结束原运行并恢复输入
         </AppButton>
       </div>
+      <!-- 排队条目：运行中提交的输入挂在坞上方，逐条可插队、编辑、删除；文本真源在宿主，页面只渲染回传结果。 -->
+      <div v-if="queuedCount > 0" class="mb-2 flex flex-col gap-1.5" role="group" aria-label="已排队的消息">
+        <div class="flex flex-wrap items-center gap-2">
+          <p class="text-xs text-desk-muted" role="status">已排队 {{ queuedCount }} 条</p>
+          <AppButton variant="compact" :disabled="queueBusy" @click="clearQueuedPrompts">撤回全部</AppButton>
+          <p v-if="queueHasImages" class="text-xs text-desk-muted">队列含图片，单条操作会丢图片</p>
+        </div>
+        <div
+          v-for="item in queueItems"
+          :key="item.key"
+          class="flex items-center gap-2 rounded-desk-sm border border-desk-line bg-desk-surface-subtle px-2 py-1"
+        >
+          <span class="shrink-0 text-2xs text-desk-muted">{{ item.steer ? '插队' : '排队' }}</span>
+          <span class="min-w-0 flex-1 truncate text-xs text-desk-ink">{{ item.text }}</span>
+          <AppButton v-if="!item.steer" variant="compact" :disabled="queueBusy || queueHasImages"
+            @click="promoteQueueItem(item)">
+            插队
+          </AppButton>
+          <AppButton variant="compact" :disabled="queueBusy || queueHasImages" @click="editQueueItem(item)">
+            编辑
+          </AppButton>
+          <AppButton variant="compact" :disabled="queueBusy || queueHasImages" @click="removeQueueItem(item)">
+            删除
+          </AppButton>
+        </div>
+        <p v-if="queueItems.length === 0 && queuedCount > 0" class="text-xs text-desk-muted">正在读取排队内容…</p>
+      </div>
       <!-- 可编辑区是 div[role=textbox]，label 的 for 不再生效；无障碍名称直接写在输入组件上。 -->
       <div
         class="prompt-composer-shell"
@@ -2139,7 +2325,19 @@ onMounted(() => {
             />
           </div>
 
-          <!-- 发送与停止共用一个位置与一档强调色，运行中靠字符形状区分。 -->
+          <!-- 运行中同时保留发送与停止：发送按队列排入，停止保持主强调色，避免运行中发不出消息。 -->
+          <AppButton
+            :variant="stopVisible ? 'icon' : 'icon-primary'"
+            class="prompt-composer-send"
+            :disabled="!canSend"
+            :aria-label="stopVisible ? '排队发送' : '发送'"
+            @click="submit(false)"
+          >
+            <template #tooltip>
+              {{ stopVisible ? '排队发送（Enter 排队，Ctrl+Enter 插队）' : '发送（Enter 发送，Shift+Enter 换行）' }}
+            </template>
+            ↑
+          </AppButton>
           <AppButton
             v-if="stopVisible"
             variant="icon-primary"
@@ -2148,19 +2346,8 @@ onMounted(() => {
             aria-label="停止当前操作"
             @click="stop"
           >
-            <template #tooltip>停止当前操作</template>
+            <template #tooltip>停止当前操作（排队消息会交回输入框）</template>
             ■
-          </AppButton>
-          <AppButton
-            v-else
-            variant="icon-primary"
-            class="prompt-composer-send"
-            :disabled="!canSend"
-            aria-label="发送"
-            @click="submit"
-          >
-            <template #tooltip>发送（Enter 发送，Shift+Enter 换行）</template>
-            ↑
           </AppButton>
         </div>
       </div>

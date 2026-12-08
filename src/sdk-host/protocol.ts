@@ -22,9 +22,16 @@ import type {
 
 /**
  * 目标结构新增 `expertId`，旧宿主读到不带它的目标会拒收；协议字段有变更时同步递增版本。
+ * 版本 20 把队列操作收敛到单一查询/重排帧；版本 19 增加运行中排队方式与队列读取帧；
  * 版本 18 在子代理策略中加入默认思考档位和任务覆盖；版本 17 引入子代理模型策略。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 18
+export const SDK_HOST_PROTOCOL_VERSION = 20
+/**
+ * 队列撤回只回填文本：条数上限是产出端的宽松余量（宿主另按 QUEUE_DEPTH_MAX 收窄入队深度），
+ * 单条上限与主进程 Prompt 字节上限同值，因此宿主产出的合法队列不会被这里判成越界帧。
+ */
+const QUEUE_TEXT_MAX_ITEMS = 256
+const QUEUE_TEXT_MAX_CHARS = 1_048_576
 /** 桌面记忆配置推送通道：与扩展侧 host.ts 的常量一致，只传受限配置对象。 */
 export const MEMORY_CONFIGURATION_CHANGED = 'pi-desk:memory-configuration-changed:v1'
 
@@ -95,6 +102,15 @@ export interface SdkLogTarget {
 
 /** 宿主内 MCP 动作；与页面契约 `McpCommandAction` 同集合，enable/disable 不在范围内。 */
 export type SdkMcpCommandAction = 'login' | 'logout' | 'reconnect'
+
+/**
+ * 运行中提交的排队方式，取值与 SDK `PromptOptions.streamingBehavior` 一致：
+ * `followUp` 等当前 run 全部结束再作为下一轮处理，`steer` 在当前助手回合与其工具调用后插队。
+ */
+export type SdkPromptBehavior = 'followUp' | 'steer'
+
+/** 排队输入的命令集合：查询、撤回全部、把条目改成插队、删除条目。 */
+export type SdkQueueAction = 'snapshot' | 'clear' | 'promote' | 'remove'
 
 export type SdkHostFailureCode =
   | 'SDK_LOAD_FAILED' | 'AGENT_DIR_MISMATCH' | 'HOST_NOT_READY'
@@ -181,10 +197,21 @@ export type SdkHostRequest =
   /** 只取消指定子任务：任务标识由宿主按当前绑定的在途委派匹配。 */
   | (RequestEnvelope & { readonly type: 'sub-agent-cancel'; readonly bindingId: number;
       readonly taskIds: readonly string[] })
-  /** 提交只表达是否被接受；本轮结束不属于提交响应。 */
+  /**
+   * 提交只表达是否被接受；本轮结束不属于提交响应。
+   * 运行中按 `behavior` 排队：缺省 followUp（等当前 run 结束），steer（工具调用结束后插队）。
+   */
   | (RequestEnvelope & { readonly type: 'prompt'; readonly bindingId: number; readonly message: string;
       readonly images: readonly { readonly type: 'image'; readonly data: string; readonly mimeType: string;
-        readonly annotations?: ImageAnnotationDocument }[] })
+        readonly annotations?: ImageAnnotationDocument }[];
+      readonly behavior?: SdkPromptBehavior })
+  /**
+   * 排队输入的操作与查询：`snapshot` 只读，`clear` 撤回全部，`promote` 把指定条目改成插队，
+   * `remove` 删除指定条目；后两者按剩余条目重新入队，因此队列里的图片会随重排丢弃。
+   * 返回的文本按 steer 在前、followUp 在后的顺序。
+   */
+  | (RequestEnvelope & { readonly type: 'queue'; readonly bindingId: number;
+      readonly action: SdkQueueAction; readonly index: number })
   | (RequestEnvelope & { readonly type: 'set-model'; readonly bindingId: number; readonly provider: string;
       readonly modelId: string })
   /** 只改当前会话的思考程度；档位取值由契约白名单限定，实际生效值由 SDK 按模型能力 clamp。 */
@@ -227,6 +254,8 @@ export type SdkHostFrame =
   | (RequestEnvelope & { readonly type: 'history-result'; readonly data: HistoryData })
   | (RequestEnvelope & { readonly type: 'log-result'; readonly data: HistoryData })
   | (RequestEnvelope & { readonly type: 'prompt-result'; readonly disposition: 'started' | 'queued' | 'handled' })
+  | (RequestEnvelope & { readonly type: 'queue-result'; readonly steering: readonly string[];
+      readonly followUp: readonly string[] })
   | (RequestEnvelope & { readonly type: 'rewind-result'; readonly cancelled: boolean;
       readonly text: string | null })
   | (RequestEnvelope & { readonly type: 'compact-result' })
@@ -304,6 +333,16 @@ export function isSdkHostFailureCode(value: unknown): value is SdkHostFailureCod
 /** MCP 动作只接受契约内的三种取值。 */
 function isMcpCommandActionValue(value: unknown): value is SdkMcpCommandAction {
   return value === 'login' || value === 'logout' || value === 'reconnect'
+}
+/** 排队动作只接受契约内的四种取值。 */
+function isQueueAction(value: unknown): value is SdkQueueAction {
+  return value === 'snapshot' || value === 'clear' || value === 'promote' || value === 'remove'
+}
+
+/** 排队文本只用于回填草稿：必须是已展开的字符串数组，长度与单条长度都受控。 */
+function isQueuedTextList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.length <= QUEUE_TEXT_MAX_ITEMS
+    && value.every(item => typeof item === 'string' && item.length <= QUEUE_TEXT_MAX_CHARS)
 }
 /** 会话引用只表达目标，不表达执行参数。 */
 export function isSdkSessionReference(value: unknown): value is SdkSessionReference {
@@ -400,7 +439,11 @@ export function isSdkHostRequest(value: unknown): value is SdkHostRequest {
         && typeof entry.mimeType === 'string'
         && (entry.annotations === undefined || parseImageAnnotations(entry.annotations) !== null)
         && hasKeys(entry, ['type', 'data', 'mimeType', 'annotations']))
-      && requestKeys(value, ['bindingId', 'message', 'images'])
+      && (value.behavior === undefined || value.behavior === 'followUp' || value.behavior === 'steer')
+      && requestKeys(value, ['bindingId', 'message', 'images', 'behavior'])
+    case 'queue': return isIdentity(value.bindingId) && isQueueAction(value.action)
+      && isCount(value.index) && value.index < QUEUE_TEXT_MAX_ITEMS
+      && requestKeys(value, ['bindingId', 'action', 'index'])
     case 'set-model': return isIdentity(value.bindingId) && isIdentifier(value.provider)
       && isIdentifier(value.modelId) && requestKeys(value, ['bindingId', 'provider', 'modelId'])
     case 'set-thinking-level': return isIdentity(value.bindingId) && isThinkingLevel(value.level)
@@ -460,6 +503,8 @@ export function isSdkHostFrame(value: unknown): value is SdkHostFrame {
       && requestKeys(value, ['cancelled', 'text'])
     case 'prompt-result': return ['started', 'queued', 'handled'].includes(String(value.disposition))
       && requestKeys(value, ['disposition'])
+    case 'queue-result': return isQueuedTextList(value.steering) && isQueuedTextList(value.followUp)
+      && requestKeys(value, ['steering', 'followUp'])
     case 'history-result': return isHistoryData(value.data) && requestKeys(value, ['data'])
     case 'log-result': return isHistoryData(value.data) && requestKeys(value, ['data'])
     case 'projection-result': return isProjectionResult({ ok: true, data: value.projection })

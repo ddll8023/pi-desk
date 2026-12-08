@@ -196,7 +196,11 @@ async function dispatch(request: SdkHostRequest): Promise<void> {
       return
     case 'prompt':
       send({ ...envelope, type: 'prompt-result',
-        disposition: await runtime.submit(request.bindingId, request.message, request.images) })
+        disposition: await runtime.submit(request.bindingId, request.message, request.images, request.behavior) })
+      return
+    case 'queue':
+      send({ ...envelope, type: 'queue-result',
+        ...await runtime.queueCommand(request.bindingId, request.action, request.index) })
       return
     case 'set-model':
       await runtime.setModel(request.bindingId, request.provider, request.modelId)

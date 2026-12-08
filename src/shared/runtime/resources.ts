@@ -1,7 +1,7 @@
 /** Pi 资源与 MCP 契约，以及 Runtime、消息／工具投影与历史载荷的集中跨进程校验。 */
 
 import { COMPACT_INSTRUCTIONS_MAX_CHARS } from './status'
-import type { PromptDisposition, PromptResult, ResourceIssue, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeError, RuntimeInfo, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeState, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
+import type { PromptDisposition, PromptResult, QueueViewResult, ResourceIssue, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeError, RuntimeInfo, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeState, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
 import { isThinkingLevel } from './models'
 import type { AgentCapabilities, CapabilitiesResult, ModelIdentity, ModelSummary, ThinkingLevel } from './models'
 import type { ContextUsage, ExtensionErrorEntry, HistoryChunk, HistoryData, HistoryQuery, MessageGeneration, MessageUsage, OutputRate, ProjectionBatch, ProjectionBlock, ProjectionBlockKind, ProjectionCompaction, ProjectionMessage, ProjectionResult, ProjectionSnapshot, ProjectionUpdate, SessionActivity, SessionUsage, ToolArgSummaryEntry, ToolDiff, ToolDiffLine, ToolDiffLineKind, ToolExecution, ToolExecutionPhase, ToolExecutionTextKind, ToolNonTextPart, ToolPresentation, ToolPresentationFact, ToolRequestPresentation, ToolResultPresentation, ToolPresentationItem } from './projection'
@@ -388,6 +388,7 @@ function isRuntimeInfo(value: unknown): value is RuntimeInfo {
     && typeof value.messageCount === 'number'
     && typeof value.isStreaming === 'boolean'
     && typeof value.isCompacting === 'boolean'
+    && typeof value.pendingMessages === 'number'
     && (value.usage === null || isSessionUsage(value.usage))
     && isOutputRate(value.rate)
 }
@@ -728,6 +729,22 @@ export function isPromptResult(value: unknown): value is PromptResult {
   return typeof message === 'string'
     && typeof code === 'string'
     && RUNTIME_ERROR_CODES.includes(code)
+}
+
+// 排队视图的成功数据是两个文本数组；只承载文本，不接受其他字段。
+export function isQueueViewResult(value: unknown): value is QueueViewResult {
+  if (!isRecord(value)) return false
+  if (value.ok === true) {
+    if (!isRecord(value.data)) return false
+    return isTextList(value.data.steering) && isTextList(value.data.followUp)
+  }
+  if (value.ok !== false || !isRecord(value.error)) return false
+  const { code, message } = value.error
+  return typeof message === 'string' && typeof code === 'string' && RUNTIME_ERROR_CODES.includes(code)
+}
+
+function isTextList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every(item => typeof item === 'string')
 }
 
 // 投影快照是重同步的唯一基准，跨进程返回同样只放行本契约。

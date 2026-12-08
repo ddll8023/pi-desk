@@ -15,9 +15,12 @@ import type {
   HostStartupStage,
   ProjectionBatch,
   ProjectionMessage,
+  PromptBehavior,
   PromptDisposition,
   PromptImageInput,
   PromptResult,
+  QueueAction,
+  QueueViewResult,
   ResourceIssue,
   RuntimeError,
   RuntimeResult,
@@ -32,6 +35,7 @@ import {
   abortRuntime,
   ackRuntimeProjection,
   cancelRuntimeSubAgents,
+  queueRuntime,
   compactRuntime,
   getRuntimeProjection,
   getRuntimeStatus,
@@ -182,7 +186,9 @@ export interface RuntimeCore {
   setHistoryVisibility(turnId: string, visible: boolean, ownerKey: string): void
   currentTarget(): RuntimeTarget | null
   rewindBlocksWrites(): boolean
-  send(message: string, images?: readonly PromptImageInput[]): Promise<PromptResult | null>
+  send(message: string, images?: readonly PromptImageInput[], behavior?: PromptBehavior): Promise<PromptResult | null>
+  /** 查询或重排尚未派发的排队输入；成功返回文本视图，供调用方逐条渲染。 */
+  queueCommand(action: QueueAction, index?: number): Promise<QueueViewResult | null>
   rewind(request: RuntimeRewindRequest): Promise<boolean>
   compact(instructions: string | null): Promise<CompactOutcome>
   stopOperation(): Promise<void>
@@ -381,20 +387,37 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   }
 
   /** 未派发返回 null；已派发的受理结果仍交回原调用方，只有仍属当前绑定时才改写前台动作状态。 */
-  async function send(message: string, images: readonly PromptImageInput[] = []): Promise<PromptResult | null> {
+  async function send(message: string, images: readonly PromptImageInput[] = [],
+    behavior: PromptBehavior = 'followUp'): Promise<PromptResult | null> {
     if (view.value.phase !== 'ready' || promptView.value.phase === 'sending'
       || modelSwitchView.value.phase === 'switching' || rewindBlocksWrites()) return null
     const target = currentTarget()
     if (target === null) return null
     const sessionId = view.value.snapshot.info?.sessionId ?? null
     promptView.value = { phase: 'sending' }
-    const result = await sendPrompt(target, message, images)
+    const result = await sendPrompt(target, message, images, behavior)
     if (view.value.phase !== 'ready' || view.value.snapshot.runId !== target.runId
       || view.value.snapshot.runtimeId !== target.runtimeId
       || (view.value.snapshot.info?.sessionId ?? null) !== sessionId) return result
     promptView.value = result.ok
       ? { phase: 'accepted', disposition: result.data.disposition }
       : { phase: 'error', error: result.error }
+    return result
+  }
+
+  /**
+   * 查询或重排尚未派发的排队输入：只影响队列，不中止当前 run。
+   * 目标在往返前后必须仍属同一绑定与会话，否则结果作废（避免把上一次绑定的文本回填到新会话）。
+   */
+  async function queueCommand(action: QueueAction, index?: number): Promise<QueueViewResult | null> {
+    if (view.value.phase !== 'ready') return null
+    const target = currentTarget()
+    if (target === null) return null
+    const sessionId = view.value.snapshot.info?.sessionId ?? null
+    const result = await queueRuntime(target, action, index)
+    if (view.value.phase !== 'ready' || view.value.snapshot.runId !== target.runId
+      || view.value.snapshot.runtimeId !== target.runtimeId
+      || (view.value.snapshot.info?.sessionId ?? null) !== sessionId) return null
     return result
   }
 
@@ -1036,6 +1059,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     currentTarget,
     rewindBlocksWrites,
     send,
+    queueCommand,
     rewind,
     compact,
     stopOperation,

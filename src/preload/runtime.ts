@@ -3,8 +3,8 @@
 import { ipcRenderer } from 'electron'
 import { cloneImageAnnotations } from '../shared/image-annotation'
 import type { IpcRendererEvent } from 'electron'
-import { RUNTIME_ABORT_CHANNEL, RUNTIME_SUB_AGENT_CANCEL_CHANNEL, RUNTIME_CAPABILITIES_CHANNEL, RUNTIME_COMPACT_CHANNEL, RUNTIME_SET_MODEL_CHANNEL, RUNTIME_SET_THINKING_LEVEL_CHANNEL, RUNTIME_DIAGNOSTICS_CHANNEL, RUNTIME_MCP_COMMAND_CHANNEL, RUNTIME_MCP_CONFIG_CHANNEL, RUNTIME_MCP_INSPECT_ABORT_CHANNEL, RUNTIME_MCP_INSPECT_CHANNEL, RUNTIME_MCP_STATUS_CHANNEL, RUNTIME_MEMORY_INJECTION_CHANNEL, RUNTIME_PROMPT_CHANNEL, RUNTIME_REWIND_CHANNEL, RUNTIME_PROJECTION_ACK_CHANNEL, RUNTIME_PROJECTION_CHANNEL, RUNTIME_PROJECTION_EVENT, RUNTIME_RESOURCES_CHANNEL, RUNTIME_RESOURCE_PREVIEW_CHANNEL, RUNTIME_STATUS_CHANNEL, RUNTIME_STATUS_EVENT, isCapabilitiesResult, isMcpCommandResult, isMcpConfigResult, isMcpInspectionResult, isMcpInspectAbortResult, isMcpStatusResult, isMemoryInjectionResult, isProjectionBatch, isProjectionResult, isPromptResult, isResourcesResult, isResourcePreviewResult, isRuntimeDiagnosticsResult, isRuntimeResult, isRuntimeRewindResult, isRuntimeStatus } from '../shared/runtime-api'
-import type { CapabilitiesResult, McpCommandAction, McpCommandResult, McpConfigResult, McpInspectionResult, McpInspectAbortResult, McpStatusResult, MemoryInjectionResult, ProjectionBatch, ProjectionResult, PromptImageInput, PromptResult, ResourcesResult, ResourcePreviewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeRewindRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from '../shared/runtime-api'
+import { RUNTIME_ABORT_CHANNEL, RUNTIME_SUB_AGENT_CANCEL_CHANNEL, RUNTIME_CAPABILITIES_CHANNEL, RUNTIME_COMPACT_CHANNEL, RUNTIME_SET_MODEL_CHANNEL, RUNTIME_SET_THINKING_LEVEL_CHANNEL, RUNTIME_DIAGNOSTICS_CHANNEL, RUNTIME_MCP_COMMAND_CHANNEL, RUNTIME_MCP_CONFIG_CHANNEL, RUNTIME_MCP_INSPECT_ABORT_CHANNEL, RUNTIME_MCP_INSPECT_CHANNEL, RUNTIME_MCP_STATUS_CHANNEL, RUNTIME_MEMORY_INJECTION_CHANNEL, RUNTIME_PROMPT_CHANNEL, RUNTIME_QUEUE_CHANNEL, RUNTIME_REWIND_CHANNEL, RUNTIME_PROJECTION_ACK_CHANNEL, RUNTIME_PROJECTION_CHANNEL, RUNTIME_PROJECTION_EVENT, RUNTIME_RESOURCES_CHANNEL, RUNTIME_RESOURCE_PREVIEW_CHANNEL, RUNTIME_STATUS_CHANNEL, RUNTIME_STATUS_EVENT, isCapabilitiesResult, isMcpCommandResult, isMcpConfigResult, isMcpInspectionResult, isMcpInspectAbortResult, isMcpStatusResult, isMemoryInjectionResult, isProjectionBatch, isProjectionResult, isPromptResult, isQueueViewResult, isResourcesResult, isResourcePreviewResult, isRuntimeDiagnosticsResult, isRuntimeResult, isRuntimeRewindResult, isRuntimeStatus } from '../shared/runtime-api'
+import type { CapabilitiesResult, PromptBehavior, QueueAction, McpCommandAction, McpCommandResult, McpConfigResult, McpInspectionResult, McpInspectAbortResult, McpStatusResult, MemoryInjectionResult, ProjectionBatch, ProjectionResult, PromptImageInput, PromptResult, ResourcesResult, ResourcePreviewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeRewindRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from '../shared/runtime-api'
 import type { RuntimeApi } from '../shared/runtime-api'
 
 const INVALID_RUNTIME_RESPONSE = '桌面接口返回了无法识别的 Runtime 结果。'
@@ -87,7 +87,8 @@ export const runtimeApi = {
     return isRuntimeResult(response) ? response : invalidRuntimeResponse()
   },
 
-  async sendPrompt(target: RuntimeTarget, message: string, images?: readonly PromptImageInput[]) {
+  async sendPrompt(target: RuntimeTarget, message: string, images?: readonly PromptImageInput[],
+    behavior?: PromptBehavior) {
     // 只搬运已声明的字段：目标逐字段重建，图片附件逐条重建，不带页面传入的其他内容。
     const payloadImages = (images ?? []).map((image) => ({
       name: image.name,
@@ -98,9 +99,21 @@ export const runtimeApi = {
     const response: unknown = await ipcRenderer.invoke(RUNTIME_PROMPT_CHANNEL, {
       target: { runId: target.runId, runtimeId: target.runtimeId },
       message,
-      ...(payloadImages.length > 0 ? { images: payloadImages } : {})
+      ...(payloadImages.length > 0 ? { images: payloadImages } : {}),
+      ...(behavior === undefined ? {} : { behavior })
     })
     return isPromptResult(response) ? response : invalidPromptResponse()
+  },
+
+  async queueRuntime(target: RuntimeTarget, action: QueueAction, index?: number) {
+    const response: unknown = await ipcRenderer.invoke(RUNTIME_QUEUE_CHANNEL, {
+      target: { runId: target.runId, runtimeId: target.runtimeId },
+      action,
+      ...(index === undefined ? {} : { index })
+    })
+    return isQueueViewResult(response)
+      ? response
+      : { ok: false as const, error: { code: 'INVALID_RESPONSE' as const, message: '桌面接口返回了无法识别的排队结果。' } }
   },
 
   async rewindRuntime(request: RuntimeRewindRequest) {
