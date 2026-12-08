@@ -77,6 +77,19 @@ export async function startAntigravityLogin(): Promise<AntigravityResult<Antigra
   }
 }
 
+export async function submitAntigravityLoginCode(
+  sessionId: string,
+  codeOrUrl: string
+): Promise<AntigravityResult<null>> {
+  const bridge = antigravityBridge()
+  if (bridge === null || typeof bridge.submitAntigravityLoginCode !== 'function') return unavailable()
+  try {
+    return await bridge.submitAntigravityLoginCode(sessionId, codeOrUrl)
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
 export async function cancelAntigravityLogin(sessionId: string): Promise<AntigravityResult<null>> {
   const bridge = antigravityBridge()
   if (bridge === null) return unavailable()

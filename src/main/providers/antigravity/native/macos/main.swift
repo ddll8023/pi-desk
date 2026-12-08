@@ -27,11 +27,37 @@ private func fail(_ status: LaunchStatus) -> Never {
     Darwin.exit(EXIT_FAILURE)
 }
 
+private enum LaunchMode: String {
+    case acp
+    case login
+    case usage
+
+    var childArguments: [String] {
+        switch self {
+        case .acp: return ["acp"]
+        case .login: return ["acp", "--login"]
+        case .usage: return ["-p", "/usage", "--output-format", "json"]
+        }
+    }
+
+    var requiresNetwork: Bool {
+        switch self {
+        case .acp: return false
+        case .login, .usage: return true
+        }
+    }
+}
+
 /// 检查自身签名权限及容器，并确认无法打开宿主可访问的容器外目录。不枚举目录内容。
-private func isolatedHome(hostHome: String) -> String? {
+private func isolatedHome(hostHome: String, requireNetwork: Bool) -> String? {
     guard let task = SecTaskCreateFromSelf(nil),
           (SecTaskCopyValueForEntitlement(task, "com.apple.security.app-sandbox" as CFString, nil) as? Bool) == true,
           let bundleId = Bundle.main.bundleIdentifier else { return nil }
+    if requireNetwork {
+        guard (SecTaskCopyValueForEntitlement(task, "com.apple.security.network.client" as CFString, nil) as? Bool) == true else {
+            return nil
+        }
+    }
 
     let library = URL(fileURLWithPath: hostHome).appendingPathComponent("Library", isDirectory: true)
     let expectedHome = library.appendingPathComponent("Containers/\(bundleId)/Data").standardizedFileURL.path
@@ -53,15 +79,17 @@ guard statusFlags != -1, fcntl(statusFd, F_SETFD, statusFlags | FD_CLOEXEC) != -
     fail(.sandboxUnavailable)
 }
 let arguments = CommandLine.arguments
-guard arguments.count == 3, arguments[1].hasPrefix("/"), arguments[2].hasPrefix("/") else {
+guard arguments.count == 3 || arguments.count == 4, arguments[1].hasPrefix("/"), arguments[2].hasPrefix("/") else {
     fail(.startFailed)
 }
-guard let home = isolatedHome(hostHome: arguments[2]) else { fail(.sandboxUnavailable) }
+let modeRaw = arguments.count == 4 ? arguments[3] : "acp"
+guard let mode = LaunchMode(rawValue: modeRaw) else { fail(.startFailed) }
+guard let home = isolatedHome(hostHome: arguments[2], requireNetwork: mode.requiresNetwork) else { fail(.sandboxUnavailable) }
 
 // Foundation Process 直接启动的子进程继承本启动器的 App Sandbox。
 let child = Process()
 child.executableURL = URL(fileURLWithPath: arguments[1])
-child.arguments = ["acp"]
+child.arguments = mode.childArguments
 child.currentDirectoryURL = URL(fileURLWithPath: home, isDirectory: true)
 child.environment = ["HOME": home]
 child.standardInput = FileHandle.standardInput

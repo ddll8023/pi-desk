@@ -8,20 +8,23 @@ export const ANTIGRAVITY_STATUS_CHANNEL = 'desktop:antigravity-status'
 export const ANTIGRAVITY_ACP_DIAGNOSTIC_CHANNEL = 'desktop:antigravity-acp-diagnostic'
 export const ANTIGRAVITY_QUOTA_CHANNEL = 'desktop:antigravity-quota'
 export const ANTIGRAVITY_LOGIN_START_CHANNEL = 'desktop:antigravity-login-start'
+export const ANTIGRAVITY_LOGIN_SUBMIT_CODE_CHANNEL = 'desktop:antigravity-login-submit-code'
 export const ANTIGRAVITY_LOGIN_CANCEL_CHANNEL = 'desktop:antigravity-login-cancel'
 /** 登录输出与结束事件，主进程 → 页面单向推送。 */
 export const ANTIGRAVITY_LOGIN_OUTPUT_EVENT = 'desktop:antigravity-login-output'
 export const ANTIGRAVITY_LOGIN_DONE_EVENT = 'desktop:antigravity-login-done'
 
-/** 登录会启动 `agy acp --login` 并流式推送输出；行数与单行字符保持有界，防止异常刷屏。 */
+/** 登录会启动隔离内 `agy acp --login` 并流式推送输出；行数与单行字符保持有界，防止异常刷屏。 */
 export const ANTIGRAVITY_MAX_OUTPUT_LINE_CHARS = 1_000
 export const ANTIGRAVITY_MAX_URL_CHARS = 2_048
 export const ANTIGRAVITY_MAX_SESSION_ID_CHARS = 128
+export const ANTIGRAVITY_MAX_AUTH_CODE_CHARS = 4_096
 
 export type AntigravityIssueCode =
   | 'ANTIGRAVITY_EXTENSION_MISSING'
   | 'ANTIGRAVITY_CLI_MISSING'
   | 'ANTIGRAVITY_CLI_OUTDATED'
+  | 'ANTIGRAVITY_SANDBOX_UNAVAILABLE'
   | 'ANTIGRAVITY_NOT_LOGGED_IN'
   | 'ANTIGRAVITY_QUOTA_FAILED'
   | 'ANTIGRAVITY_LOGIN_BUSY'
@@ -36,6 +39,7 @@ const ANTIGRAVITY_ISSUE_CODES: readonly AntigravityIssueCode[] = [
   'ANTIGRAVITY_EXTENSION_MISSING',
   'ANTIGRAVITY_CLI_MISSING',
   'ANTIGRAVITY_CLI_OUTDATED',
+  'ANTIGRAVITY_SANDBOX_UNAVAILABLE',
   'ANTIGRAVITY_NOT_LOGGED_IN',
   'ANTIGRAVITY_QUOTA_FAILED',
   'ANTIGRAVITY_LOGIN_BUSY',
@@ -149,11 +153,17 @@ export interface AntigravityLoginCancelRequest {
   readonly sessionId: string
 }
 
+export interface AntigravityLoginSubmitCodeRequest {
+  readonly sessionId: string
+  readonly codeOrUrl: string
+}
+
 export interface AntigravityApi {
   readonly getAntigravityStatus: () => Promise<AntigravityResult<AntigravityStatusView>>
   readonly diagnoseAntigravityAcp: () => Promise<AntigravityResult<AntigravityAcpDiagnosticView>>
   readonly getAntigravityQuota: (force: boolean) => Promise<AntigravityResult<AntigravityQuotaView>>
   readonly startAntigravityLogin: () => Promise<AntigravityResult<AntigravityLoginStartPayload>>
+  readonly submitAntigravityLoginCode: (sessionId: string, codeOrUrl: string) => Promise<AntigravityResult<null>>
   readonly cancelAntigravityLogin: (sessionId: string) => Promise<AntigravityResult<null>>
   readonly onAntigravityLoginOutput: (listener: (event: AntigravityLoginOutputEvent) => void) => () => void
   readonly onAntigravityLoginDone: (listener: (event: AntigravityLoginDoneEvent) => void) => () => void
@@ -261,6 +271,16 @@ export function isAntigravityLoginCancelRequest(value: unknown): value is Antigr
   return typeof value.sessionId === 'string'
     && value.sessionId.trim() !== ''
     && value.sessionId.length <= ANTIGRAVITY_MAX_SESSION_ID_CHARS
+}
+
+export function isAntigravityLoginSubmitCodeRequest(value: unknown): value is AntigravityLoginSubmitCodeRequest {
+  if (!isRecord(value) || !hasOnlyKeys(value, ['sessionId', 'codeOrUrl'])) return false
+  if (typeof value.sessionId !== 'string' || value.sessionId.trim() === '' || value.sessionId.length > ANTIGRAVITY_MAX_SESSION_ID_CHARS) {
+    return false
+  }
+  if (typeof value.codeOrUrl !== 'string') return false
+  const trimmed = value.codeOrUrl.trim()
+  return trimmed.length > 0 && trimmed.length <= ANTIGRAVITY_MAX_AUTH_CODE_CHARS && !/[\r\n\0]/.test(trimmed)
 }
 
 export function isAntigravityResult<T>(

@@ -21,6 +21,7 @@ import {
   getAntigravityStatus,
   openAntigravityAuthUrl,
   startAntigravityLogin,
+  submitAntigravityLoginCode,
   subscribeAntigravityLoginDone,
   subscribeAntigravityLoginOutput
 } from '../services/antigravity'
@@ -51,6 +52,9 @@ const loginSessionId = ref<string | null>(null)
 const loginPhase = ref<'idle' | 'starting' | 'running' | 'cancelling'>('idle')
 const loginLines = ref<string[]>([])
 const loginAuthUrls = ref<string[]>([])
+const loginCodeInput = ref('')
+const loginCodeSubmitting = ref(false)
+const loginCodeNotice = ref<string | null>(null)
 const loginNotice = ref<string | null>(null)
 const loginError = ref<string | null>(null)
 
@@ -209,6 +213,9 @@ async function beginLogin(): Promise<void> {
   loginNotice.value = null
   loginLines.value = []
   loginAuthUrls.value = []
+  loginCodeInput.value = ''
+  loginCodeSubmitting.value = false
+  loginCodeNotice.value = null
   const result = await startAntigravityLogin()
   if (unmounted) return
   if (!result.ok) {
@@ -218,6 +225,24 @@ async function beginLogin(): Promise<void> {
   }
   loginSessionId.value = result.data.sessionId
   loginPhase.value = 'running'
+}
+
+async function submitLoginCode(): Promise<void> {
+  const sessionId = loginSessionId.value
+  const code = loginCodeInput.value.trim()
+  if (sessionId === null || loginPhase.value !== 'running' || loginCodeSubmitting.value || code === '') return
+  loginCodeSubmitting.value = true
+  loginError.value = null
+  loginCodeNotice.value = null
+  const result = await submitAntigravityLoginCode(sessionId, code)
+  if (unmounted) return
+  loginCodeSubmitting.value = false
+  if (!result.ok) {
+    loginError.value = result.error.message
+    return
+  }
+  loginCodeInput.value = ''
+  loginCodeNotice.value = '已提交授权码，正在等待隔离内登录确认…'
 }
 
 async function stopLogin(): Promise<void> {
@@ -256,6 +281,9 @@ onMounted(async () => {
     if (event.sessionId !== loginSessionId.value) return
     loginSessionId.value = null
     loginPhase.value = 'idle'
+    loginCodeInput.value = ''
+    loginCodeSubmitting.value = false
+    loginCodeNotice.value = null
     if (event.outcome === 'signed-in') {
       loginError.value = null
       loginNotice.value = event.message
@@ -370,12 +398,38 @@ onUnmounted(() => {
         {{ loginError }}
       </p>
 
-      <div v-if="loginAuthUrls.length > 0" class="space-y-2 rounded-desk-sm border border-desk-line bg-desk-surface p-3">
-        <p class="text-xs font-medium text-desk-ink">浏览器授权链接</p>
-        <div v-for="url in loginAuthUrls" :key="url" class="flex flex-wrap items-center justify-between gap-2">
-          <span class="min-w-0 flex-1 truncate font-mono text-2xs text-desk-muted">{{ url }}</span>
-          <AppButton variant="compact" @click="openUrl(url)">打开授权页</AppButton>
-        </div>
+      <div v-if="loginAuthUrls.length > 0 || loginPhase === 'running'" class="space-y-2 rounded-desk-sm border border-desk-line bg-desk-surface p-3">
+        <template v-if="loginAuthUrls.length > 0">
+          <p class="text-xs font-medium text-desk-ink">浏览器授权链接</p>
+          <div v-for="url in loginAuthUrls" :key="url" class="flex flex-wrap items-center justify-between gap-2">
+            <span class="min-w-0 flex-1 truncate font-mono text-2xs text-desk-muted">{{ url }}</span>
+            <AppButton variant="compact" @click="openUrl(url)">打开授权页</AppButton>
+          </div>
+        </template>
+        <form v-if="loginPhase === 'running'" class="space-y-2 pt-1" @submit.prevent="submitLoginCode">
+          <label for="antigravity-auth-code-input" class="block text-xs font-medium text-desk-ink">
+            授权码或回调链接
+          </label>
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              id="antigravity-auth-code-input"
+              v-model="loginCodeInput"
+              type="text"
+              class="text-control min-w-0 flex-1"
+              placeholder="完成浏览器授权后，粘贴授权码或回调页面完整链接"
+              :disabled="loginCodeSubmitting"
+            >
+            <AppButton
+              variant="compact"
+              type="submit"
+              :loading="loginCodeSubmitting"
+              :disabled="loginCodeInput.trim() === ''"
+            >
+              提交授权码
+            </AppButton>
+          </div>
+          <p v-if="loginCodeNotice !== null" role="status" class="text-2xs text-desk-muted">{{ loginCodeNotice }}</p>
+        </form>
       </div>
 
       <details v-if="loginLines.length > 0 || loginBusy" :open="loginBusy" class="text-2xs text-desk-muted">

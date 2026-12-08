@@ -107,7 +107,7 @@ async function afterPackWindows(context) {
     execFileSync(cl, [
       '/nologo', '/std:c++17', '/EHsc', '/utf-8', '/O2', '/MT', '/D_WIN32_WINNT=0x0A00',
       `/Fo${join(staging, 'launcher.obj')}`, `/Fe${executable}`, source,
-      'userenv.lib', 'advapi32.lib', 'ole32.lib', '/link', '/INCREMENTAL:NO'
+      'userenv.lib', 'advapi32.lib', 'ole32.lib', 'user32.lib', '/link', '/INCREMENTAL:NO'
     ], { cwd: staging, env, stdio: 'inherit', windowsHide: true })
   } catch (error) {
     throw new Error(`Antigravity Windows 启动器编译失败：${error.message}`, { cause: error })

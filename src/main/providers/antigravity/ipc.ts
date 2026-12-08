@@ -8,9 +8,11 @@ import {
   ANTIGRAVITY_ACP_DIAGNOSTIC_CHANNEL,
   ANTIGRAVITY_LOGIN_CANCEL_CHANNEL,
   ANTIGRAVITY_LOGIN_START_CHANNEL,
+  ANTIGRAVITY_LOGIN_SUBMIT_CODE_CHANNEL,
   ANTIGRAVITY_QUOTA_CHANNEL,
   ANTIGRAVITY_STATUS_CHANNEL,
   isAntigravityLoginCancelRequest,
+  isAntigravityLoginSubmitCodeRequest,
   isAntigravityQuotaRequest
 } from '../../../shared/antigravity-api'
 import type {
@@ -78,6 +80,19 @@ export function registerAntigravityHandlers(pageUrl: string): void {
         return fail('INVALID_REQUEST', '发起 Antigravity 登录不接受参数。')
       }
       return antigravityManager.startLogin()
+    }
+  )
+
+  handle(
+    ANTIGRAVITY_LOGIN_SUBMIT_CODE_CHANNEL,
+    (event: IpcMainInvokeEvent, ...args: unknown[]): AntigravityResult<null> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return fail('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isAntigravityLoginSubmitCodeRequest(args[0])) {
+        return fail('INVALID_REQUEST', '提交授权码需要合法的 sessionId 与单行授权码或回调链接。')
+      }
+      return antigravityManager.submitLoginCode(args[0].sessionId, args[0].codeOrUrl)
     }
   )
 

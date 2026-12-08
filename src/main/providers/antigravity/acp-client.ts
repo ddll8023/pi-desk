@@ -1,10 +1,13 @@
-/** 官方 agy 的一次性 ACP 握手：只经包内隔离启动器，不绑定项目或创建会话。 */
+/**
+ * 官方 `agy` 的受控隔离启动与一次性 ACP 握手：只经包内隔离启动器交接，不回退裸启。
+ */
 import { spawn } from 'node:child_process'
-import type { ChildProcessWithoutNullStreams } from 'node:child_process'
+import type { ChildProcessWithoutNullStreams, ChildProcessByStdio } from 'node:child_process'
 import { accessSync, constants } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { Readable } from 'node:stream'
+import type { Writable } from 'node:stream'
 import { StringDecoder } from 'node:string_decoder'
 import type { AntigravityAcpDiagnosticFailure } from '../../../shared/antigravity-api'
 import { resolveAgyCommand, stopAgyProcessTree } from './agy-cli'
@@ -12,7 +15,16 @@ import { resolveAgyCommand, stopAgyProcessTree } from './agy-cli'
 const ACP_PROTOCOL_VERSION = 1
 const INITIALIZE_ID = 1
 const HANDSHAKE_TIMEOUT_MS = 15_000
+const LAUNCH_HANDOFF_TIMEOUT_MS = 10_000
 const MAX_OUTPUT_BYTES = 256 * 1024
+
+export type AgyIsolatedMode = 'acp' | 'login' | 'usage'
+
+export type IsolatedAgyChild = ChildProcessByStdio<Writable | null, Readable, Readable>
+
+export type IsolatedLaunchResult =
+  | { readonly ok: true; readonly child: IsolatedAgyChild; readonly stop: () => void }
+  | { readonly ok: false; readonly reason: 'sandbox-unavailable' | 'start-failed' }
 
 export interface AgyAcpCapabilities {
   readonly loadSession: boolean
@@ -92,11 +104,11 @@ function readInitializeFrame(line: string): AgyAcpProbeResult | null {
 }
 
 /** macOS 只认包内 Contents/Helpers 的独立启动器，不从环境变量或 PATH 查找。 */
-function resolveMacSandboxLaunch(): { helper: string; hostHome: string } | null {
+function resolveMacSandboxLaunch(mode: AgyIsolatedMode): { helper: string; hostHome: string } | null {
   const resources = process.resourcesPath
   const hostHome = homedir()
   if (typeof resources !== 'string' || !isAbsolute(resources) || !isAbsolute(hostHome)) return null
-  const executable = 'AntigravitySandboxHelper'
+  const executable = mode === 'acp' ? 'AntigravitySandboxHelper' : 'AntigravityNetworkSandboxHelper'
   const helper = join(resources, '..', 'Helpers', `${executable}.app`, 'Contents', 'MacOS', executable)
   try {
     accessSync(helper, constants.X_OK)
@@ -121,67 +133,152 @@ function resolveWindowsSandboxHelper(): string | null {
   }
 }
 
+/** 终止隔离启动器及其子进程树。 */
+export function stopIsolatedAgyChild(child: Pick<ChildProcessWithoutNullStreams, 'pid' | 'kill' | 'exitCode' | 'signalCode'>): void {
+  if (child.pid === undefined) return
+  if (process.platform === 'win32') {
+    // Windows 启动器独占 Job 句柄；结束启动器即由系统回收其 Job。
+    child.kill()
+  } else {
+    stopAgyProcessTree(child as ChildProcessWithoutNullStreams)
+  }
+}
+
+/**
+ * 通过随包隔离启动器启动 `agy`，等待 `fd 3` 回报交接结果（`R` 就绪、`E` 启动失败、`S` 隔离不可用）。
+ * 交接成功后方返回子进程句柄；失败时自动回收启动器，不回退非隔离执行。
+ */
+export async function launchIsolatedAgy(
+  command: string,
+  mode: AgyIsolatedMode,
+  options: { readonly stdin: 'pipe' | 'ignore'; readonly signal?: AbortSignal } = { stdin: 'pipe' }
+): Promise<IsolatedLaunchResult> {
+  if (options.signal?.aborted) return { ok: false, reason: 'start-failed' }
+  const windows = process.platform === 'win32'
+  // 不依赖工作目录重新定位命令；Windows 不接受脚本包装器或其他可执行文件。
+  if (!isAbsolute(command) || (windows && basename(command).toLowerCase() !== 'agy.exe')) {
+    return { ok: false, reason: 'start-failed' }
+  }
+
+  let child: IsolatedAgyChild
+  try {
+    if (windows) {
+      const helper = resolveWindowsSandboxHelper()
+      if (helper === null) return { ok: false, reason: 'sandbox-unavailable' }
+      child = spawn(helper, [command, mode], {
+        cwd: dirname(helper),
+        env: {},
+        stdio: [options.stdin, 'pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        shell: false
+      }) as IsolatedAgyChild
+    } else if (process.platform === 'darwin') {
+      const sandbox = resolveMacSandboxLaunch(mode)
+      if (sandbox === null) return { ok: false, reason: 'sandbox-unavailable' }
+      child = spawn(sandbox.helper, [command, sandbox.hostHome, mode], {
+        cwd: '/',
+        env: {},
+        stdio: [options.stdin, 'pipe', 'pipe', 'pipe'],
+        detached: true,
+        shell: false
+      }) as IsolatedAgyChild
+    } else {
+      return { ok: false, reason: 'sandbox-unavailable' }
+    }
+  } catch {
+    return { ok: false, reason: 'sandbox-unavailable' }
+  }
+
+  const stop = (): void => stopIsolatedAgyChild(child)
+
+  return new Promise((resolve) => {
+    const statusPipe = child.stdio[3]
+    let settled = false
+    let status = ''
+
+    const fail = (reason: 'sandbox-unavailable' | 'start-failed'): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      options.signal?.removeEventListener('abort', onAbort)
+      stop()
+      child.stdin?.destroy()
+      child.stdout.destroy()
+      child.stderr.destroy()
+      if (statusPipe instanceof Readable) statusPipe.destroy()
+      resolve({ ok: false, reason })
+    }
+
+    const onAbort = (): void => fail('start-failed')
+    const timer = setTimeout(() => fail('sandbox-unavailable'), LAUNCH_HANDOFF_TIMEOUT_MS)
+
+    if (!(statusPipe instanceof Readable)) {
+      fail('sandbox-unavailable')
+      return
+    }
+
+    // 启动状态与子进程输出各走独立管道；交接完成前不读取业务流。
+    child.stdout.pause()
+    child.once('error', () => fail('sandbox-unavailable'))
+    child.once('close', () => fail('sandbox-unavailable'))
+    statusPipe.once('error', () => fail('sandbox-unavailable'))
+    statusPipe.on('data', (chunk: Buffer) => {
+      if (status.length + chunk.length > 1) {
+        fail('sandbox-unavailable')
+        return
+      }
+      status += chunk.toString('latin1')
+    })
+    statusPipe.once('end', () => {
+      if (settled) return
+      if (status === 'R') {
+        settled = true
+        clearTimeout(timer)
+        options.signal?.removeEventListener('abort', onAbort)
+        statusPipe.destroy()
+        resolve({ ok: true, child, stop })
+      } else if (status === 'E') {
+        fail('start-failed')
+      } else {
+        fail('sandbox-unavailable')
+      }
+    })
+    options.signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
 /** 隔离启动器交接后才发送 `initialize`；取消时立即走进程回收，不发送后续请求。 */
 export async function probeAgyAcp(signal?: AbortSignal): Promise<AgyAcpProbeResult> {
   if (signal?.aborted) return { state: 'cancelled' }
   const command = resolveAgyCommand()
   if (command === null) return { state: 'cli-missing' }
-  const windows = process.platform === 'win32'
-  // 不依赖工作目录重新定位命令；Windows 不接受脚本包装器或其他可执行文件。
-  if (!isAbsolute(command) || (windows && basename(command).toLowerCase() !== 'agy.exe')) {
-    return { state: 'start-failed' }
+
+  const launched = await launchIsolatedAgy(command, 'acp', { stdin: 'pipe', signal })
+  if (!launched.ok) {
+    if (signal?.aborted) return { state: 'cancelled' }
+    return { state: launched.reason }
   }
 
-  let child: ChildProcessWithoutNullStreams
-  try {
-    if (windows) {
-      const helper = resolveWindowsSandboxHelper()
-      if (helper === null) return { state: 'sandbox-unavailable' }
-      child = spawn(helper, [command], {
-        cwd: dirname(helper), env: {}, stdio: ['pipe', 'pipe', 'pipe', 'pipe'], windowsHide: true, shell: false
-      })
-    } else if (process.platform === 'darwin') {
-      const sandbox = resolveMacSandboxLaunch()
-      if (sandbox === null) return { state: 'sandbox-unavailable' }
-      child = spawn(sandbox.helper, [command, sandbox.hostHome], {
-        cwd: '/', env: {}, stdio: ['pipe', 'pipe', 'pipe', 'pipe'], detached: true, shell: false
-      })
-    } else {
-      return { state: 'sandbox-unavailable' }
-    }
-  } catch {
-    return { state: 'sandbox-unavailable' }
-  }
-
+  const { child, stop } = launched
   return new Promise((resolve) => {
-    const statusPipe = child.stdio[3]
     const decoder = new StringDecoder('utf8')
     let pending = ''
     let outputBytes = 0
     let settled = false
-    let initializeSent = false
+
     const finish = (result: AgyAcpProbeResult): void => {
       if (settled) return
       settled = true
       clearTimeout(timer)
       signal?.removeEventListener('abort', onAbort)
-      if (child.pid !== undefined) {
-        // Windows 启动器独占 Job 句柄；结束启动器即由系统回收其 Job。
-        if (windows) child.kill()
-        else stopAgyProcessTree(child)
-      }
-      child.stdin.destroy()
+      stop()
+      child.stdin?.destroy()
       child.stdout.destroy()
       child.stderr.destroy()
-      statusPipe?.destroy()
       resolve(result)
     }
     const onAbort = (): void => finish({ state: 'cancelled' })
-    const failSandbox = (): void => finish({ state: 'sandbox-unavailable' })
-    const timer = setTimeout(() => {
-      if (!initializeSent) failSandbox()
-      else finish({ state: 'handshake-timeout' })
-    }, HANDSHAKE_TIMEOUT_MS)
+    const timer = setTimeout(() => finish({ state: 'handshake-timeout' }), HANDSHAKE_TIMEOUT_MS)
     const countOutput = (chunk: Buffer): boolean => {
       if (settled) return false
       outputBytes += chunk.length
@@ -191,16 +288,13 @@ export async function probeAgyAcp(signal?: AbortSignal): Promise<AgyAcpProbeResu
     }
     const failHandshake = (): void => finish({ state: 'handshake-failed' })
 
-    child.on('error', failSandbox)
+    child.on('error', failHandshake)
     child.once('close', () => {
-      if (!initializeSent) failSandbox()
-      else finish({ state: (pending + decoder.end()).trim() === '' ? 'handshake-failed' : 'invalid-response' })
+      finish({ state: (pending + decoder.end()).trim() === '' ? 'handshake-failed' : 'invalid-response' })
     })
-    child.stdin.on('error', failHandshake)
+    child.stdin?.on('error', failHandshake)
     child.stdout.on('error', failHandshake)
     child.stderr.on('error', failHandshake)
-    // 启动状态与 ACP 各走一根管道；握手发出前不读取 ACP 帧，避免抢读 CLI 启动通知。
-    child.stdout.pause()
     // stderr 只计入输出上限，不存储或回传 CLI 原始诊断。
     child.stderr.on('data', countOutput)
     child.stdout.on('data', (chunk: Buffer) => {
@@ -220,38 +314,16 @@ export async function probeAgyAcp(signal?: AbortSignal): Promise<AgyAcpProbeResu
         newline = pending.indexOf('\n')
       }
     })
-    const sendInitialize = (): void => {
-      if (settled) return
-      initializeSent = true
-      const request = {
-        jsonrpc: '2.0',
-        id: INITIALIZE_ID,
-        method: 'initialize',
-        params: { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: {} }
-      }
-      child.stdin.write(`${JSON.stringify(request)}\n`)
-      child.stdout.resume()
+
+    const request = {
+      jsonrpc: '2.0',
+      id: INITIALIZE_ID,
+      method: 'initialize',
+      params: { protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: {} }
     }
-    if (statusPipe instanceof Readable) {
-      // 平台启动器完成隔离启动后才写 R；只接受单字节状态后关闭通道。
-      let status = ''
-      statusPipe.once('error', failSandbox)
-      statusPipe.on('data', (chunk: Buffer) => {
-        if (status.length + chunk.length > 1) {
-          failSandbox()
-          return
-        }
-        status += chunk.toString('latin1')
-      })
-      statusPipe.once('end', () => {
-        if (status === 'R') sendInitialize()
-        else if (status === 'E') finish({ state: 'start-failed' })
-        else failSandbox()
-      })
-    } else {
-      failSandbox()
-    }
-    if (settled) return
+    child.stdin?.write(`${JSON.stringify(request)}\n`)
+    child.stdout.resume()
+
     if (signal?.aborted) onAbort()
     else signal?.addEventListener('abort', onAbort, { once: true })
   })

@@ -1,11 +1,11 @@
 /**
- * Antigravity 登录流程管理：`spawn agy acp --login`，逐行转发输出并提取 `https://` 授权链接。
+ * Antigravity 隔离登录流程管理：经联网隔离启动器运行 `agy acp --login`，逐行转发输出、提取 `https://` 授权链接，
+ * 并支持前端提交 OOB 授权码/回调 URL 到隔离进程 `stdin`。
  *
- * 登录完成不依赖终端文本匹配，而是每 2s 轮询一次 `/usage` 只读探测；成功即收敛为 `signed-in`
- * 并终止进程树，非零退出或 5 分钟超时收敛为 `failed`，取消或应用退出时以两级信号回收进程树。
+ * 登录完成仍以每 2s 轮询一次隔离内 `/usage` 只读探测为准；成功即收敛为 `signed-in`
+ * 并回收启动器进程树，非零退出或 5 分钟超时收敛为 `failed`，取消或应用退出时回收进程树。
  */
 import { randomUUID } from 'node:crypto'
-import type { ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import {
   ANTIGRAVITY_MAX_OUTPUT_LINE_CHARS,
@@ -18,7 +18,9 @@ import type {
   AntigravityLoginStartPayload,
   AntigravityResult
 } from '../../../shared/antigravity-api'
-import { runAgyUsage, spawnAgyLogin, stopAgyProcessTree } from './agy-cli'
+import { launchIsolatedAgy } from './acp-client'
+import type { IsolatedAgyChild } from './acp-client'
+import { runAgyUsage } from './agy-cli'
 import { interpretUsageOutput } from './quota'
 
 const LOGIN_POLL_INTERVAL_MS = 2_000
@@ -27,10 +29,10 @@ const LOGIN_TIMEOUT_MS = 5 * 60_000
 interface ActiveLoginSession {
   readonly sessionId: string
   readonly command: string
-  readonly child: ChildProcess
+  readonly child: IsolatedAgyChild
+  readonly stop: () => void
   pollTimer: ReturnType<typeof setInterval> | null
   timeoutTimer: ReturnType<typeof setTimeout> | null
-  killTimer: ReturnType<typeof setTimeout> | null
   polling: boolean
   settled: boolean
   cancelled: boolean
@@ -61,39 +63,52 @@ export function extractHttpsAuthUrl(line: string): string | null {
 
 export class AntigravityLoginRunner {
   private active: ActiveLoginSession | null = null
+  private starting = false
 
   constructor(private readonly options: AntigravityLoginRunnerOptions) {}
 
-  start(command: string): AntigravityResult<AntigravityLoginStartPayload> {
-    if (this.active !== null) {
+  async start(command: string): Promise<AntigravityResult<AntigravityLoginStartPayload>> {
+    if (this.active !== null || this.starting) {
       return {
         ok: false,
         error: { code: 'ANTIGRAVITY_LOGIN_BUSY', message: '已有 Antigravity 登录正在进行中。' }
       }
     }
 
+    this.starting = true
     this.options.onInvalidateCache()
-    const sessionId = randomUUID()
-    let child: ChildProcess
+    let launched: Awaited<ReturnType<typeof launchIsolatedAgy>>
     try {
-      child = spawnAgyLogin(command)
-    } catch (error) {
+      launched = await launchIsolatedAgy(command, 'login', { stdin: 'pipe' })
+    } finally {
+      this.starting = false
+    }
+
+    if (!launched.ok) {
+      if (launched.reason === 'sandbox-unavailable') {
+        return {
+          ok: false,
+          error: {
+            code: 'ANTIGRAVITY_SANDBOX_UNAVAILABLE',
+            message: 'Antigravity 联网隔离启动器不可用，无法在隔离内启动登录。'
+          }
+        }
+      }
       return {
         ok: false,
-        error: {
-          code: 'INTERNAL_ERROR',
-          message: `无法启动 agy 登录进程：${error instanceof Error ? error.message : String(error)}`
-        }
+        error: { code: 'INTERNAL_ERROR', message: '无法在隔离内启动 agy 登录进程。' }
       }
     }
 
+    const sessionId = randomUUID()
+    const { child, stop } = launched
     const session: ActiveLoginSession = {
       sessionId,
       command,
       child,
+      stop,
       pollTimer: null,
       timeoutTimer: null,
-      killTimer: null,
       polling: false,
       settled: false,
       cancelled: false
@@ -148,9 +163,7 @@ export class AntigravityLoginRunner {
       if (this.active === session) this.active = null
       flushStdout()
       flushStderr()
-      if (session.killTimer === null) {
-        session.killTimer = stopAgyProcessTree(session.child)
-      }
+      session.stop()
       this.options.onInvalidateCache()
       this.options.onDone({ sessionId, outcome, message })
     }
@@ -188,13 +201,7 @@ export class AntigravityLoginRunner {
     })
 
     child.once('close', (code) => {
-      if (session.settled) {
-        if (session.killTimer !== null) {
-          clearTimeout(session.killTimer)
-          session.killTimer = null
-        }
-        return
-      }
+      if (session.settled) return
       if (session.cancelled) {
         settle('cancelled', '已取消 Antigravity 登录。')
         return
@@ -210,7 +217,28 @@ export class AntigravityLoginRunner {
       settle('failed', `Antigravity 登录未完成（退出码 ${code ?? '未知'}）。`)
     })
 
+    child.stdout.resume()
     return { ok: true, data: { sessionId } }
+  }
+
+  /** 将用户粘贴的授权码或回调 URL 写入当前登录进程的 `stdin`。 */
+  submitCode(sessionId: string, codeOrUrl: string): AntigravityResult<null> {
+    const session = this.active
+    if (session === null || session.sessionId !== sessionId || session.settled) {
+      return {
+        ok: false,
+        error: { code: 'INVALID_REQUEST', message: '当前没有匹配的活动登录会话。' }
+      }
+    }
+    const stdin = session.child.stdin
+    if (stdin === null || stdin.destroyed || !stdin.writable) {
+      return {
+        ok: false,
+        error: { code: 'INTERNAL_ERROR', message: '登录进程输入通道已关闭，请重新发起登录。' }
+      }
+    }
+    stdin.write(`${codeOrUrl.trim()}\n`)
+    return { ok: true, data: null }
   }
 
   cancel(sessionId: string): AntigravityResult<null> {
@@ -229,7 +257,7 @@ export class AntigravityLoginRunner {
       session.timeoutTimer = null
     }
     this.active = null
-    session.killTimer = stopAgyProcessTree(session.child)
+    session.stop()
     this.options.onInvalidateCache()
     this.options.onDone({ sessionId, outcome: 'cancelled', message: '已取消 Antigravity 登录。' })
     return { ok: true, data: null }
@@ -244,6 +272,6 @@ export class AntigravityLoginRunner {
     if (session.pollTimer !== null) clearInterval(session.pollTimer)
     if (session.timeoutTimer !== null) clearTimeout(session.timeoutTimer)
     this.active = null
-    stopAgyProcessTree(session.child)
+    session.stop()
   }
 }

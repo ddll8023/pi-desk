@@ -217,7 +217,11 @@ export class AntigravityManager {
     if (cli.state !== 'ready' || cli.command === null) {
       return this.cliNotReadyError(cli)
     }
-    return this.loginRunner.start(cli.command)
+    return await this.loginRunner.start(cli.command)
+  }
+
+  submitLoginCode(sessionId: string, codeOrUrl: string): AntigravityResult<null> {
+    return this.loginRunner.submitCode(sessionId, codeOrUrl)
   }
 
   cancelLogin(sessionId: string): AntigravityResult<null> {

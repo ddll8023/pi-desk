@@ -2,7 +2,7 @@
  * 本机官方 `agy` CLI 定位、版本检查与受控子进程执行器。
  *
  * 定位顺序为 `PI_AGY_COMMAND` → `PATH` → 常见平台安装路径（Windows 含 `%LOCALAPPDATA%\agy\bin\agy.exe`）。
- * 活跃集合只登记一次性命令的在途子进程；登录和 ACP 握手各自管理进程生命周期，共用进程树终止函数。
+ * `activeChildren` 只登记 `--version` 等本地只读探测进程；`/usage` 与登录统一经联网隔离启动器交接并由各自生命周期回收。
  */
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
@@ -30,6 +30,7 @@ export interface AgyCommandRunResult {
   readonly stderr: string
   readonly timedOut: boolean
   readonly aborted: boolean
+  readonly sandboxUnavailable?: boolean
 }
 
 const activeChildren = new Set<ChildProcess>()
@@ -241,18 +242,78 @@ export async function probeAgyCli(): Promise<AgyCliProbe> {
   }
 }
 
-/** 执行只读额度查询：`agy -p /usage --output-format json`。 */
-export function runAgyUsage(command: string, signal?: AbortSignal): Promise<AgyCommandRunResult> {
-  return runAgyCommand(command, ['-p', '/usage', '--output-format', 'json'], USAGE_TIMEOUT_MS, signal)
-}
+/** 执行隔离内只读额度查询：`agy -p /usage --output-format json`。 */
+export async function runAgyUsage(command: string, signal?: AbortSignal): Promise<AgyCommandRunResult> {
+  if (signal?.aborted) {
+    return { exitCode: null, stdout: '', stderr: '', timedOut: false, aborted: true }
+  }
+  const { launchIsolatedAgy } = await import('./acp-client')
+  const launched = await launchIsolatedAgy(command, 'usage', { stdin: 'ignore', signal })
+  if (!launched.ok) {
+    if (signal?.aborted) {
+      return { exitCode: null, stdout: '', stderr: '', timedOut: false, aborted: true }
+    }
+    return {
+      exitCode: null,
+      stdout: '',
+      stderr: launched.reason === 'sandbox-unavailable' ? '隔离启动器不可用，无法执行 Antigravity 额度查询。' : '',
+      timedOut: false,
+      aborted: false,
+      sandboxUnavailable: launched.reason === 'sandbox-unavailable'
+    }
+  }
 
-/** 启动交互式授权进程：`agy acp --login`。 */
-export function spawnAgyLogin(command: string): ChildProcess {
-  return spawn(command, ['acp', '--login'], {
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: process.platform !== 'win32',
-    windowsHide: true,
-    shell: needsShellWrapper(command)
+  const { child, stop } = launched
+  return new Promise((resolvePromise) => {
+    const stdoutDecoder = new StringDecoder('utf8')
+    const stderrDecoder = new StringDecoder('utf8')
+    let stdout = ''
+    let stderr = ''
+    let outputBytes = 0
+    let timedOut = false
+    let aborted = false
+    let settled = false
+
+    const finish = (exitCode: number | null): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      stdout += stdoutDecoder.end()
+      stderr += stderrDecoder.end()
+      resolvePromise({ exitCode, stdout, stderr, timedOut, aborted })
+    }
+
+    const onAbort = (): void => {
+      aborted = true
+      stop()
+    }
+
+    const timer = setTimeout(() => {
+      timedOut = true
+      stop()
+    }, USAGE_TIMEOUT_MS)
+    signal?.addEventListener('abort', onAbort, { once: true })
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      outputBytes += chunk.length
+      if (outputBytes > MAX_OUTPUT_BYTES) {
+        stop()
+        return
+      }
+      stdout += stdoutDecoder.write(chunk)
+    })
+    child.stderr.on('data', (chunk: Buffer) => {
+      outputBytes += chunk.length
+      if (outputBytes > MAX_OUTPUT_BYTES) {
+        stop()
+        return
+      }
+      stderr += stderrDecoder.write(chunk)
+    })
+    child.once('error', () => finish(null))
+    child.once('close', code => finish(code))
+    child.stdout.resume()
   })
 }
 

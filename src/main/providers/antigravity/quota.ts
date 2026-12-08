@@ -13,7 +13,7 @@ import { runAgyUsage } from './agy-cli'
 
 const QUOTA_CACHE_TTL_MS = 60_000
 
-const NOT_LOGGED_IN_PATTERN = /(not\s+logged\s+in|not\s+authenticated|unauthenticated|unauthorized|please\s+(?:log\s*in|sign\s*in|authenticate)|run\s+`?agy(?:\s+acp)?\s+--login|no\s+credentials|login\s+required)/i
+const NOT_LOGGED_IN_PATTERN = /(not\s+logged\s+in|not\s+authenticated|unauthenticated|unauthorized|authentication\s+required|visit\s+the\s+url\s+to\s+log\s+in|please\s+(?:log\s*in|sign\s*in|authenticate)|run\s+`?agy(?:\s+acp)?\s+--login|no\s+credentials|login\s+required)/i
 
 export type QuotaReadOutcome =
   | { readonly ok: true; readonly data: AntigravityQuotaView }

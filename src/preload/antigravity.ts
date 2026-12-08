@@ -11,6 +11,7 @@ import {
   ANTIGRAVITY_LOGIN_DONE_EVENT,
   ANTIGRAVITY_LOGIN_OUTPUT_EVENT,
   ANTIGRAVITY_LOGIN_START_CHANNEL,
+  ANTIGRAVITY_LOGIN_SUBMIT_CODE_CHANNEL,
   ANTIGRAVITY_QUOTA_CHANNEL,
   ANTIGRAVITY_STATUS_CHANNEL,
   isAntigravityAcpDiagnosticView,
@@ -18,6 +19,7 @@ import {
   isAntigravityLoginDoneEvent,
   isAntigravityLoginOutputEvent,
   isAntigravityLoginStartPayload,
+  isAntigravityLoginSubmitCodeRequest,
   isAntigravityNull,
   isAntigravityQuotaView,
   isAntigravityResult,
@@ -96,6 +98,19 @@ export const antigravityApi: AntigravityApi = {
       undefined,
       isAntigravityLoginStartPayload,
       '桌面接口返回了无法识别的 Antigravity 登录会话。'
+    )
+  },
+
+  async submitAntigravityLoginCode(sessionId: string, codeOrUrl: string): Promise<AntigravityResult<null>> {
+    const payload = { sessionId, codeOrUrl }
+    if (!isAntigravityLoginSubmitCodeRequest(payload)) {
+      return { ok: false, error: { code: 'INVALID_REQUEST', message: '请输入有效的单行授权码或回调链接。' } }
+    }
+    return invokeChecked(
+      ANTIGRAVITY_LOGIN_SUBMIT_CODE_CHANNEL,
+      payload,
+      isAntigravityNull,
+      '桌面接口返回了无法识别的提交结果。'
     )
   },
 
