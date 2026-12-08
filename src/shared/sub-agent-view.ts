@@ -51,6 +51,12 @@ export interface SubAgentView {
   readonly phase: SubAgentPhase
   readonly startedAt: number | null
   readonly endedAt: number | null
+  /**
+   * 子代理最近一次真实事件的时刻（本机时钟）：流式增量、工具开始/结束与消息结束都算。
+   * 供界面把「父代理在等子进程」与「子代理确实没有输出」分开——运行中没有工具事件时，
+   * 只有它能证明子代理仍在推进。历史记录早于本字段，缺失时归一为 null。
+   */
+  readonly lastEventAt: number | null
   /** 最近若干条活动，按发生顺序；超出上限的部分只体现为 `activityTotal`。 */
   readonly activities: readonly SubAgentActivity[]
   /** 真实活动总数；必须给出，缺失时视为载荷不合规。 */
@@ -179,13 +185,15 @@ function parseUsage(value: unknown): SubAgentUsage | null {
  */
 export function parseSubAgentView(value: unknown): SubAgentView | null {
   if (!isRecord(value)) return null
-  const { taskId, taskType, objective, phase, startedAt, endedAt, activities, activityTotal,
+  const { taskId, taskType, objective, phase, startedAt, endedAt, lastEventAt, activities, activityTotal,
     transcript, transcriptTotal, usage, summary, errorCode, errorMessage, pending, writes } = value
   if (!isText(taskId, SUB_AGENT_VIEW_LIMITS.taskId)) return null
   if (typeof taskType !== 'string' || !(TASK_TYPES as readonly string[]).includes(taskType)) return null
   if (!isText(objective, SUB_AGENT_VIEW_LIMITS.objective)) return null
   if (typeof phase !== 'string' || !(PHASES as readonly string[]).includes(phase)) return null
   if (!isTimestampOrNull(startedAt) || !isTimestampOrNull(endedAt)) return null
+  // 旧快照没有该字段：缺失按 null 归一，不能因此丢掉整份执行记录；给了就必须是合法时刻。
+  if (lastEventAt !== undefined && !isTimestampOrNull(lastEventAt)) return null
   if (!Array.isArray(activities) || activities.length > SUB_AGENT_VIEW_LIMITS.activity) return null
   const parsedActivities: SubAgentActivity[] = []
   for (const item of activities) {
@@ -219,6 +227,7 @@ export function parseSubAgentView(value: unknown): SubAgentView | null {
     phase: phase as SubAgentPhase,
     startedAt,
     endedAt,
+    lastEventAt: typeof lastEventAt === 'number' ? lastEventAt : null,
     activities: parsedActivities,
     activityTotal: activityTotal as number,
     transcript: parsedTranscript,

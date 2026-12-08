@@ -2,7 +2,7 @@
  * 会话实时运行阶段与 Thinking 意图摘要派生。
  *
  * 纯展示层计算，不修改跨进程协议，也不改变会话控制流：
- * 1. 基于当前轮消息块、`runtimeStore.tools`（按 `toolCallId` 关联运行中工具）、压缩状态、扩展弹窗等待态与末次活动时间，细化 `isStreaming` 为具体阶段；
+ * 1. 基于当前轮消息块、`runtimeStore.tools`（按 `toolCallId` 关联运行中工具，含委派工具的子任务活动计数与最近事件时刻）、压缩状态、扩展弹窗等待态与末次活动时间，细化 `isStreaming` 为具体阶段；
  * 2. 在本地零 Token 提取英文 Thinking 的一句中文意图摘要，不改写原始思考正文；
  * 3. 复用 `useTickingNow` 共享刻度与当前轮 `turn?.startedAt` 基准，并在 `conversationKey` 切换时隔离计时与完成窗口。
  */
@@ -196,19 +196,30 @@ export function useSessionLiveStatus(): ComputedRef<LiveStatusView> {
     const toolList = tools.value
     let runningCount = 0
     let runningTextLen = 0
+    // 子代理进度不进主会话消息流，只体现在运行中委派工具的 `subAgents` 快照里。
+    // 不单独计入时，子代理连续调用同类工具（note 文本长度不变）或长思考都会被误判为停滞。
+    let subAgentActivity = 0
+    let subAgentTranscript = 0
+    // 长思考期间既无工具事件也无叙述，只有 `lastEventAt` 在前进，是唯一的推进证据。
+    let subAgentEventAt = 0
     for (const tool of toolList) {
-      if (tool.phase === 'running') {
-        runningCount += 1
-        runningTextLen += tool.text.length
+      if (tool.phase !== 'running') continue
+      runningCount += 1
+      runningTextLen += tool.text.length
+      for (const agent of tool.subAgents) {
+        subAgentActivity += agent.activityTotal
+        subAgentTranscript += agent.transcriptTotal
+        if (agent.lastEventAt !== null) subAgentEventAt = Math.max(subAgentEventAt, agent.lastEventAt)
       }
     }
-    if (!last) return `0:${toolList.length}:${runningCount}:${runningTextLen}`
+    const agentPart = `:${subAgentActivity}:${subAgentTranscript}:${subAgentEventAt}`
+    if (!last) return `0:${toolList.length}:${runningCount}:${runningTextLen}${agentPart}`
     if (last.role !== 'assistant') {
-      return `${list.length}:${last.id}:${last.role}:${toolList.length}:${runningCount}:${runningTextLen}`
+      return `${list.length}:${last.id}:${last.role}:${toolList.length}:${runningCount}:${runningTextLen}${agentPart}`
     }
     const lastBlock = last.blocks[last.blocks.length - 1]
     const blockLen = lastBlock !== undefined && 'text' in lastBlock ? lastBlock.text.length : 0
-    return `${list.length}:${last.id}:${last.blocks.length}:${blockLen}:${toolList.length}:${runningCount}:${runningTextLen}`
+    return `${list.length}:${last.id}:${last.blocks.length}:${blockLen}:${toolList.length}:${runningCount}:${runningTextLen}${agentPart}`
   })
 
   watch([conversationKey, isStreaming], ([nextKey, active], prev) => {

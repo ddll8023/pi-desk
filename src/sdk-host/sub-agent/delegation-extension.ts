@@ -98,6 +98,12 @@ const WRITE_SCOPE_SCHEMA = Type.Array(Type.String({ minLength: 1, maxLength: SUB
 const FORCE_KILL_GRACE_MS = 2_000
 /** 强杀后等 stdio 关闭的时间；仍不关闭就按已终止收敛，避免任务永远停在执行中。 */
 const CLOSE_SETTLE_GRACE_MS = 5_000
+/**
+ * 静默事件的心跳间隔：模型流式增量这类高频事件不逐次推送，但至少按此节拍把
+ * 「子代理最近事件时刻」送到渲染层，供其区分「父代理在等子进程」与「子代理卡死」。
+ * 必须显著小于渲染层停滞阈值（`live-status.ts` 的 `STALL_THRESHOLD_MS`）。
+ */
+const PROGRESS_HEARTBEAT_MS = 5_000
 /** 批内并发上限：并发子进程等于并发模型请求，过多容易触发供应商限流。 */
 const BATCH_CONCURRENCY = 3
 /** 一次委派允许的子任务数；与渲染端批次契约上限一致。 */
@@ -399,8 +405,14 @@ class AgentTrace {
   private aborted = false
   /** 实际发生的写入目标（去重、有上限）；只记工具参数里的真实路径。 */
   private readonly writes: string[] = []
+  /**
+   * 最近一次真实事件的时刻（本机时钟）。任何子进程事件都算，包括 `message_update`
+   * 的流式增量：模型长思考期间没有工具事件，只有它能证明子代理仍在推进。
+   */
+  private lastEventAt = Date.now()
 
   consume(event: Record<string, unknown>): void {
+    this.lastEventAt = Date.now()
     if (event.type === 'tool_execution_start') {
       const id = typeof event.toolCallId === 'string' ? event.toolCallId : null
       const activity: TraceActivity = {
@@ -480,6 +492,11 @@ class AgentTrace {
     return this.aborted
   }
 
+  /** 最近事件时刻；委派工具运行中，渲染层据此判断子代理是否仍在推进。 */
+  get recentEventAt(): number {
+    return this.lastEventAt
+  }
+
   /** 已发生的写入目标：超时等无结论路径据此告知主代理文件可能已经被改。 */
   get writtenFiles(): readonly string[] {
     return this.writes
@@ -505,6 +522,7 @@ class AgentTrace {
       phase,
       startedAt: this.startedAt,
       endedAt: terminal ? Date.now() : null,
+      lastEventAt: this.lastEventAt,
       activities: this.activities.map(item => ({ ...item })),
       activityTotal: this.total,
       transcript,
@@ -1081,6 +1099,18 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         const workerEnvExtra = documentTask
           ? { PI_SUB_AGENT_WRITE_SCOPE: JSON.stringify(toAbsoluteScope(ctx.cwd, spec.writeScope)) }
           : undefined
+        /**
+         * 静默事件（模型流式增量等）不逐次推送，按 `PROGRESS_HEARTBEAT_MS` 节拍补一次心跳。
+         * note 文本不随心跳变化，渲染层靠快照里的 `lastEventAt` 前进来判定子代理仍在推进；
+         * 子代理真的没有事件时不会发心跳，停滞提醒仍然成立。
+         */
+        let lastHeartbeatAt = 0
+        const publishHeartbeat = (): void => {
+          const now = Date.now()
+          if (now - lastHeartbeatAt < PROGRESS_HEARTBEAT_MS) return
+          lastHeartbeatAt = now
+          publish()
+        }
         const worker = startWorker(config.entryPath, workerArgs,
           ctx.cwd, profile.timeoutMs, signal,
           note => onUpdate?.({ content: [{ type: 'text', text: note.slice(0, 300) }], details: { subAgents: [] } }),
@@ -1088,7 +1118,13 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
             trace.consume(event)
             // 叙述在 message_end 才成形：也要推一次，否则执行中的对话要等到下一次工具调用才刷新。
             if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end'
-              || event.type === 'message_end') publish()
+              || event.type === 'message_end') {
+              // 真实活动按事件即时推送，同时抬高心跳基准，避免紧接着再补一次。
+              lastHeartbeatAt = Date.now()
+              publish()
+              return
+            }
+            publishHeartbeat()
           },
           () => { state.phase = 'cancelling'; publish() },
           workerEnvExtra)
