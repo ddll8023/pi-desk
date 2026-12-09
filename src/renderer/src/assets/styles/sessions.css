@@ -101,27 +101,12 @@
     gap: 0.375rem;
     min-width: 0;
   }
-/* ＋ 菜单：一级分类行 + 二级面板（执行模式 / 专家团队 / 技能 / 常用消息），整块不滚动，只有面板内列表自己滚动。
+/* ＋ 菜单：一级分类行 + 二级面板（技能 / 常用消息），整块不滚动，只有面板内列表自己滚动。
      浮层以触发键为基准展开；选择器带上坞前缀，才盖住 ui.css 里后引入的 .dialog-popover（方向与宽度都从那里接管）。 */
 .prompt-composer-plus {
     position: relative;
     flex: none;
   }
-/* 专家失效行：用警示色——它意味着当前这一轮的角色定义没进去。 */
-.prompt-expert-stale {
-    @apply mb-1.5 text-2xs;
-    color: var(--color-desk-warning);
-  }
-/* 当前专家徽标：坞内一行小字，说明这次会话注入的是哪个角色；失效态只换警示色，
-     后果与换专家的前提由上方说明行承担，颜色不是唯一通道。 */
-.prompt-expert-chip {
-    @apply mb-1 text-2xs;
-    color: var(--color-desk-muted);
-  }
-.prompt-expert-chip.is-stale {
-    color: var(--color-desk-warning);
-  }
-
 /* 待办清单面板：贴在坞上方的窄条，条目多时只在自己内部滚动，不抬高输入行。 */
 .prompt-todo {
     @apply mb-1.5 flex flex-col gap-1 rounded-desk-md border px-2 py-1.5;
@@ -307,7 +292,7 @@
     padding: 0.25rem;
     border-left: 1px solid var(--color-desk-line);
   }
-/* 面板内的提示行：专家读写失败等，用危险色说明当前面板为什么不可用。 */
+/* 面板内的提示行：清单读取失败等，用危险色说明当前面板为什么不可用。 */
 .prompt-composer-plus-panel-note {
     @apply m-0 px-2 py-1 text-2xs;
     color: var(--color-desk-danger);

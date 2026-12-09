@@ -1,4 +1,4 @@
-/** 作为渲染端会话列表、打开、重新加载、删除、历史读取与专家清单的调用入口，把桥接缺失与通信异常转换为安全的展示结果。专家绑定由主进程打开链写入，页面不负责回写。 */
+/** 作为渲染端会话列表、打开、重新加载、删除与历史读取的调用入口，把桥接缺失与通信异常转换为安全的展示结果。 */
 import type { HistoryQuery } from '../../../../shared/runtime-api'
 import type {
   SessionDeleteRequest,
@@ -10,7 +10,6 @@ import type {
   SessionOpenResult,
   SessionHistoryRequest,
   SessionHistoryResult,
-  SessionExpertsResult
 } from '../../../../shared/session-api'
 
 function unavailable(): { ok: false; error: SessionError } {
@@ -89,9 +88,7 @@ export async function openSession(
   projectPath: string,
   sessionId: string | null,
   allowInterrupt: boolean,
-  workspaceId?: string | null,
-  expertId?: string | null,
-  teamId?: string | null
+  workspaceId?: string | null
 ): Promise<SessionOpenResult> {
   const bridge = window.desktop
   if (!bridge || typeof bridge.openSession !== 'function') return unavailable()
@@ -100,22 +97,9 @@ export async function openSession(
       projectPath,
       sessionId,
       allowInterrupt,
-      ...(workspaceId ? { workspaceId } : {}),
-      ...(expertId ? { expertId } : {}),
-      ...(teamId ? { teamId } : {})
+      ...(workspaceId ? { workspaceId } : {})
     }
     return await bridge.openSession(request)
-  } catch (error) {
-    return callFailed(error)
-  }
-}
-
-/** 读取可用专家清单与加载诊断；不打开会话，也不启动宿主。 */
-export async function listSessionExperts(): Promise<SessionExpertsResult> {
-  const bridge = window.desktop
-  if (!bridge || typeof bridge.listSessionExperts !== 'function') return unavailable()
-  try {
-    return await bridge.listSessionExperts()
   } catch (error) {
     return callFailed(error)
   }

@@ -161,7 +161,6 @@
 
 - 会话、投影、用量、卡片：`docs/modules/sessions-chat.md`；实现见 `src/main/sessions/`、`src/sdk-host/`、`src/main/usage/`
 - 子代理：`docs/modules/sub-agent.md`；实现见 `src/sdk-host/sub-agent/delegation-extension.ts`、`write-guard.ts`
-- 专家与专家团：`docs/modules/experts.md`；实现见 `src/sdk-host/{expert-role,expert-capability,team-*}.ts`
 - 门禁：`docs/modules/skill-guard.md`；实现见 `resources/agent/extensions/skill-guard/`
 - 记忆：`docs/modules/memory.md`；实现见 `src/main/memory/`、`src/sdk-host/memory/`
 - 内置浏览器与工作区：`docs/modules/workspace-tabs.md`；实现见 `src/main/browser/element-picker.ts`、`src/renderer/src/browser/`

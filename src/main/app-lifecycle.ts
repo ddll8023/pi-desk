@@ -45,7 +45,7 @@ import { registerAppInfoHandler, registerOpenExternalUrlHandler } from './shell/
 import { registerBrowserHandlers } from './browser/ipc'
 import { registerProjectHandlers } from './projects/ipc'
 import { registerSessionHandlers, registerSessionRunHandlers } from './sessions/ipc'
-import { pruneOrphanTeamSessions } from './sessions/team-sessions'
+import { cleanupLegacyExpertData } from './agent-home/legacy-expert-cleanup'
 import { registerExtensionUiHandlers } from './sessions/extension-ui-ipc'
 import { registerRuntimeHandlers } from './sessions/runtime-ipc'
 import { registerResourceHandlers } from './resources/ipc'
@@ -231,18 +231,15 @@ export async function startApplication(): Promise<void> {
   // 失败仅记录日志并保留旧 ID 供下次启动重试，不阻断启动。
   await alignProjectIdentities(configStore)
   await createWindow(pageUrl)
-  // 孤儿成员会话核对：根会话已不在的成员目录无法从界面进入，启动后低频跑一次清掉。
+  // 已移除模块的旧数据清理：专家定义、团队定义、成员会话目录与默认能力基线移入系统废纸篓。
   // 延迟执行避开首屏；失败只记日志，不影响启动。
   setTimeout(() => {
-    void pruneOrphanTeamSessions({
-      forgetSessions: rootSessionId => configStore.forgetTeamSessionsByRoot(rootSessionId),
-      forgetTeam: rootSessionId => configStore.forgetSessionTeamById(rootSessionId)
-    }).then(result => {
+    void cleanupLegacyExpertData().then(result => {
       if (result.removed > 0 || result.failed > 0) {
-        console.warn(`[team-sessions] 孤儿成员会话清理：移除 ${result.removed}，失败 ${result.failed}`)
+        console.warn(`[legacy-expert-cleanup] 旧专家数据清理：移除 ${result.removed}，失败 ${result.failed}`)
       }
     }).catch(error => {
-      console.warn('[team-sessions] 孤儿成员会话清理失败：', error)
+      console.warn('[legacy-expert-cleanup] 旧专家数据清理失败：', error)
     })
   }, 15_000)
   // 窗口已创建后再开始检查：它只影响页面上的提示，不参与启动编排。

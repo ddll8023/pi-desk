@@ -318,11 +318,9 @@ export class MemoryRuntime {
     if (state) { state.closed = true; state.controller.abort(); clearBackground(state) }
   }
 
-  /** 停用原因来自宿主派生：执行模式关闭时不要说成用户停用，否则会引到错误的恢复动作。 */
+  /** 停用原因是用户开关：恢复动作只有一条，不区分成因。 */
   private disabledMessage(): string {
-    return this.config.hostDisabledByMode
-      ? '本次会话按执行模式关闭了记忆；切到标准模式后新建会话，或由用户在设置里开启'
-      : '记忆已停用；先由用户明确恢复记忆'
+    return '记忆已停用；先由用户明确恢复记忆'
   }
 
   /** 记录本会话已读原文但未标注的 ID：去重保序，供 memory_read 回执的读后提醒使用。 */
@@ -380,7 +378,7 @@ export class MemoryRuntime {
   status(ctx: ExtensionContext): JsonObject {
     const state = this.state(ctx)
     return { enabled: state.enabled && !state.closed, global_enabled: this.config.hostEnabled,
-      disabled_by: state.enabled && !state.closed ? null : (this.config.hostDisabledByMode ? 'execution-mode' : 'user'),
+      disabled_by: state.enabled && !state.closed ? null : 'user',
       session_enabled: state.sessionEnabled,
       memory_scope: 'global', session_id: state.sessionId,
       store: this.engine.store,
@@ -591,11 +589,9 @@ export class MemoryRuntime {
     return `${label}本次未注入：装配失败；${hint}`
   }
 
-  /** 停用成因与 `/memory status` 的 `disabled_by` 一致，不把执行模式关闭说成用户关闭。 */
+  /** 停用成因与 `/memory status` 的 `disabled_by` 一致。 */
   private disabledReason(): string {
-    return this.config.hostDisabledByMode
-      ? '本会话按执行模式（快速模式）关闭了记忆，disabled_by=execution-mode'
-      : '记忆开关处于关闭状态，disabled_by=user（可能与配置读取失败不可区分）'
+    return '记忆开关处于关闭状态，disabled_by=user（可能与配置读取失败不可区分）'
   }
 
   /**
@@ -906,7 +902,7 @@ export function statusSummary(data: JsonObject): string {
   const enabled = data.enabled === true
   const head = enabled
     ? `记忆 已启用（${data.global_enabled === true ? '全局开启' : '全局关闭'} · ${data.session_enabled === true ? '会话内开启' : '会话内关闭'}）`
-    : `记忆 已停用（${data.disabled_by === 'execution-mode' ? '执行模式' : data.disabled_by === 'user' ? '用户开关' : '原因未说明'}）`
+    : `记忆 已停用（${data.disabled_by === 'user' ? '用户开关' : '原因未说明'}）`
   const store = typeof data.store === 'string' ? data.store.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : '库路径未知'
   const python = typeof data.python_version === 'string' ? ` · Python ${data.python_version}` : ''
   const revision = typeof data.config_revision === 'number' ? ` · 配置版本 ${data.config_revision}` : ''

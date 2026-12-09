@@ -24,8 +24,6 @@ export interface MemoryConfig {
   managed: boolean
   /** 全局启用开关；桌面缺省关闭，独立 CLI 缺省开启。 */
   hostEnabled: boolean
-  /** 宿主按执行模式关闭；此时 hostEnabled 为 false，但用户开关并未改动。 */
-  hostDisabledByMode: boolean
   /** 受管运行环境是否完整可用；不可用时读取与保存都明确失败，不回退其他解释器。 */
   available: boolean
   unavailableReason: string | null
@@ -116,7 +114,7 @@ export async function loadConfig(host?: ManagedHostConfig): Promise<MemoryConfig
 
   if (host !== undefined) {
     return { python: '', engine: '', store: '', profileDomains,
-      revision: host.revision, managed: true, hostEnabled: host.enabled, hostDisabledByMode: host.disabledByMode,
+      revision: host.revision, managed: true, hostEnabled: host.enabled,
       available: host.available,
       unavailableReason: host.error, api: host.api, tzdata: null, pythonVersion: null,
       timezoneVersion: null, projects: host.projects,
@@ -124,7 +122,7 @@ export async function loadConfig(host?: ManagedHostConfig): Promise<MemoryConfig
   }
 
   return { python: '', engine: '', store: '', profileDomains,
-    revision: 0, managed: false, hostEnabled: true, hostDisabledByMode: false, available: false,
+    revision: 0, managed: false, hostEnabled: true, available: false,
     unavailableReason: '记忆连接未配置', api: null, tzdata: null, pythonVersion: null,
     timezoneVersion: null, projects: [], projectsUnavailable: false, sessions: null }
 }

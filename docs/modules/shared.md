@@ -14,7 +14,7 @@
 | `src/main/services.ts` | 主进程业务实例的唯一装配处（配置、项目、信任、会话、任务工作区、终端、供应商、资源、更新、记忆、Git 清理、用量统计、手机访问） |
 | `src/main/ipc/dispatch.ts` | IPC 注册包装、调用者校验、有界标识与 MCP 服务器名校验 |
 | `src/preload/index.ts` | 只合并各域 Api 并暴露 `window.desktop`，不含 channel 调用与校验 |
-| `src/preload/*.ts`（域文件） | 按业务域各一个文件（`desktop`、`projects`、`sessions`、`runtime`、`terminal`、`git`、`worktree`、`git-cleanup`、`preferences`、`providers`、`updates`、`trust`、`extension-ui`、`memory`、`lan-remote`、`browser`、`plugins`、`usage-stats`、`agent-home`、`experts`、`teams`），各自承载固定 channel 调用、声明字段载荷重建、响应与事件校验、订阅释放 |
+| `src/preload/*.ts`（域文件） | 按业务域各一个文件（`desktop`、`projects`、`sessions`、`runtime`、`terminal`、`git`、`worktree`、`git-cleanup`、`preferences`、`providers`、`updates`、`trust`、`extension-ui`、`memory`、`lan-remote`、`browser`、`plugins`、`usage-stats`、`agent-home`），各自承载固定 channel 调用、声明字段载荷重建、响应与事件校验、订阅释放 |
 | `src/renderer/src/App.vue` | 页面组合根：只装配外壳骨架、弹层宿主与启动编排 |
 | `src/renderer/src/shell/components/AppShell.vue` | 布局骨架：顶部栏、侧栏与窄窗遮罩、工作区槽、右侧面板；持有窄窗与侧栏开合状态 |
 | `src/renderer/src/shell/components/WorkspaceView.vue` | 工作区：标签条、操作失败提示、对话／终端／文件／浏览器面板层与空态；核对浏览器批注来源与目标，切换后交由输入坞合并草稿 |
@@ -83,8 +83,7 @@
 | `src/shared-process/process-tree-termination.ts` | 跨平台进程树终止 | 受管入口、资源探测、认证及终端守护进程 |
 | `src/shared-process/runtime.ts` | SDK 发布目录布局、当前版本指针、SDK 入口解析、动态加载及自带版本回退 | 主进程运行时解析、SDK 宿主、认证、CLI、版本检查、安装入口 |
 | `src/shared-process/agent-resources.ts` | 产品 Agent 资源固定布局、清单读取与内容指纹、组件摘要 | 主进程资源目录定位、SDK 宿主的产品资源装配 |
-| `src/shared-process/expert-definitions.ts` | 专家定义解析、内置与自定义两来源合并、身份冲突与技能／MCP／工具引用诊断；提供清单条目到内置入口的映射、技能目录标识列举，以及技能、MCP 与工具三类维度在默认基线上加减得到生效范围的计算（字段契约见 `src/shared/expert-capability.ts`）；`writeScope` 按三态解析（不写声明＝不限制、空列表＝只读、列表＝白名单），非法项忽略并产出 `write-scope-invalid` 诊断 | 主进程专家清单、能力候选与 SDK 宿主的角色段与服务范围计算 |
-| `src/shared-process/memory-runtime.ts` | 桌面记忆宿主配置（version 4，含服务器连接）的受限校验与序列化 | 主进程记忆管理器、SDK 宿主的配置注入与回写 |
+| `src/shared-process/memory-runtime.ts` | 桌面记忆宿主配置（version 5，含服务器连接）的受限校验与序列化 | 主进程记忆管理器、SDK 宿主的配置注入与回写 |
 | `src/shared-process/memory-token.ts` | 记忆服务器访问令牌的用户级位置与 `600` 写入（与 memory-manager 桥共用同一文件，无删除入口） | 桌面配置的地址保存与令牌读取 |
 
 表内前四行位于 `src/main/shared/`，其余位于 `src/shared-process/`。`runtime.ts` 与 `src/entries/runtime-install/index.ts` 不是同一职责：前者本身不下载、不安装，只维护发布目录布局与当前版本指针。
@@ -112,7 +111,7 @@
 | `src/renderer/src/ui/AppSegmented.vue` | ≤4 项短标签的分段单选（单选组键位、roving tabindex）；阅读字号与记忆候选状态共用 |
 | `src/renderer/src/ui/AppRadioGroup.vue` | 卡片式单选组：`radiogroup` 与 `radio` 语义、roving tabindex、方向键移动即选中、`Home/End` 跳首尾；每项可带一行说明；认证流程的选项选择消费 |
 | `src/renderer/src/ui/AlertDialog.vue` | 不可逆操作前的二次确认：`role="alertdialog"`、默认焦点在取消侧、遮罩点击拦截并给抖动反馈、说明与详情经 `aria-describedby` 关联；应用外壳、任务工作区横幅、聊天输入坞、文件编辑、文件树、Git、供应商、资源、终端设置、局域网与快捷命令消费 |
-| `src/renderer/src/ui/use-dialog-focus.ts` | 弹窗焦点底座：`Tab` 在弹层内循环、初始聚焦、关闭归还触发元素与背景 `inert`；信任、更新提示、用量、扩展对话、记忆注入、成员与子代理、专家与团队编辑、供应商编辑与认证流程、记忆资产查看与画像／风格编辑、快捷命令弹窗消费 |
+| `src/renderer/src/ui/use-dialog-focus.ts` | 弹窗焦点底座：`Tab` 在弹层内循环、初始聚焦、关闭归还触发元素与背景 `inert`；信任、更新提示、用量、扩展对话、记忆注入、子代理、供应商编辑与认证流程、记忆资产查看与画像／风格编辑、快捷命令与子代理弹窗消费 |
 | `src/renderer/src/ui/anchored-popup.ts` | 浮层定位与生命周期；标签、菜单、文件编辑、Git、侧栏、基础选择器与供应商模型选择器消费 |
 | `src/renderer/src/ui/clipboard.ts` | 复制文本与错误结果；聊天、文件、供应商、资源、终端与更新消费 |
 | `src/renderer/src/ui/MarkdownContent.vue` | 安全 Markdown 展示、数学与代码／表格交互；聊天正文的 Thinking、回答与技能正文以及手机网页消息消费 |
@@ -151,7 +150,6 @@
 | `vite.terminal-daemon.config.ts` | `src/terminal-daemon/index.ts` → `out/terminal-daemon/index.cjs`；原生 PTY 与终端依赖保留外部引用 |
 | `vite.lan-mobile.config.ts` | `src/lan-mobile/index.html` → `out/lan-mobile/`；手机网页产物，供手机访问的局域网 HTTP 服务读取 |
 | `electron-builder.yml` | 随包文件、图标、平台发行目标与输出目录；生产依赖随应用分发，Antigravity 隔离启动器仅进入 Windows 包的资源目录 |
-| `scripts/build-antigravity-windows.cjs` | Windows 便携包构建前使用对应架构的 MSVC 与 Windows SDK 编译隔离启动器；不安装工具链，不分发 `agy` |
 | `scripts/start-dev.cmd` | 对应平台的开发启动包装 |
 | `scripts/start-dev.command` | macOS 开发启动包装，可在 Finder 双击运行 |
 | `scripts/package-win.cmd` | 对应平台的便携出包包装 |
@@ -161,7 +159,7 @@
 | `scripts/stage-agent-resources.mjs` | 将 `resources/agent/` 原样暂存到宿主产物旁并生成内容指纹清单 |
 | `scripts/sync-skill-setup.mjs` | 从维护电脑的全局规则生成 pi-skill-setup 的两份规则模板，并清理技能目录 `assets/` 名单外文件；`--check` 只比对不写 |
 | `scripts/fix-node-pty-permissions.mjs` | 修正 PTY 预编译助手执行权限，供开发与发行准备使用 |
-| `resources/agent/` | 门禁与子代理委派扩展、子代理规范文件、专家定义的唯一维护源，构建时原样暂存进宿主产物（记忆是宿主内联实现，见 `src/sdk-host/memory/`） |
+| `resources/agent/` | 门禁与子代理委派扩展、子代理规范文件的唯一维护源，构建时原样暂存进宿主产物（记忆是宿主内联实现，见 `src/sdk-host/memory/`） |
 | `build/icon.svg` | 应用图标源 |
 | `build/icon.ico` | 预生成的发行图标资源 |
 | `licenses/emojibase-MIT.txt` | 对应第三方许可声明 |

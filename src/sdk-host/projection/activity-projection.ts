@@ -28,10 +28,6 @@ import type { ToolArgSummaryEntry, ToolExecution, SkillActivitySource, SessionAc
   SessionFileActivity, SessionSkillActivity, SessionMcpActivity, SessionPluginActivity,
   SessionTurnFiles, SessionPlanList, SessionSourceRef } from '../../shared/runtime-api'
 import { TODO_TOOL_NAME, parseTodoListDetails } from '../todo-list'
-import { TEAM_BOARD_TOOL_NAME, parseTeamBoardDetails } from '../../shared/team-board-api'
-import type { TeamBoard } from '../../shared/team-board-api'
-import { TEAM_MEMBER_RUN_CUSTOM_TYPE, limitTeamMemberRuns, parseTeamMemberRun } from '../../shared/team-run-api'
-import type { TeamMemberRun } from '../../shared/team-run-api'
 import { parseSkillBlock } from '../../shared/user-message-text'
 
 /** 只读取文件内容的工具；其他工具即使读到文件（如 bash）也不猜测它碰了哪个路径。 */
@@ -121,10 +117,6 @@ export interface ActivityCheckpointState {
   readonly currentTurn: string | null
   /** 会话级计划：跨轮保留的最近一次 `todo_write`。 */
   readonly plan: SessionPlanList | null
-  /** 团队任务账本：最近一次 `team_board` 结果；账本跨轮有效，不随新一轮开始清空。 */
-  readonly teamBoard: TeamBoard | null
-  /** 成员轮次记录：宿主写入的观测事实，跨轮有效且只保留最近若干轮。 */
-  readonly teamRuns: readonly TeamMemberRun[]
 }
 
 export interface SessionActivityCache {
@@ -465,11 +457,9 @@ export function createSessionActivityCache(): SessionActivityCache {
         mcp: mcpRows,
         plugins: pluginRows,
         turns: turnRows,
-        // 待办计划与团队账本来自工具结果载荷，不进入工具条目。
+        // 待办计划来自工具结果载荷，不进入工具条目。
         plan: null,
         sources: sources.slice(-SOURCE_ROWS_MAX),
-        teamBoard: null,
-        teamRuns: [],
         fileCount: fileRows.length,
         skillCount: skillRows.length,
         mcpCount: mcpRows.length,
@@ -539,8 +529,6 @@ export class ActivityProjection {
   private plan: SessionPlanList | null = null
   /** 工具调用 ID → 来源参数；与工具条目分存，不扩大工具展示对象。 */
   private sourceByTool = new Map<string, ActivitySourceArg>()
-  private teamBoard: TeamBoard | null = null
-  private teamRuns: TeamMemberRun[] = []
   private evidence = new Set<string>()
   private cache = createSessionActivityCache()
   private incomplete = false
@@ -563,8 +551,6 @@ export class ActivityProjection {
       this.plan = state.plan ?? null
       this.sourceByTool = new Map(state.tools.flatMap(tool => (tool.sourceArg === undefined || tool.sourceArg === null
         ? [] : [[tool.toolCallId, tool.sourceArg] as const])))
-      this.teamBoard = state.teamBoard ?? null
-      this.teamRuns = [...(state.teamRuns ?? [])]
       this.evidence = new Set(state.evidence)
       this.incomplete = state.incomplete
       this.savedState = state
@@ -582,7 +568,6 @@ export class ActivityProjection {
     if (event.type === 'tool_execution_end' && event.isError !== true && event.parentToolCallId === undefined) {
       const details = isRecord(event.result) ? event.result.details : undefined
       this.recordTodos(event.toolName, details, event.toolCallId)
-      this.recordTeamBoard(event.toolName, details)
     }
     this.call(this.liveTools, event.toolCallId, event.toolName, event.args,
       event.type === 'tool_execution_start' ? 'running' : event.isError === true ? 'failed' : 'succeeded')
@@ -623,7 +608,6 @@ export class ActivityProjection {
       if (entry.type === 'message') this.message(entry.id, entry.message)
       if (entry.type === 'custom' && entry.customType === 'skill-guard') this.audit(entry.data)
       // 成员轮次是宿主观测事实：与工具结果同源同重建，不足以重建时丢弃而不是猜测。
-      if (entry.type === 'custom' && entry.customType === TEAM_MEMBER_RUN_CUSTOM_TYPE) this.memberRun(entry.data)
       this.prefixHash = advanceActivityPrefix(this.prefixHash, entry)
       this.prefixLength += 1
       this.savedState = null
@@ -643,8 +627,6 @@ export class ActivityProjection {
     const skills = [...derived.skills, ...this.skills.values()].sort(byCountThenName(item => item.name))
     this.view = { ...derived, skills, skillCount: skills.length,
       plan: this.plan,
-      teamBoard: this.teamBoard,
-      teamRuns: this.teamRuns,
       incomplete: this.incomplete,
       empty: derived.files.length === 0 && skills.length === 0 && derived.mcp.length === 0
         && derived.plugins.length === 0 }
@@ -667,9 +649,7 @@ export class ActivityProjection {
       skills: [...this.skills.values()].map(skill => ({ ...skill })),
       evidence: [...this.evidence], incomplete: this.incomplete,
       currentTurn: this.currentTurn,
-      plan: this.plan,
-      teamBoard: this.teamBoard,
-      teamRuns: this.teamRuns
+      plan: this.plan
     }
     return this.savedState
   }
@@ -683,8 +663,6 @@ export class ActivityProjection {
     this.turnByTool.clear(); this.sourceByTool.clear(); this.currentTurn = null
     this.evidence.clear()
     this.plan = null
-    this.teamBoard = null
-    this.teamRuns = []
     this.cache = createSessionActivityCache()
     this.incomplete = false
     this.savedState = null
@@ -709,7 +687,6 @@ export class ActivityProjection {
       } else if (message.isError === true && this.liveTools.delete(message.toolCallId)) this.dirty = true
       if (message.isError !== true && typeof message.toolName === 'string') {
         this.recordTodos(message.toolName, message.details, message.toolCallId)
-        this.recordTeamBoard(message.toolName, message.details)
       }
     }
     if (message.role === 'toolResult' && isRecord(message.nestedCalls)) {
@@ -747,23 +724,6 @@ export class ActivityProjection {
     const turn = this.turnByTool.get(toolCallId)
     if (turn !== undefined && this.currentTurn !== null && turn !== this.currentTurn) return
     this.plan = { items: parsed.items, turnEntryId: turn ?? this.currentTurn }
-    this.dirty = true
-  }
-
-  /** 团队账本只认本工具的结果，不按轮截断：账本跨轮有效，迟到的旧轮结果也照常采纳。 */
-  private recordTeamBoard(toolName: string, details: unknown): void {
-    if (toolName !== TEAM_BOARD_TOOL_NAME) return
-    const parsed = parseTeamBoardDetails(details)
-    if (parsed === null) return
-    this.teamBoard = { goal: parsed.goal, facts: parsed.facts, items: parsed.items }
-    this.dirty = true
-  }
-
-  /** 成员轮次：只收宿主观测条目，按上限只保留最近的，重建与实时追加走同一入口。 */
-  private memberRun(data: unknown): void {
-    const run = parseTeamMemberRun(data)
-    if (run === null) return
-    this.teamRuns = limitTeamMemberRuns([...this.teamRuns, run])
     this.dirty = true
   }
 

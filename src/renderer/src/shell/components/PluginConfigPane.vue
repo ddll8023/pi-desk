@@ -14,11 +14,9 @@ import type { PluginEntryView } from '../../../../shared/plugin-api'
 import FileSettingsSection from '../../editor/components/FileSettingsSection.vue'
 import QuickCommandsSection from '../../preferences/components/QuickCommandsSection.vue'
 import QuickSendSection from '../../preferences/components/QuickSendSection.vue'
-import ExecutionModeSection from '../../preferences/components/ExecutionModeSection.vue'
 import TerminalSettingsSection from '../../workspace/components/TerminalSettingsSection.vue'
 import GitSettingsSection from '../../git/components/GitSettingsSection.vue'
 import LanRemoteSettingsSection from '../../lan-remote/components/LanRemoteSettingsSection.vue'
-import ExpertSettingsSection from '../../experts/components/ExpertSettingsSection.vue'
 import MemorySettingsSection from '../../memory/components/MemorySettingsSection.vue'
 import UsageStatsSection from '../../sessions/components/UsageStatsSection.vue'
 
@@ -45,11 +43,9 @@ const PLUGIN_SETTINGS_VIEWS: Readonly<Record<string, Component>> = {
   terminal: TerminalSettingsSection,
   git: GitSettingsSection,
   'lan-remote': LanRemoteSettingsSection,
-  experts: ExpertSettingsSection,
   memory: MemorySettingsSection,
   usage: UsageStatsSection,
   'quick-send': QuickSendSection,
-  'execution-mode': ExecutionModeSection,
 }
 
 const settingsView = computed<Component | null>(() => (
@@ -61,7 +57,7 @@ const settingsView = computed<Component | null>(() => (
 <template>
   <div
     class="plugin-pane"
-    :class="{ 'plugin-pane--compact': ['files', 'terminal', 'git', 'quick-send', 'execution-mode'].includes(pluginId) }"
+    :class="{ 'plugin-pane--compact': ['files', 'terminal', 'git', 'quick-send'].includes(pluginId) }"
   >
     <div v-if="phase === 'error'" class="plugin-pane-notice">
       <p role="alert" class="text-xs text-desk-danger">{{ error ?? '插件清单读取失败。' }}</p>

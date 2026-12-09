@@ -5,9 +5,8 @@ import type { MemoryHostConfiguration } from '../shared-process/memory-runtime'
 import { parseImageAnnotations } from '../shared/image-annotation'
 import type { ImageAnnotationDocument } from '../shared/image-annotation'
 import { isWorkspaceId } from '../shared/workspace-api'
-import { isExpertId } from '../shared/session-api'
-import { isExecutionMode, isSubAgentModelPreference } from '../shared/preferences-api'
-import type { ExecutionMode, SubAgentModelPreference } from '../shared/preferences-api'
+import { isSubAgentModelPreference } from '../shared/preferences-api'
+import type { SubAgentModelPreference } from '../shared/preferences-api'
 import {
   COMPACT_INSTRUCTIONS_MAX_CHARS, RESOURCE_ISSUE_LIMIT,
   isCapabilitiesResult, isMcpCommandResult, isMcpStatusResult, isMemoryInjectionResult, isOutputRate, isProjectionBatch,
@@ -21,11 +20,11 @@ import type {
 } from '../shared/runtime-api'
 
 /**
- * 目标结构新增 `expertId`，旧宿主读到不带它的目标会拒收；协议字段有变更时同步递增版本。
+ * 版本 21 从会话目标移除了执行模式、专家与团队字段；协议字段有变更时同步递增版本。
  * 版本 20 把队列操作收敛到单一查询/重排帧；版本 19 增加运行中排队方式与队列读取帧；
  * 版本 18 在子代理策略中加入默认思考档位和任务覆盖；版本 17 引入子代理模型策略。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 20
+export const SDK_HOST_PROTOCOL_VERSION = 21
 /**
  * 队列撤回只回填文本：条数上限是产出端的宽松余量（宿主另按 QUEUE_DEPTH_MAX 收窄入队深度），
  * 单条上限与主进程 Prompt 字节上限同值，因此宿主产出的合法队列不会被这里判成越界帧。
@@ -66,23 +65,8 @@ export interface SdkSessionTarget {
   readonly sessionFile: string | null
   readonly fileStamp: string | null
   readonly trusted: boolean
-  /**
-   * 执行模式；决定 Skill 集合、记忆注入与记忆工具集，以及是否注册待办门禁。
-   * 不改变文件清单审批与运行授权规则。
-   */
-  readonly mode: ExecutionMode
   /** 新建或重载本会话时固定的子代理模型、思考程度默认值及任务覆盖。 */
   readonly subAgentModelPreference: SubAgentModelPreference
-  /**
-   * 本次会话使用的专家;只影响宿主注入的角色段,不改工具集与权限面。
-   * 主进程已按持久绑定或打开请求解析完毕，宿主不再自行查找。
-   */
-  readonly expertId: string | null
-  /**
-   * 本次会话所属团队；未开团或团队不可开团时为 null。
-   * 团队就绪时 `expertId` 已是它的团长，宿主不再自行推导。
-   */
-  readonly teamId: string | null
   /** 主进程解析的任务执行根；仅为宿主内部启动参数，不接受页面直传。 */
   readonly worktreePath?: string | null
 }
@@ -355,16 +339,13 @@ export function isSdkSessionReference(value: unknown): value is SdkSessionRefere
 export function isSdkSessionTarget(value: unknown): value is SdkSessionTarget {
   if (!isRecord(value) || !isPath(value.projectPath) || !isPath(value.sessionDir)
     || typeof value.trusted !== 'boolean'
-    || !isExecutionMode(value.mode)
     || !isSubAgentModelPreference(value.subAgentModelPreference)) return false
   const targetValid = value.sessionFile === null
     ? value.sessionId === null && value.fileStamp === null
     : isPath(value.sessionFile) && isIdentifier(value.sessionId) && isIdentifier(value.fileStamp)
   const worktreeValid = value.worktreePath === undefined || value.worktreePath === null || isPath(value.worktreePath)
-  const expertValid = value.expertId === null || isExpertId(value.expertId)
-  const teamValid = value.teamId === null || isExpertId(value.teamId)
-  return targetValid && worktreeValid && expertValid && teamValid && isWorkspaceId(value.workspaceId)
-    && hasKeys(value, ['workspaceId', 'projectPath', 'sessionDir', 'sessionId', 'sessionFile', 'fileStamp', 'trusted', 'mode', 'subAgentModelPreference', 'expertId', 'teamId', 'worktreePath'])
+  return targetValid && worktreeValid && isWorkspaceId(value.workspaceId)
+    && hasKeys(value, ['workspaceId', 'projectPath', 'sessionDir', 'sessionId', 'sessionFile', 'fileStamp', 'trusted', 'subAgentModelPreference', 'worktreePath'])
 }
 /** 日志目标只接受绝对路径、会话身份、文件戳与已声明的历史查询；不带信任状态，避免被当成绑定目标。 */
 export function isSdkLogTarget(value: unknown): value is SdkLogTarget {

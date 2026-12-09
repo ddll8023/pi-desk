@@ -4,8 +4,6 @@ import type { RuntimeError } from './status'
 import type { SubAgentView } from '../sub-agent-view'
 import type { PresentCardView } from '../present-card-view'
 import type { ImageAnnotationAttachment } from '../image-annotation'
-import type { TeamBoard } from '../team-board-api'
-import type { TeamMemberRun } from '../team-run-api'
 
 
 /**
@@ -418,16 +416,6 @@ export interface SessionActivity {
   readonly plan: SessionPlanList | null
   /** 来源聚合：会话内抓取过的页面与检索式，随检查点保存；无来源时为空数组。 */
   readonly sources: readonly SessionSourceRef[]
-  /**
-   * 团队任务账本：团队模式根会话里最近一次 `team_board` 的结果；普通会话与非团长成员会话为 null。
-   * 账本跨轮有效，不随新一轮开始清空。
-   */
-  readonly teamBoard: TeamBoard | null
-  /**
-   * 团队成员的轮次记录：宿主在成员一轮结束时写入的观测事实，团长自述不参与。
-   * 按时间先后排列，超过上限时丢最早的；非团队会话为空数组。
-   */
-  readonly teamRuns: readonly TeamMemberRun[]
   readonly empty: boolean
   /** SDK嵌套记录曾省略调用或参数，恢复时无法凭空补全。 */
   readonly incomplete?: boolean

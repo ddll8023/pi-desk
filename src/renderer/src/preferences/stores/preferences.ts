@@ -1,6 +1,6 @@
 /**
  * 保存侧栏与右侧面板的界面偏好（含界面字号、侧栏展开的项目路径与文件树排除规则）、Markdown 默认视图、终端链接打开模式、
- * 快捷发送短语、扩展自动更新开关与执行模式；窗口状态由主进程独占，不保存 Runtime 数据或单个消息块的临时开合状态。
+ * 快捷发送短语与扩展自动更新开关；窗口状态由主进程独占，不保存 Runtime 数据或单个消息块的临时开合状态。
  *
  * 界面偏好是一份整体载荷：折叠状态、主题、界面字号、展开的项目路径、右侧面板开合/宽度/页签、Markdown 默认视图、
  * 终端链接打开模式、文件树排除规则与两个 Git 清理策略一起写入，任一变化都保存当前完整值，避免分字段保存互相覆盖；
@@ -8,7 +8,6 @@
  * 两个 Git 清理策略只是合入弹窗与删除会话时的默认勾选，不代替这两处的确认。
  * 展开的项目路径只记录哪些项目展开过，顺序不参与展示；右侧面板宽度对同一窗口只有一个值，不按项目区分。
  * 自动更新开关默认关，只有用户显式打开后主进程才会在启动检查后自动更新扩展。
- * 执行模式只影响新建会话加载的 Skill 集合，没有「已生效值」需要跟踪：保存后由设置页说明它在下一个会话生效。
  */
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
@@ -23,9 +22,9 @@ import {
   MAX_RIGHT_PANEL_WIDTH,
   MIN_RIGHT_PANEL_WIDTH
 } from '../../../../shared/preferences-api'
-import type { ExecutionMode, PreferencesError, MarkdownDefaultView, RightPanelTab, TerminalLinkOpenMode, UiPreferences, UiTheme } from '../../../../shared/preferences-api'
+import type { PreferencesError, MarkdownDefaultView, RightPanelTab, TerminalLinkOpenMode, UiPreferences, UiTheme } from '../../../../shared/preferences-api'
 import { applyUiFontSize } from '../ui-font'
-import { getAutoUpdate, getExecutionMode, getPreferences, getQuickSend, setAutoUpdate, setExecutionMode, setQuickSend, setUiPreferences } from '../services/preferences'
+import { getAutoUpdate, getPreferences, getQuickSend, setAutoUpdate, setQuickSend, setUiPreferences } from '../services/preferences'
 
 /** 快捷发送短语的保存状态；失败保留原列表并把原因交给设置页展示。 */
 type QuickSendView =
@@ -35,12 +34,6 @@ type QuickSendView =
 
 /** 自动更新开关的保存状态；与短语分开，失败原因只影响这一个控件。 */
 type AutoUpdateView =
-  | { readonly phase: 'idle' }
-  | { readonly phase: 'saving' }
-  | { readonly phase: 'error'; readonly error: PreferencesError }
-
-/** 执行模式的保存状态；失败原因只影响这一个控件。 */
-type ExecutionModeView =
   | { readonly phase: 'idle' }
   | { readonly phase: 'saving' }
   | { readonly phase: 'error'; readonly error: PreferencesError }
@@ -78,11 +71,6 @@ export const usePreferencesStore = defineStore('preferences', () => {
   /** 扩展自动更新开关；读取失败或非法时按关闭处理，不把未知当成已开启。 */
   const extensionAutoUpdate = ref(false)
   const autoUpdateView = ref<AutoUpdateView>({ phase: 'idle' })
-  /** 执行模式；读取失败或非法时按标准处理，与主进程默认口径一致。 */
-  const executionMode = ref<ExecutionMode>('standard')
-  const executionModeView = ref<ExecutionModeView>({ phase: 'idle' })
-  /** 模式是否成功从配置读到；读失败时界面显示的是默认值，设置页据此提示。 */
-  const executionModeLoaded = ref(false)
   /** 首次读取是否已结束；用于侧栏挂载与设置控件启用，读取失败也结束等待。 */
   const ready = ref(false)
   const actionError = ref<PreferencesError | null>(null)
@@ -93,12 +81,11 @@ export const usePreferencesStore = defineStore('preferences', () => {
   async function initialize(): Promise<void> {
     if (ready.value) return
 
-    // 四份偏好互相独立：快捷发送、自动更新与执行模式读取失败不影响侧栏与主题，也不把启动变成阻塞。
-    const [result, quickSend, autoUpdate, executionModeResult] = await Promise.all([
+    // 三份偏好互相独立：快捷发送与自动更新读取失败不影响侧栏与主题，也不把启动变成阻塞。
+    const [result, quickSend, autoUpdate] = await Promise.all([
       getPreferences(),
       getQuickSend(),
-      getAutoUpdate(),
-      getExecutionMode()
+      getAutoUpdate()
     ])
     if (result.ok) {
       sidebarCollapsed.value = result.data.sidebarCollapsed
@@ -119,10 +106,6 @@ export const usePreferencesStore = defineStore('preferences', () => {
     } else actionError.value = result.error
     if (quickSend.ok) quickSendMessages.value = [...quickSend.data.messages]
     if (autoUpdate.ok) extensionAutoUpdate.value = autoUpdate.data.enabled
-    if (executionModeResult.ok) {
-      executionMode.value = executionModeResult.data.mode
-      executionModeLoaded.value = true
-    }
     // 读取失败也结束等待：界面继续使用默认布局，不把偏好读取变成启动阻塞。
     ready.value = true
   }
@@ -407,25 +390,6 @@ export const usePreferencesStore = defineStore('preferences', () => {
     return true
   }
 
-  /**
-   * 保存执行模式：保存成功才用主进程确认后的值覆盖当前值，失败保留原值并暴露错误。
-   * 模式在会话创建期读取，保存本身不改变已打开的会话。
-   */
-  async function saveExecutionMode(mode: ExecutionMode): Promise<boolean> {
-    if (executionModeView.value.phase === 'saving') return false
-
-    executionModeView.value = { phase: 'saving' }
-    const result = await setExecutionMode({ mode })
-    if (!result.ok) {
-      executionModeView.value = { phase: 'error', error: result.error }
-      return false
-    }
-    executionMode.value = result.data.mode
-    executionModeLoaded.value = true
-    executionModeView.value = { phase: 'idle' }
-    return true
-  }
-
   return {
     sidebarCollapsed,
     theme,
@@ -445,9 +409,6 @@ export const usePreferencesStore = defineStore('preferences', () => {
     quickSendView,
     extensionAutoUpdate,
     autoUpdateView,
-    executionMode,
-    executionModeView,
-    executionModeLoaded,
     ready,
     actionError,
     initialize,
@@ -475,6 +436,5 @@ export const usePreferencesStore = defineStore('preferences', () => {
     toggleFileExcludePattern,
     saveQuickSendMessages,
     saveExtensionAutoUpdate,
-    saveExecutionMode
   }
 })

@@ -28,8 +28,6 @@ import { LogHostPool } from './sessions/log-host-pool'
 import { SdkRuntimeBridge } from './sessions/sdk-runtime-bridge'
 import { SessionManager } from './sessions/session-manager'
 import { SessionRunRegistry } from './sessions/session-run-registry'
-import { readExpertCatalog } from './sessions/expert-catalog'
-import { readTeamCatalog } from './sessions/team-catalog'
 import { TerminalManager } from './terminal/terminal-manager'
 import { TrustManager } from './trust/trust-manager'
 import { UpdateChecker } from './updates/update-checker'
@@ -105,8 +103,6 @@ export const sessionManager = new SessionManager({
   projectsTrust: trustManager,
   ownership: sessionRuns,
   workspaces: workspaceManager,
-  // 执行模式在会话创建期读取，决定宿主裁掉哪些 Skill；读失败按标准模式处理。
-  readExecutionMode: async () => (await configStore.readExecutionMode()).mode,
   // 子代理模型策略随会话目标固定；保存后由新建或重新加载的会话读取。
   readSubAgentModelPreference: () => configStore.readSubAgentModelPreference(),
   // 删除会话后是否级联清理工作树，由界面偏好决定；读失败按不清理处理，不自作主张删目录。
@@ -117,28 +113,7 @@ export const sessionManager = new SessionManager({
       return false
     }
   },
-  cleanupSessionWorkspace: (projectPath, sessionId) => workspaceManager.cleanupForDeletedSession(projectPath, sessionId),
-  // 专家绑定与会话同生命周期：只存标识，定义由宿主装载，主进程不缓存正文。
-  sessionExperts: {
-    read: (projectPath, sessionId) => configStore.readSessionExpert(projectPath, sessionId),
-    save: binding => configStore.saveSessionExpert(binding),
-    forget: (projectPath, sessionId) => configStore.forgetSessionExpert(projectPath, sessionId)
-  },
-  // 清单每次现读：目录很小，而缓存会让新写的自定义专家必须重启才出现。
-  readExpertCatalog: () => readExpertCatalog(),
-  // 成员会话登记：开团物化、根会话删除时清理；只读读取走团队 IPC。
-  teamSessions: {
-    list: (projectPath, rootSessionId) => configStore.listTeamSessions(projectPath, rootSessionId),
-    save: entries => configStore.saveTeamSessions(entries),
-    forget: (projectPath, rootSessionId) => configStore.forgetTeamSessions(projectPath, rootSessionId)
-  },
-  // 团队绑定同规矩：只存标识，团队是否还可开团在每次开团时重新判定。
-  sessionTeams: {
-    read: (projectPath, sessionId) => configStore.readSessionTeam(projectPath, sessionId),
-    save: binding => configStore.saveSessionTeam(binding),
-    forget: (projectPath, sessionId) => configStore.forgetSessionTeam(projectPath, sessionId)
-  },
-  readTeamCatalog: () => readTeamCatalog()
+  cleanupSessionWorkspace: (projectPath, sessionId) => workspaceManager.cleanupForDeletedSession(projectPath, sessionId)
 })
 
 /** 手机访问管理器只装配依赖；局域网入口须显式开启，地址与端口自动确定，无需外部代理。 */

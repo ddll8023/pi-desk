@@ -19,14 +19,8 @@ import { createSubAgentDelegationExtension } from './sub-agent/delegation-extens
 import { createPresentCardExtension } from './present-card-extension'
 // 记忆归「记忆」插件：工具、每轮背景注入与 /memory 命令随插件停用快照整体装载或整体不注册。
 import { createMemoryExtension, MEMORY_EXTENSION_NAME } from './memory'
-// 标准模式的待办清单与写操作门禁；快速会话不注册。
+// 待办清单与写操作门禁：写文件前的执行清单由它登记。
 import { createTodoListExtension } from './todo-list'
-import { createTeamBoardExtension } from './team-board'
-import { TEAM_BOARD_EXTENSION_NAME } from './team-board'
-import { createTeamDispatch, TEAM_ASSIGN_TOOL_NAME, TEAM_STOP_TOOL_NAME } from './team-dispatch'
-import { TEAM_DISPATCH_EXTENSION_NAME } from './team-dispatch'
-import { TEAM_BOARD_TOOL_NAME } from '../shared/team-board-api'
-import type { TeamDispatch } from './team-dispatch'
 import type { ImageAnnotationDocument } from '../shared/image-annotation'
 import { MessageProjection } from './projection/message-projection'
 import { ActivityProjection, matchesActivityPrefix } from './projection/activity-projection'
@@ -48,19 +42,8 @@ import type {
 } from '../shared/runtime-api'
 import { isMemoryInjectionSnapshot, readAvailableThinkingLevels } from '../shared/runtime-api'
 import { parseSubAgentView } from '../shared/sub-agent-view'
-import { EXPERT_SECTION_KEY, expertRoleSection, readSelectedExpert } from './expert-role'
-import { LEAD_BLOCKED_TOOLS, TEAM_SECTION_KEY, readSelectedTeam, teamRoleSection } from './team-role'
-import { createExpertWriteGuardExtension, EXPERT_WRITE_GUARD_EXTENSION_NAME } from './expert-write-guard'
-import {
-  expertManageableToolNames, readCapabilityCandidateSection, readExpertCandidateSection,
-  resolveSessionCapabilityScope
-} from './expert-capability'
-import { DELEGATION_TOOL_NAME } from './sub-agent/delegation-extension'
-import { PROTECTED_EXPERT_TOOLS } from '../shared/expert-capability'
-import { limitMcpServers, readMcpSessionConfig } from '../shared-process/mcp-session-config'
+import { readMcpSessionConfig } from '../shared-process/mcp-session-config'
 import type { McpSessionConfig } from '../shared-process/mcp-session-config'
-import type { ExpertDefinition } from '../shared-process/expert-definitions'
-import type { TeamDefinition } from '../shared-process/team-definitions'
 import type { ExtensionDialogResponseInput } from '../shared/extension-ui-api'
 import type { McpExtensionOptions } from '@earendil-works/pi-coding-agent'
 
@@ -88,23 +71,11 @@ function toLoadedMcpConfig(config: McpSessionConfig): LoadedMcpShape {
   } as unknown as LoadedMcpShape
 }
 
-/** 静态模式分段与每轮需求理解隐藏消息正文：只描述产出形态与整理要求，不重复授权规则。 */
-const MODE_HINT_EXTENSION_NAME = 'execution-mode-hint'
+/** 静态提示分段与每轮需求理解隐藏消息正文：只描述整理要求，不重复授权规则。 */
+const PROMPT_HINTS_EXTENSION_NAME = 'prompt-hints'
 const TODO_LIST_EXTENSION_NAME = 'todo-list'
-const MODE_SECTION_KEY = 'execution-mode'
 const TURN_CONTEXT_CUSTOM_TYPE = 'runtime.turn-context.v1'
-const INTENT_SUMMARY_SECTION = '需求理解（本条优先于系统提示中「省略需求复述」「最短回答」的通用约定，因为整理是为了暴露歧义而不是重复措辞）：每轮收到用户输入先在回复开头用简短条目给出需求理解——目标、范围与不做项、输入里模糊或有多解之处、你采用的默认假设；随后在同一回合内紧接着给出本模式要求的产出形态，不停下等待单独确认。用户指出理解有误时以其纠正为准并重做后续产出。'
-const FAST_MODE_SECTION = '快速模式：需求理解之后直接给出逐文件执行清单并等待确认，不讨论方案与取舍；清单审批、运行与测试授权照常，判断与核查、任务范围边界不豁免。适合本模式：目标与写法都明确的单点修改、文案与样式微调、按既有模式重复的小改动。以下情况先说明并建议改用标准模式：存在多种实质取舍、接口或数据结构变更、涉及权限或安全语义、不可逆或高风险操作、预计跨多个文件联动；用户本次要求先出方案或写文档时按标准模式处理。'
-const STANDARD_MODE_SECTION = '标准模式：需求理解之后先给出方案与关键取舍，再给出逐文件执行清单；不跳过方案直接改动。'
-/**
- * 快速模式下整组下线的记忆工具，与 `memory/tools.ts` 注册的工具面一致（来源在代码里，不读清单）。
- * 只关注入不够：工具仍在时模型会调用并据此要求用户去恢复记忆，而实际情况是模式裁剪。
- */
-const FAST_MODE_DROPPED_TOOLS: ReadonlySet<string> = new Set([
-  'memory_status', 'memory_control', 'memory_profiles', 'memory_rules', 'memory_search',
-  'memory_read', 'memory_reinforce', 'memory_save', 'memory_profile_save', 'memory_delete',
-  'style_sample', 'style_list', 'style_read', 'style_save'
-])
+const INTENT_SUMMARY_SECTION = '需求理解（本条优先于系统提示中「省略需求复述」「最短回答」的通用约定，因为整理是为了暴露歧义而不是重复措辞）：每轮收到用户输入先在回复开头用简短条目给出需求理解——目标、范围与不做项、输入里模糊或有多解之处、你采用的默认假设；随后在同一回合内紧接着给出本轮产出，不停下等待单独确认。用户指出理解有误时以其纠正为准并重做后续产出。'
 
 /** 启动期插件停用快照：主进程注入的环境变量是唯一来源，与主进程 plugin-gate 同口径。 */
 function isPluginDisabled(id: string): boolean {
@@ -113,14 +84,6 @@ function isPluginDisabled(id: string): boolean {
     .map(item => item.trim())
     .includes(id)
 }
-/**
- * 团队根会话注入的工具：只由宿主的团队扩展注册，不是专家的能力选择。
- * 它们已进随包清单（清单是设置页候选与可裁剪集合的唯一口径），因此在装配期要单独兜住：
- * 团长专家把工具范围设成「仅用选中」而未勾它们时，账本与派活会被当成范围外移出激活集合。
- */
-const TEAM_TOOL_NAMES: ReadonlySet<string> = new Set([
-  TEAM_BOARD_TOOL_NAME, TEAM_ASSIGN_TOOL_NAME, TEAM_STOP_TOOL_NAME
-])
 interface RuntimeOptions {
   readonly hostId: number
   readonly agentDir: string
@@ -367,8 +330,6 @@ export class SdkSessionRuntime {
   }) | null = null
   private historyTail: string | null = null
   private historyRevision = 0
-  /** 团队派活控制器：只在团队根会话存在，失效或关闭时终止全部在途成员轮。 */
-  private teamDispatch: TeamDispatch | null = null
   private unsubscribe: (() => void) | null = null
   private target: SdkSessionTarget | null = null
   /** 准备目标与实际活动项目分开，前置钩子取消时不能把旧对象改称新目标。 */
@@ -1075,48 +1036,6 @@ export class SdkSessionRuntime {
     }
   }
 
-  /**
-   * 读取本次会话的专家定义：未选、标识已失效或清单读不出来都退回 null，不阻断会话创建。
-   * 失效与读取失败只在宿主日志留一条带标识的记录，不把定义正文或用户目录结构外泄。
-   */
-  private selectedExpert(target: SdkSessionTarget): ExpertDefinition | null {
-    if (target.expertId === null) return null
-    try {
-      const expert = readSelectedExpert({
-        resourcesDirectory: this.options.productResourcesDir,
-        agentDir: this.options.agentDir,
-        sharedAgentDir: this.options.sharedAgentDir,
-        expertId: target.expertId
-      })
-      if (expert === null) console.error(`[session-runtime] 专家定义不可用：${target.expertId}`)
-      return expert
-    } catch (error) {
-      console.error(`[session-runtime] 专家清单读取失败：${target.expertId}`, error)
-      return null
-    }
-  }
-
-  /**
-   * 读取本次会话的团队：未开团、标识失效或团队不可开团都退回 null，不阻断会话创建。
-   * 与专家一样只在创建期读一次，不在每轮重新解析。
-   */
-  private selectedTeam(target: SdkSessionTarget): TeamDefinition | null {
-    if (target.teamId === null) return null
-    try {
-      const team = readSelectedTeam({
-        resourcesDirectory: this.options.productResourcesDir,
-        agentDir: this.options.agentDir,
-        sharedAgentDir: this.options.sharedAgentDir,
-        teamId: target.teamId
-      })
-      if (team === null) console.error(`[session-runtime] 团队不可开团：${target.teamId}`)
-      return team
-    } catch (error) {
-      console.error(`[session-runtime] 团队清单读取失败：${target.teamId}`, error)
-      return null
-    }
-  }
-
   /** services 每次重建；项目 provider 不注册进全局查询容器。 */
   private readonly createRuntime: RuntimeFactory = async ({ cwd, agentDir, sessionManager, sessionStartEvent }) => {
     const target = this.factoryTarget
@@ -1128,45 +1047,6 @@ export class SdkSessionRuntime {
     const creation = ++this.creationSeed
     // 分段计时只用于定位首次会话的等待；各段立即取值，不影响装配顺序。
     const assemblyStartedAt = Date.now()
-    // 专家定义在会话创建时读一次：会话内不换专家，正文不需要每轮重新解析。
-    const expert = this.selectedExpert(target)
-    // 团队同样只读一次：它决定团长的工具收窄与写范围，改定义需重开会话才生效。
-    const team = this.selectedTeam(target)
-    // 团长为只读：团队模式下写入一律交给成员，声明了写入范围的专家也必须让位。
-    const writeScope = team !== null ? [] : expert?.writeScope ?? null
-    // 能力范围也在创建时算一次：技能、MCP 与工具都是装配期决定的，改完需要重开会话才生效。
-    // 没召专家时两条都是不限制，行为与引入基线之前一致。
-    // 本会话可用的 MCP 服务器名只读一次：许可集与卡片候选段共用同一份配置结果。
-    const sessionMcpServerNames = readMcpSessionConfig({
-      agentDir: this.options.agentDir,
-      cwd: executionRoot,
-      projectTrusted: target.trusted
-    }).servers.map(server => server.name)
-    const capability = resolveSessionCapabilityScope({
-      expert,
-      resourcesDirectory: this.options.productResourcesDir,
-      agentDir: this.options.agentDir,
-      sharedAgentDir: this.options.sharedAgentDir,
-      availableMcpServers: sessionMcpServerNames
-    })
-    // 卡片候选段不按许可集裁剪：模型自己看不到的技能也要让它知道存在，否则收窄过的专家会漏选。
-    const capabilityCandidates = readCapabilityCandidateSection({
-      resourcesDirectory: this.options.productResourcesDir,
-      agentDir: this.options.agentDir,
-      sharedAgentDir: this.options.sharedAgentDir,
-      mcpServerNames: sessionMcpServerNames
-    })
-    // 专家候选段与能力候选同源生成：团队引用与更新定位都要主进程分配的标识，模型无从得知。
-    const expertCandidates = readExpertCandidateSection({
-      resourcesDirectory: this.options.productResourcesDir,
-      agentDir: this.options.agentDir,
-      sharedAgentDir: this.options.sharedAgentDir
-    })
-    // 可裁剪工具的口径在创建时算一次：只有随包清单声明过的工具能进专家范围，
-    // 内建控制工具与扩展工具（如提问、MCP 管理）不受限制。
-    const manageableTools = expertManageableToolNames(this.options.productResourcesDir)
-    // 专家工具范围只裁掉随包清单内的工具；清单外的工具（提问、MCP 管理等）一律保留。
-    const permitted = capability.tools === null ? null : new Set(capability.tools)
     // 只守住有效绑定与必要交互，不引入新的权限规则；工具调用仍由 SDK 管线处理。
     const bindingGuard: ExtensionFactory = pi => {
       pi.on('tool_call', () => {
@@ -1179,55 +1059,12 @@ export class SdkSessionRuntime {
     }
     try {
       const settingsManager = this.sdk.SettingsManager.create(cwd, agentDir, { projectTrusted: target.trusted })
-      // 派活只在团队根会话装配；重建前先停掉上一批在途成员轮，不让旧成员进程活在后台。
-      const teamDispatch = team === null ? null : (() => {
-        this.teamDispatch?.stopAll()
-        const created = createTeamDispatch({
-          team,
-          projectPath: executionRoot,
-          entryPath: resolve(this.options.productResourcesDir, '../pi-cli.mjs'),
-          guardPath: resolve(this.options.productResourcesDir, '../sub-agent-write-guard.mjs'),
-          resourcesDirectory: this.options.productResourcesDir,
-          agentDir: this.options.agentDir,
-          sharedAgentDir: this.options.sharedAgentDir
-        })
-        this.teamDispatch = created
-        return created
-      })()
       const extensionFactories: InlineExtension[] = [
-          // 执行模式留在静态提示分段，需求理解在每轮开始以隐藏消息追加；能力集差异由记忆配置、记忆工具裁剪与 Skill 集合承担。
-          { name: MODE_HINT_EXTENSION_NAME, builtin: true, replaceable: true, factory: pi => {
-            // 快速会话整组去掉记忆工具；专家工具范围再把范围外的工具移出激活集合，受保护工具始终补回。
-            // 清单外的工具（内建提问、MCP 管理及以后新增的内建工具）不在专家范围里，一律保留。
-            // 两处裁剪合并为一次 setActiveTools：各自调用会互相覆盖，最终激活集合就取决于执行顺序。
-            pi.on('session_start', () => {
-              const dropped = new Set<string>(target.mode === 'fast' ? FAST_MODE_DROPPED_TOOLS : [])
-              // 团长额外移出写入与委派：这两类工具在团队里由成员执行。
-              const leadBlocked = team === null ? null : new Set(LEAD_BLOCKED_TOOLS)
-              const remaining = pi.getActiveTools().filter(name => !dropped.has(name)
-                && (leadBlocked === null || !leadBlocked.has(name))
-                && (permitted === null || permitted.has(name) || !manageableTools.has(name)
-                  || TEAM_TOOL_NAMES.has(name)))
-              pi.setActiveTools(remaining)
-            })
+          // 产品工具时机段留在静态提示分段，需求理解在每轮开始以隐藏消息追加。
+          { name: PROMPT_HINTS_EXTENSION_NAME, builtin: true, replaceable: true, factory: pi => {
             pi.on('before_agent_start', event => {
-              event.systemPromptOptions.sections[MODE_SECTION_KEY] = target.mode === 'fast'
-                ? FAST_MODE_SECTION
-                : STANDARD_MODE_SECTION
-              // 专家定义在会话创建期读取，每轮写入相同静态分段，保持系统提示前缀稳定。
-              if (expert !== null) {
-                event.systemPromptOptions.sections[EXPERT_SECTION_KEY] = expertRoleSection(expert, {
-                  mode: target.mode, scope: capability, writeScope
-                })
-              }
-              // 团队定义在会话创建期读取，每轮写入相同静态分段，保持系统提示前缀稳定。
-              if (team !== null) {
-                event.systemPromptOptions.sections[TEAM_SECTION_KEY] = teamRoleSection(team)
-              }
               // 记忆与委派工具随应用提供，其他宿主没有；使用时机写进分段，不写全局 AGENTS.md。
-              // 委派被专家工具范围排除时不写它的时机段，避免模型对着不存在的工具做规划。
-              const productSection = productToolsSection(target.mode, {
-                subAgent: capability.tools === null || capability.tools.includes(DELEGATION_TOOL_NAME),
+              const productSection = productToolsSection({
                 memory: !isPluginDisabled(MEMORY_EXTENSION_NAME)
               })
               if (productSection !== '') {
@@ -1249,8 +1086,7 @@ export class SdkSessionRuntime {
           { name: 'tool-search', factory: this.sdk.createToolSearchExtension(), builtin: true, replaceable: true },
           // 会话内卡片：模型只能提交枚举内的卡片类型与动作，按钮落点由渲染层转发到既有通道。
           { name: 'present-card', builtin: true, replaceable: true,
-            factory: createPresentCardExtension(capabilityCandidates, expertCandidates, target.mode,
-              !isPluginDisabled(MEMORY_EXTENSION_NAME)) },
+            factory: createPresentCardExtension(!isPluginDisabled(MEMORY_EXTENSION_NAME)) },
           // 记忆：工具、每轮背景注入与 /memory 命令同属一个插件，停用时整组不注册。
           ...(isPluginDisabled(MEMORY_EXTENSION_NAME) ? [] : [{
             name: MEMORY_EXTENSION_NAME, builtin: true, replaceable: true, factory: createMemoryExtension()
@@ -1265,44 +1101,16 @@ export class SdkSessionRuntime {
               modelPreference: target.subAgentModelPreference
             }, this.subAgentControl) },
           { name: 'mcp', factory: this.sdk.createMcpExtension({
-            // 许可集只减不增：范围外的服务器改成停用，仍留在清单里供 `/mcp` 查看，
-            // 而不是删掉让人以为配置丢了。
-            loadConfig: () => toLoadedMcpConfig(limitMcpServers(
-              readMcpSessionConfig({
-                agentDir: this.options.agentDir, cwd: executionRoot, projectTrusted: target.trusted
-              }),
-              capability.mcpServers
-            ))
+            loadConfig: () => toLoadedMcpConfig(readMcpSessionConfig({
+              agentDir: this.options.agentDir, cwd: executionRoot, projectTrusted: target.trusted
+            }))
           }), builtin: true, replaceable: true },
           // 图片资料是独立上下文消息，不改写提示词，也不提供新的模型工具。
           this.imageAnnotations.extension,
           // 上一轮文件改动提示：只注入投影已有的改动事实，不含对话摘要。
           createTurnFilesHintExtension(() => this.activityView),
-          // 待办清单只在标准模式存在：快速模式既没有清单要求，也不应看到这个工具。
-          ...(target.mode === 'standard'
-            ? [{ name: TODO_LIST_EXTENSION_NAME, factory: createTodoListExtension(), builtin: true, replaceable: true }]
-            : []),
-          // 团队账本只在根会话存在：成员会话不注册，任务状态因此只有一个写入方。
-          ...(team !== null
-            ? [{ name: TEAM_BOARD_EXTENSION_NAME, factory: createTeamBoardExtension({
-              memberExpertIds: team.memberExpertIds
-            }), builtin: true, replaceable: true }]
-            : []),
-          // 派活与停止：只在团队根会话注册，成员会话既不能派活也不能停别人。
-          ...(teamDispatch !== null
-            ? [{ name: TEAM_DISPATCH_EXTENSION_NAME, factory: teamDispatch.extension, builtin: true, replaceable: true }]
-            : []),
-          // 写入范围：未声明的普通会话不装拦截；团长即使未声明也按只读拦。
-          ...(expert !== null && writeScope !== null
-            ? [{
-                name: EXPERT_WRITE_GUARD_EXTENSION_NAME,
-                factory: createExpertWriteGuardExtension({
-                  expertName: expert.displayName, cwd: executionRoot, scope: writeScope
-                }),
-                builtin: true,
-                replaceable: true
-              }]
-            : []),
+          // 待办清单：写文件前先提交执行清单，与审批授权无关。
+          { name: TODO_LIST_EXTENSION_NAME, factory: createTodoListExtension(), builtin: true, replaceable: true },
           { name: CODEX_INSTRUCTIONS_CACHE_EXTENSION_NAME, builtin: true, replaceable: true,
             factory: createCodexInstructionsCacheExtension() },
           bindingGuard
@@ -1312,8 +1120,7 @@ export class SdkSessionRuntime {
         directory: this.options.productResourcesDir, cwd, agentDir,
         sharedAgentDir: this.options.sharedAgentDir,
         settingsManager, extensionFactories,
-        eventBus: this.options.memory.bus, memory: this.options.memory.forMode(target.mode), mode: target.mode,
-        skillPermit: capability.skills
+        eventBus: this.options.memory.bus, memory: this.options.memory.effective()
       })
       const resourcesAt = Date.now()
       const services = await this.sdk.createAgentSessionServices({ cwd, agentDir, settingsManager,
@@ -1714,9 +1521,6 @@ export class SdkSessionRuntime {
   /** 官方失效钩子同步解绑，不让旧 SDK 事件或 UI 引用覆盖下一绑定。 */
   private invalidateCurrent(): void {
     this.valid = false
-    // 会话失效先停成员：在途轮没有别的收敛入口，停在后台就没有人再收它们。
-    this.teamDispatch?.stopAll()
-    this.teamDispatch = null
     this.unsubscribe?.()
     this.unsubscribe = null
     this.bridge?.invalidate()

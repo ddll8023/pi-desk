@@ -1,7 +1,7 @@
 <!-- 图片与编号说明由坞内附件区独立管理；点击发送即固定提示词、图片及标注快照，说明由 SDK 独立资料消息承接。
      结果未确认时可补读同步，确认结束原运行后恢复输入，不自动重发。
      原位新建以独立草稿承接输入：旧实例结束期间可编辑但不发送，首次发送才建立新会话。
-     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、执行模式、专家 / 团队、技能、常用消息；执行模式与常用消息两行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余四项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条）；执行模式两档互斥；专家与团队共用一个面板、专家一个会话只选一个、选中团队时专家即为团长，三者都只在新建会话时可选，已开始的会话只显示当前值不可改），中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（仅标准模式提交清单后出现）与一行专家失效提示（绑定的定义已不在清单里时才渲染，坞内身份徽标团队优先、同一身份只显示一次）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
+     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、技能、常用消息；常用消息一行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条））；中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（提交清单后出现）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -9,8 +9,6 @@ import { cloneImageAnnotations, hasImageAnnotations, imageAnnotationError } from
 import type { ImageAnnotationDocument } from '../../../../shared/image-annotation'
 import { PROMPT_IMAGE_MAX_COUNT } from '../../../../shared/runtime-api'
 import type { OutputRate, PiResourceEntry, PiResourceKind, PromptBehavior, PromptDisposition, PromptImageInput, QueueAction, QueueView, RuntimeTarget } from '../../../../shared/runtime-api'
-import type { ExecutionMode } from '../../../../shared/preferences-api'
-import type { SessionExpertView } from '../../../../shared/session-api'
 import { useExtensionUiStore } from '../stores/extension-ui'
 import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { usePluginsStore } from '../../shell/stores/plugins'
@@ -20,7 +18,6 @@ import { useProjectStore } from '../../projects/stores/project'
 import { useRuntimeStore } from '../stores/runtime'
 import { runtimeStageText } from '../runtime-stage-text'
 import { useSessionStore } from '../stores/session'
-import { useTeamStore } from '../../experts/stores/team'
 import { isSavedInputKey, useSessionViewStore } from '../stores/session-view'
 import type { PendingImage, SessionInput } from '../stores/session-view'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
@@ -35,10 +32,6 @@ import RuntimeThinkingSelect from './RuntimeThinkingSelect.vue'
 import UsageDetailDialog from './UsageDetailDialog.vue'
 import MemoryInjectionDialog from './MemoryInjectionDialog.vue'
 import PromptImageMaterials from './PromptImageMaterials.vue'
-import TeamPanel from './TeamPanel.vue'
-import TeamMemberDialog from './TeamMemberDialog.vue'
-import { useTeamPanelStore } from '../stores/team-panel'
-import type { TeamMemberRun } from '../../../../shared/team-run-api'
 import PromptRichEditor from './PromptRichEditor.vue'
 import { hasProjectEntryDragData, projectEntryReferenceText, readProjectEntryDragData } from '../../ui/project-entry-drag'
 
@@ -47,7 +40,6 @@ const extensionStore = useExtensionUiStore()
 const projectStore = useProjectStore()
 const resourceStore = useResourceStore()
 const sessionStore = useSessionStore()
-const teamStore = useTeamStore()
 const preferencesStore = usePreferencesStore()
 const pluginsStore = usePluginsStore()
 const sessionViewStore = useSessionViewStore()
@@ -203,34 +195,30 @@ watch(() => sessionViewStore.requestedInput, applyRequestedInput)
 
 /** 常用消息候选：与草稿内容无关，选中即用该短语发起一次提交；短语来自界面偏好，可在设置里编辑。 */
 const quickSendMessages = computed(() => preferencesStore.quickSendMessages)
-/** 菜单开关；菜单把图片附件、执行模式、专家 / 团队、技能与常用消息收在一处，模型与思考程度在输入行胶囊里。 */
+/** 菜单开关；菜单把图片附件、技能与常用消息收在一处，模型与思考程度在输入行胶囊里。 */
 const plusMenuOpen = ref(false)
 /** 菜单外层引用：判断一次点击是否落在触发键或菜单之内。 */
 const plusRoot = ref<HTMLElement | null>(null)
 const plusMenu = ref<HTMLElement | null>(null)
 /** 二级面板的分类：除图片是直接执行的动作外，其余项各占一块面板；模型与思考程度已抽到输入行胶囊。 */
-type PlusPanel = 'mode' | 'expert' | 'skill' | 'quick'
+type PlusPanel = 'skill' | 'quick'
 /** 一级行的一条：标识与显示名。 */
 interface PlusPanelRow {
   readonly value: PlusPanel
   readonly label: string
 }
 /**
- * 一级列的分类与面板映射；图片是直接动作，不在其中。专家与专家团同属一个面板。
- * 执行模式与常用消息各受对应插件的启停控制：本次启动被停用时整行不出现，也不留空面板。
+ * 一级列的分类与面板映射；图片是直接动作，不在其中。
+ * 常用消息受对应插件启停控制：本次启动被停用时整行不出现，也不留空面板。
  */
 const plusPanelRows = computed<readonly PlusPanelRow[]>(() => {
-  const rows: PlusPanelRow[] = []
-  if (!pluginsStore.isDisabled('execution-mode')) rows.push({ value: 'mode', label: '执行模式' })
-  rows.push({ value: 'expert', label: '专家 / 团队' }, { value: 'skill', label: '技能' })
+  const rows: PlusPanelRow[] = [{ value: 'skill', label: '技能' }]
   if (!pluginsStore.isDisabled('quick-send')) rows.push({ value: 'quick', label: '常用消息' })
   return rows
 })
-/** 打开菜单时的默认落点：沿用「常用消息优先」；它被停用时落到执行模式，再退到始终存在的专家分类。 */
+/** 打开菜单时的默认落点：常用消息优先，它被停用时落到始终存在的技能分类。 */
 function defaultPlusPanel(): PlusPanel {
-  if (!pluginsStore.isDisabled('quick-send')) return 'quick'
-  if (!pluginsStore.isDisabled('execution-mode')) return 'mode'
-  return 'expert'
+  return pluginsStore.isDisabled('quick-send') ? 'skill' : 'quick'
 }
 /** 当前展开的二级面板；面板始终展开，点一级行只换面板，不收菜单。 */
 const plusPanel = ref<PlusPanel>(defaultPlusPanel())
@@ -240,212 +228,6 @@ watch(plusPanelRows, (rows) => {
 })
 /** 二级面板容器引用：键盘从一级行进面板、Esc 退回一级行都按它判断焦点位置。 */
 const plusPanelRoot = ref<HTMLElement | null>(null)
-/**
- * 模式放在 ＋ 菜单里：它不是每次发送都要动的控件，收进菜单后坞内只留 ＋、输入框、模型与思考程度胶囊和发送键。
- * 模式是会话属性，已提交过对话的会话保持原能力集，只显示当前值不再可改。
- */
-const modeOptions: readonly { readonly value: ExecutionMode; readonly label: string }[] = [
-  { value: 'fast', label: '快速' },
-  { value: 'standard', label: '标准' }
-]
-const currentMode = computed(() => preferencesStore.executionMode)
-/** 已有对话或正在绑定时锁定：此时改模式不会影响当前会话的能力集。 */
-const modeLocked = computed(() => runtimeStore.messages.length > 0 || workspaceTabsStore.isChatBinding)
-/** 专家的一行提示：先讲清为什么可能不完整，都没问题时返回 null，界面不再显示描述行。 */
-function expertFlags(expert: SessionExpertView): string | null {
-  const notes: string[] = []
-  if (expert.unavailableSkillIds.length > 0) notes.push('部分技能不可用')
-  if (expert.truncated) notes.push('正文过长已截断')
-  return notes.length > 0 ? notes.join(' · ') : null
-}
-/** 二级列表的候选项：结构与 AppSelect 约定的选项同形，不另开一套选择器契约。 */
-interface ExpertGroupOption {
-  readonly value: string
-  readonly label: string
-  readonly description?: string | undefined
-  readonly tag?: string | undefined
-}
-interface ExpertGroup {
-  readonly label?: string
-  readonly options: readonly ExpertGroupOption[]
-}
-/**
- * 专家二级列表：第一项固定为「不使用专家」，其上是全部专家；绑定失效时补一组，
- * 否则触发器会因找不到选中值而显示成未选，把「已经失效」误读成「从未选过」。
- * 面板窄、候选多，只保留异常提示，正常专家不再带整段简介。
- */
-const expertGroups = computed<readonly ExpertGroup[]>(() => {
-  const groups: ExpertGroup[] = [{
-    options: [{ value: '', label: '不使用专家', description: '按通用助手回答' }]
-  }]
-  const experts = sessionStore.expertCatalog.experts
-  if (experts.length > 0) {
-    groups.push({
-      label: '专家',
-      options: experts.map(expert => ({
-        value: expert.id,
-        label: expert.displayName,
-        description: expertFlags(expert) ?? undefined,
-        tag: expert.source === 'builtin' ? '内置' : '自定义'
-      }))
-    })
-  }
-  if (sessionStore.expertBindingInvalid && sessionStore.selectedExpertId !== null) {
-    groups.push({
-      label: '已失效',
-      options: [{
-        value: sessionStore.selectedExpertId,
-        label: `已失效：${sessionStore.selectedExpertId}`,
-        description: '定义已不存在，本会话不再注入专家角色'
-      }]
-    })
-  }
-  return groups
-})
-/** 专家显示名：团队说明里写团长与成员的显示名，标识只在找不到定义时兜底。 */
-function expertLabel(expertId: string): string {
-  return sessionStore.expertCatalog.experts.find(item => item.id === expertId)?.displayName ?? expertId
-}
-/** 二级列表回传：空串表示不使用专家，其余按标识选中。 */
-function onExpertSelect(value: string): void {
-  selectExpert(value === '' ? null : value)
-}
-/**
- * 团队二级列表：第一项固定为「不组队」，其后只列可开团（团长与成员都可用）的团队。
- * 不可开团的团队不在此列出：选中它只会得到一个静默失效的绑定，原因留给设置页的诊断。
- */
-const teamGroups = computed<readonly ExpertGroup[]>(() => {
-  const groups: ExpertGroup[] = [{
-    options: [{ value: '', label: '不组队', description: '按单个专家或通用助手回答' }]
-  }]
-  const ready = teamStore.teams.filter(team => team.ready)
-  if (ready.length > 0) {
-    groups.push({
-      label: '可开团',
-      options: ready.map(team => ({
-        value: team.id,
-        label: team.displayName,
-        // 团长随团队确定：说明里直接写出开团后会话由谁主持。
-        description: `团长 ${expertLabel(team.leadExpertId)}，成员 ${team.memberExpertIds.length} 个`,
-        tag: team.source === 'builtin' ? '内置' : '自定义'
-      }))
-    })
-  }
-  // 已选中的团队在清单里消失或变得不可开团时补一项，否则触发器会显示成未选。
-  const selected = sessionStore.selectedTeamId
-  if (selected !== null && !ready.some(team => team.id === selected)) {
-    groups.push({
-      label: '已失效',
-      options: [{ value: selected, label: `不可开团：${selected}`, description: '团队不存在或团长、成员不可用，原因见设置页' }]
-    })
-  }
-  return groups
-})
-/**
- * 选中团队时把专家一并改成团长：两个选择器各指一个会出现「团队一个团长、会话另一个专家」。
- * 回到「不组队」时保留当前专家，用户刚选过的身份不被清除。
- */
-function onTeamSelect(value: string): void {
-  const team = teamStore.teams.find(item => item.id === value) ?? null
-  sessionStore.selectTeam(team === null ? null : team.id, team?.leadExpertId ?? null)
-  closePlusMenu()
-}
-/**
- * 当前专家徽标的说明文字：正常时用简介，绑定失效时用后果与换专家的前提。
- * 徽标只承担「现在是谁」，失效的后果仍由坞内说明行承担。
- */
-const expertChipTitle = computed<string | undefined>(() => {
-  const expertId = sessionStore.selectedExpertId
-  if (expertId === null) return undefined
-  if (sessionStore.expertBindingInvalid) return '定义已不存在，本会话不再注入专家角色；换专家需新建会话。'
-  const expert = sessionStore.expertCatalog.experts.find(item => item.id === expertId)
-  return expert === undefined || expert.summary === '' ? undefined : expert.summary
-})
-/** 当前团队：清单里找不到定义时退回标识，界面据此标「不可开团」。 */
-const selectedTeam = computed(() => sessionStore.selectedTeamId === null
-  ? null
-  : teamStore.teams.find(team => team.id === sessionStore.selectedTeamId) ?? null)
-
-const teamPanelStore = useTeamPanelStore()
-
-/** 团队成员的展示信息：显示名与写入范围都取自专家清单，面板不自己解析专家定义。 */
-const teamPanelMemberInfo = computed<Record<string, { name: string; scope: readonly string[] | null }>>(() => {
-  const info: Record<string, { name: string; scope: readonly string[] | null }> = {}
-  for (const id of selectedTeam.value?.memberExpertIds ?? []) {
-    const expert = sessionStore.expertCatalog.experts.find(item => item.id === id)
-    info[id] = { name: expert?.displayName ?? id, scope: expert?.writeScope ?? null }
-  }
-  return info
-})
-
-const teamMemberDialogOpen = computed(() => teamPanelStore.selectedId !== null)
-
-/** 打开成员时取该成员最近的一轮；记录倒序查，不按条目当前指派重建。 */
-const teamMemberRun = computed<TeamMemberRun | null>(() => {
-  const memberId = teamPanelStore.selectedId
-  if (memberId === null) return null
-  const runs = runtimeStore.activity?.teamRuns ?? []
-  for (let index = runs.length - 1; index >= 0; index -= 1) {
-    const run = runs[index]
-    if (run !== undefined && run.memberExpertId === memberId) return run
-  }
-  return null
-})
-
-const teamMemberName = computed(() => {
-  const memberId = teamPanelStore.selectedId
-  if (memberId === null) return ''
-  return teamPanelMemberInfo.value[memberId]?.name ?? memberId
-})
-
-/** 详情读取失败时按同一成员重试：面板不清空，重读只影响弹窗内容。 */
-function retryTeamMember(): void {
-  const memberId = teamPanelStore.selectedId
-  const projectPath = projectStore.currentProject?.path ?? null
-  const rootSessionId = workspaceTabsStore.activeSessionId
-  if (memberId === null || projectPath === null || rootSessionId === null) return
-  void teamPanelStore.open(projectPath, rootSessionId, memberId)
-}
-/** 团队已选但不再可用：与专家失效同理，只如实反映，不自动清绑定。 */
-const teamChipInvalid = computed(() => sessionStore.selectedTeamId !== null
-  && (selectedTeam.value === null || !selectedTeam.value.ready))
-/** 团队徽标文案：成员数写在里面，让「团长只调度、成员干活」在坞内可见。 */
-const teamChipText = computed<string | null>(() => {
-  const teamId = sessionStore.selectedTeamId
-  if (teamId === null) return null
-  const team = selectedTeam.value
-  if (team === null) return `团队 · ${teamId}（不可开团）`
-  return team.ready
-    ? `团队 · ${team.displayName}（成员 ${team.memberExpertIds.length} 个）`
-    : `团队 · ${team.displayName}（不可开团）`
-})
-/** 徽标的悬停说明：可用时给团队简介，不可用时直接说后果。 */
-const teamChipTitle = computed<string | undefined>(() => {
-  if (sessionStore.selectedTeamId === null) return undefined
-  const team = selectedTeam.value
-  if (team === null) return '团队定义已不存在，本会话按普通专家会话运行。'
-  if (!team.ready) return '团长或成员不可用，本会话未启用团队装配；原因见设置页的「专家与专家团」分节。'
-  return team.summary === '' ? undefined : team.summary
-})
-
-/**
- * 坑内身份徽标：团队模式下专家就是团长，两个徽标会把这一个身份展示两次，
- * 因此只渲染一个——有团队时显示团队，否则显示专家。
- */
-const identityChipText = computed<string | null>(() => teamChipText.value
-  ?? (sessionStore.selectedExpertName === null ? null : `专家 · ${sessionStore.selectedExpertName}`))
-const identityChipInvalid = computed(() => teamChipText.value !== null
-  ? teamChipInvalid.value
-  : sessionStore.expertBindingInvalid)
-const identityChipTitle = computed<string | undefined>(() => teamChipText.value !== null
-  ? teamChipTitle.value
-  : expertChipTitle.value)
-
-/** 徽标要显示团队名而不是标识：清单没读过就补读一次，失败时徽标回落为不可开团提示。 */
-watch(() => sessionStore.selectedTeamId, teamId => {
-  if (teamId !== null && !teamStore.loaded) void teamStore.load()
-}, { immediate: true })
-
 /** 常用消息的提交门禁：不满足时整组置灰，避免点了没有反应。 */
 const quickSendDisabled = computed(() => (
   !canSubmit.value || sessionViewStore.pendingPrompt !== null || incompleteImageAnnotations.value
@@ -1042,12 +824,6 @@ function readAsBase64(file: File): Promise<string> {
   })
 }
 
-/** 切换只写界面偏好，不重建当前会话；锁定后菜单项置灰，不会走到这里。 */
-async function selectMode(mode: ExecutionMode): Promise<void> {
-  if (mode === currentMode.value) return
-  await preferencesStore.saveExecutionMode(mode)
-}
-
 /** ＋ 菜单：本身不改焦点位置，鼠标点开后可直接点项；键盘用户的下方向键由触发键处理。 */
 function togglePlusMenu(): void {
   if (plusMenuOpen.value) closePlusMenu()
@@ -1055,24 +831,12 @@ function togglePlusMenu(): void {
     plusMenuOpen.value = true
     // 每次打开都回到默认分类，保留上一次停在哪一分类只会在重开时让人意外。
     plusPanel.value = defaultPlusPanel()
-    // 专家目录可能刚被改过：每次打开都重读一次，不在应用启动时就缓存住。
-    void sessionStore.loadExperts()
-    // 团队清单同理：刚在设置页改过定义，这里应立刻看到能否开团。
-    void teamStore.load()
   }
 }
 
 /** 切换二级面板：只换内容，不收菜单，菜单宽度因此不跳。 */
 function openPlusPanel(panel: PlusPanel): void {
   plusPanel.value = panel
-}
-
-/**
- * 选择本会话使用的专家；`null` 表示不使用。已开始对话的会话菜单项置灰，换专家需要新会话。
- */
-function selectExpert(expertId: string | null): void {
-  sessionStore.selectExpert(expertId)
-  closePlusMenu()
 }
 
 /** 常用消息超出可见高度时才给列表挂上下渐隐，条数少时不挂，免得首行被无意义地淡掉。 */
@@ -2120,41 +1884,6 @@ onMounted(() => {
           @change="updateImageAnnotations"
         />
 
-        <!-- 团队面板：只在团队会话里读取成员清单与账本；普通会话整块不渲染。 -->
-        <TeamPanel
-          :team-id="sessionStore.selectedTeamId"
-          :project-path="projectStore.currentProject?.path ?? null"
-          :root-session-id="workspaceTabsStore.activeSessionId"
-          :board="runtimeStore.activity?.teamBoard ?? null"
-          :runs="runtimeStore.activity?.teamRuns ?? []"
-          :member-info="teamPanelMemberInfo"
-        />
-
-        <TeamMemberDialog
-          :open="teamMemberDialogOpen"
-          :member-name="teamMemberName"
-          :run="teamMemberRun"
-          @close="teamPanelStore.close()"
-          @retry="retryTeamMember"
-        />
-
-        <!-- 专家失效：选中的定义已不在清单里。只如实说明，不自动清绑定——重建同名专家即可恢复。 -->
-        <p v-if="sessionStore.expertBindingInvalid" class="prompt-expert-stale" role="status">
-          专家「{{ sessionStore.selectedExpertId }}」的定义已不存在，本会话不再注入专家角色；换专家需新建会话。
-        </p>
-
-        <!-- 当前身份：本会话注入的专家或团队常驻坞内，不再只能从 ＋ 菜单里反查；
-             团队模式下专家就是团长，因此只渲染一个徽标；失效态只换颜色，后果由下方说明行承担。 -->
-        <p
-          v-if="identityChipText !== null"
-          class="prompt-expert-chip"
-          :class="{ 'is-stale': identityChipInvalid }"
-          role="status"
-          :title="identityChipTitle"
-        >
-          {{ identityChipText }}
-        </p>
-
         <!-- 输入行：左侧 ＋ 菜单、中间输入框、右侧发送/停止，三者在底边对齐，多行时按钮跟随下沿。 -->
         <div class="prompt-composer-row">
           <div ref="plusRoot" class="prompt-composer-plus">
@@ -2212,54 +1941,7 @@ onMounted(() => {
                   </AppButton>
                 </div>
                 <div :id="`prompt-plus-panel-${plusPanel}`" ref="plusPanelRoot" class="prompt-composer-plus-panel">
-                  <template v-if="plusPanel === 'mode'">
-                    <!-- 两档互斥；已开始对话的会话保持原能力集，只显示当前值。 -->
-                    <AppButton
-                      v-for="option in modeOptions"
-                      :key="option.value"
-                      variant="unstyled"
-                      class="prompt-composer-plus-row"
-                      :class="currentMode === option.value ? 'is-selected' : ''"
-                      :aria-pressed="currentMode === option.value"
-                      :disabled="modeLocked"
-                      :title="modeLocked ? '本会话已开始，模式只在新建会话时生效' : undefined"
-                      @click="selectMode(option.value)"
-                    >
-                      <span>{{ option.label }}</span>
-                    </AppButton>
-                  </template>
-                  <template v-else-if="plusPanel === 'expert'">
-                    <!-- 团队与专家在同一个面板：选中团队即把专家改成团长；两者都只在新建会话时可选。 -->
-                    <AppSelect
-                      id="prompt-team"
-                      inline
-                      label="团队"
-                      :groups="teamGroups"
-                      :model-value="sessionStore.selectedTeamId ?? ''"
-                      :disabled="modeLocked"
-                      @update:model-value="onTeamSelect"
-                    />
-                    <p v-if="teamStore.loadError !== null" class="prompt-composer-plus-panel-note">
-                      {{ teamStore.loadError }}
-                    </p>
-                    <p v-else class="prompt-composer-plus-panel-note">
-                      不可开团的团队不在此列出，原因见设置页的「专家与专家团」。
-                    </p>
-                    <!-- 一个会话只用一个专家：开始对话后锁定，换专家需要新会话；候选项常驻面板，不再套一层浮层。 -->
-                    <AppSelect
-                      id="prompt-expert"
-                      inline
-                      label="专家"
-                      :groups="expertGroups"
-                      :model-value="sessionStore.selectedExpertId ?? ''"
-                      :disabled="modeLocked"
-                      @update:model-value="onExpertSelect"
-                    />
-                    <p v-if="sessionStore.expertError !== null" class="prompt-composer-plus-panel-note">
-                      {{ sessionStore.expertError.message }}
-                    </p>
-                  </template>
-                  <template v-else-if="plusPanel === 'skill'">
+                  <template v-if="plusPanel === 'skill'">
                     <!-- 技能：候选与斜杠补全同源，点击只把命令写进草稿，补完任务说明再发送；不设选中值，可反复点选。 -->
                     <AppSelect
                       id="prompt-skill"

@@ -15,9 +15,7 @@
  * 需显式中断确认），释放成功后才删文件；任一步失败都会保留会话原样，不产生半删状态。
  * 会话文件删除后，按界面偏好清理该会话独占且无未提交改动的任务工作树；清理失败不回滚删除，也不影响列表返回。
  * 有活动操作而重载请求未确认时直接拒绝，不自动中断、不排队、不重放已提交的内容。
- * 执行模式与子代理模型策略在授权时读一次随目标下发，当前 SDK 会话使用启动快照；执行模式读失败按标准模式处理，执行模式插件在本次启动停用时同样固定标准模式；子代理策略读失败时跟随当前会话模型，思考档位由 Pi 决定。
- * 专家绑定只存标识：已存在的会话以持久绑定为准，新建时用打开请求里的值并在打开成功时立即落盘
- * （会话身份那一刻才确定，页面取不到），宿主装载定义后才注入角色段。
+ * 子代理模型策略在授权时读一次随目标下发，当前 SDK 会话使用启动快照；读失败时跟随当前会话模型，思考档位由 Pi 决定。
  * IPC 契约与校验在 shared/session-api.ts。
  */
 import type {
@@ -30,14 +28,12 @@ import type {
   SessionOpenData,
   SessionOpenResult,
   SessionHistoryRequest,
-  SessionHistoryResult,
-  SessionExpertCatalog,
-  SessionExpertsResult
+  SessionHistoryResult
 } from '../../shared/session-api'
-import { isExpertId, isSessionOpenRequest } from '../../shared/session-api'
+import { isSessionOpenRequest } from '../../shared/session-api'
 import type { RuntimeStatus } from '../../shared/runtime-api'
 import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE } from '../../shared/preferences-api'
-import type { ExecutionMode, SubAgentModelPreference } from '../../shared/preferences-api'
+import type { SubAgentModelPreference } from '../../shared/preferences-api'
 import type { WorkspaceManager } from '../workspaces/workspace-manager'
 import { WorktreeOperationError } from '../workspaces/workspace-manager'
 import { WorkspaceStorageError } from '../workspaces/workspace-store'
@@ -48,14 +44,6 @@ import type { SdkRuntimeBridge } from './sdk-runtime-bridge'
 import { SessionStorageError, deleteSessionFile, listSessions, resolveSessionFile, resolveSdkSessionFile, getProjectSessionDir } from './session-store'
 import { ProjectPathError, normalizeProjectPath } from '../shared/project-path'
 import type { SessionRunSummary } from './session-run-registry'
-import { resolveSessionExpert } from './session-experts'
-import type { SessionExpertBindings } from './session-experts'
-import { resolveSessionTeam } from './session-teams'
-import type { SessionTeamBindings } from './session-teams'
-import { isPluginDisabledAtStartup } from '../plugins/plugin-gate'
-import { materializeTeamSessions, removeTeamSessionDirectory } from './team-sessions'
-import type { TeamSessionBindings } from './team-sessions'
-import type { TeamCatalogView, TeamView } from '../../shared/teams-api'
 import { isSdkSessionReference } from '../../sdk-host/protocol'
 import type { SdkHostFailureCode, SdkSessionReference, SdkSessionStatus, SdkSessionTarget } from '../../sdk-host/protocol'
 import {
@@ -109,53 +97,16 @@ export interface SessionManagerOptions {
     workspaceOfRun(runId: number): string | null
     runOfSession(projectPath: string, sessionId: string): SessionRunSummary | null
   }
-  /** 执行模式：由主进程读配置后交给宿主裁剪 Skill 集合，不改变任何授权规则。 */
-  readonly readExecutionMode: () => Promise<ExecutionMode>
   /** 子代理模型与思考程度策略：由主进程读取并固定进本次会话目标。 */
   readonly readSubAgentModelPreference: () => Promise<SubAgentModelPreference>
   /** 删除会话后是否清理该会话关联且无未提交改动的工作树；由界面偏好决定，读不到时按不清理处理。 */
   readonly readCleanupOnSessionDelete?: () => Promise<boolean>
   /** 按会话清理其独占的工作树；实现自己负责跳过共享、脏工作树等情况。 */
   readonly cleanupSessionWorkspace?: (projectPath: string, sessionId: string) => Promise<boolean>
-  /** 会话专家绑定的读写口；缺省时按没有专家处理，打开照常进行。 */
-  readonly sessionExperts?: SessionExpertBindings
-  /** 会话团队绑定的读写口；缺省时按未开团处理，打开照常进行。 */
-  readonly sessionTeams?: SessionTeamBindings
-  /** 读取专家清单与加载诊断；缺省时清单为空，不阻止其他会话能力。 */
-  readonly readExpertCatalog?: () => SessionExpertCatalog
-  /** 读取团队清单与诊断；开团判定与团长来源取自它，缺省时任何团队都不算就绪。 */
-  readonly readTeamCatalog?: () => TeamCatalogView
-  /** 成员会话登记读写口；缺省时不物化成员，开团仍可用（团长单独工作）。 */
-  readonly teamSessions?: TeamSessionBindings
 }
 
 export class SessionManager {
-  /**
-   * 本次打开请求里的专家，按「工作区 + 会话」暂存，等宿主发起授权时取走。
-   * 宿主授权只拿得到引用与工作区，拿不到页面请求；新会话还没有会话 id，不能靠持久绑定传递。
-   */
-  private readonly pendingExperts = new Map<string, string | null>()
-  /** 本次打开请求里的团队，与专家共用同一套暂存键；两边互不影响。 */
-  private readonly pendingTeams = new Map<string, string | null>()
-
   constructor(private readonly options: SessionManagerOptions) {}
-
-  /** 暂存键：新建会话没有会话 id，用 `new` 占位，避免与已有会话互相覆盖。 */
-  private expertKey(workspaceId: string, sessionId: string | null): string {
-    return `${workspaceId}\u0000${sessionId ?? 'new'}`
-  }
-
-  /** 专家清单：清单读不出来时只报告，不让选择器因为安装问题整个不可用。 */
-  async listExperts(): Promise<SessionExpertsResult> {
-    try {
-      return { ok: true, data: this.options.readExpertCatalog?.() ?? { experts: [], issues: [] } }
-    } catch (error) {
-      return this.failure(error, {
-        code: 'INTERNAL_ERROR',
-        message: '读取专家清单时发生未预期的内部错误。'
-      })
-    }
-  }
 
   /**
    * SDK 内部目标授权：归属项目由调用方按来源运行实例给定，不读前台选择。
@@ -173,12 +124,8 @@ export class SessionManager {
       if (!this.options.ownership.isProjectActive(projectPath)) throw new SdkTargetFailure('STALE_SESSION')
       const workspace = await this.options.workspaces.authorize(projectPath, workspaceId)
       await this.options.workspaces.bindSession(projectPath, identity?.sessionId ?? null, workspaceId)
-      const bindings = await this.sessionBindings(projectPath, identity?.sessionId ?? null, workspaceId)
       return { projectPath, workspaceId, sessionDir: getProjectSessionDir(projectPath), trusted: trust.decision === 'trusted',
-        mode: await this.executionMode(),
         subAgentModelPreference: await this.subAgentModelPreference(),
-        expertId: bindings.expertId,
-        teamId: bindings.teamId,
         worktreePath: workspace.kind === 'task' ? workspace.rootPath : null,
         sessionId: identity?.sessionId ?? null, sessionFile: identity?.sessionFile ?? null,
         fileStamp: identity?.fileStamp ?? null }
@@ -198,75 +145,6 @@ export class SessionManager {
     }
   }
 
-  /**
-   * 本次授权使用的专家：先看这次打开请求暂存的值，没有再看持久绑定。
-   * `sessionId` 是持久绑定的定位键，`pendingSessionId` 是本次请求带来的暂存键：新会话在切换之后才有 id，
-   * 请求值仍挂在 `new` 上，两者不能共用同一个键去查，否则会把「刚选好的专家」查成没有。
-   * 未启用绑定时只接受请求值，行为与未引入专家前一致。
-   */
-  private async expertOf(
-    projectPath: string, sessionId: string | null, workspaceId: string, pendingSessionId: string | null = sessionId
-  ): Promise<string | null> {
-    const pending = this.pendingExperts.get(this.expertKey(workspaceId, pendingSessionId))
-    if (this.options.sessionExperts === undefined) return isExpertId(pending) ? pending : null
-    return resolveSessionExpert({
-      bindings: this.options.sessionExperts, projectPath, sessionId, requested: pending
-    })
-  }
-
-  /**
-   * 本会话绑定的团队标识（含本次请求的暂存值）；绑定存在不代表团队可开团，
-   * 是否生效由 `openableTeam` 再判一次。
-   */
-  private async boundTeamId(
-    projectPath: string, sessionId: string | null, workspaceId: string, pendingSessionId: string | null = sessionId
-  ): Promise<string | null> {
-    const pending = this.pendingTeams.get(this.expertKey(workspaceId, pendingSessionId))
-    if (this.options.sessionTeams === undefined) return isExpertId(pending) ? pending : null
-    return resolveSessionTeam({
-      bindings: this.options.sessionTeams, projectPath, sessionId, requested: pending
-    })
-  }
-
-  /**
-   * 可开团判定：只有团长与至少一名成员都在专家清单里才成立。
-   * 团队未就绪、已删除或清单读不出来都按未开团处理——只开一半的团队比不开更糟。
-   */
-  private openableTeam(teamId: string | null): TeamView | null {
-    if (teamId === null) return null
-    try {
-      const team = this.options.readTeamCatalog?.().teams.find(item => item.id === teamId) ?? null
-      return team !== null && team.ready ? team : null
-    } catch (error) {
-      console.error('[session-manager] 团队清单读取失败，按未开团处理', error)
-      return null
-    }
-  }
-
-  /**
-   * 本次生效的专家与团队：团队就绪时团长是唯一的专家来源，
-   * 否则会出现「团队一个团长、会话另一个专家」两份权威。
-   */
-  private async sessionBindings(
-    projectPath: string, sessionId: string | null, workspaceId: string, pendingSessionId: string | null = sessionId
-  ): Promise<{ readonly expertId: string | null; readonly teamId: string | null }> {
-    const team = this.openableTeam(await this.boundTeamId(projectPath, sessionId, workspaceId, pendingSessionId))
-    if (team !== null) return { expertId: team.leadExpertId, teamId: team.id }
-    return { expertId: await this.expertOf(projectPath, sessionId, workspaceId, pendingSessionId), teamId: null }
-  }
-
-  /**
-   * 读执行模式；读失败按标准模式处理。偏好读不到时不能默默收紧 Agent 的能力集，
-   * 也不应因此让用户建不了会话。执行模式插件停用时直接给标准档：它不收紧任何能力，
-   * 也不会让停用状态下还偷偷以快速档裁剪 Skill。
-   */  private async executionMode(): Promise<ExecutionMode> {
-    if (isPluginDisabledAtStartup('execution-mode')) return 'standard'
-    try {
-      return await this.options.readExecutionMode()
-    } catch {
-      return 'standard'
-    }
-  }
 
   /**
    * 指定项目的会话列表窗口；只接受已添加项目的规范路径，不要求它是当前项目。
@@ -423,8 +301,7 @@ export class SessionManager {
       const bound = this.boundSessionOfForeground()
       if (request.sessionId !== null && status.state === 'ready' && status.runId !== null
         && bound?.projectPath === projectPath && status.info?.sessionId === request.sessionId) {
-        return this.openData(projectPath, status.runId, request.sessionId, true,
-          await this.sessionBindings(projectPath, request.sessionId, workspace.id))
+        return this.openData(projectPath, status.runId, request.sessionId, true)
       }
     } else {
       const trust = await this.options.projectsTrust.refreshStatusOf(projectPath)
@@ -439,20 +316,7 @@ export class SessionManager {
       throw new SessionFailure('SESSION_NOT_FOUND', '当前项目下找不到该会话；列表可能已过期。')
     }
 
-    // 专家与团队随本次打开请求暂存：宿主授权时只拿得到引用与工作区，取不到页面请求本身。
-    const expertKey = this.expertKey(workspace.id, request.sessionId)
-    if (request.expertId !== undefined) {
-      this.pendingExperts.set(expertKey, isExpertId(request.expertId) ? request.expertId : null)
-    }
-    if (request.teamId !== undefined) {
-      this.pendingTeams.set(expertKey, isExpertId(request.teamId) ? request.teamId : null)
-    }
-    try {
-      return await this.openWithSdk(projectPath, request, selection, workspace.id)
-    } finally {
-      this.pendingExperts.delete(expertKey)
-      this.pendingTeams.delete(expertKey)
-    }
+    return await this.openWithSdk(projectPath, request, selection, workspace.id)
   }
 
   /** 该会话是否已由某个运行实例占用；占用覆盖打开中与未确认退出，与会话文件是否已落盘无关。 */
@@ -482,70 +346,17 @@ export class SessionManager {
       // 目标一致性由宿主预检保证；这里只复核实际打开的会话，不删除任何文件。
       throw new SessionFailure('SESSION_NOT_FOUND', '实际打开的会话与请求不一致；未改动任何已有文件。')
     }
-    // 专家与团队只解析一次：同一个值既用于新会话落盘，也用于打开回显，不再按新的会话 id 反查一遍。
-    const bindings = await this.sessionBindings(projectPath, openedSessionId, workspaceId, request.sessionId)
-    if (request.sessionId === null && openedSessionId !== null) {
-      if (bindings.expertId !== null) await this.rememberNewSessionExpert(projectPath, openedSessionId, bindings.expertId)
-      if (bindings.teamId !== null) await this.rememberNewSessionTeam(projectPath, openedSessionId, bindings.teamId)
-      // 成员会话随开团物化：只有登记，不启动进程。
-      if (bindings.teamId !== null) await this.rememberTeamMembers(projectPath, openedSessionId, bindings.teamId)
-    }
     // 后台结果不走桌面的前台归属收敛，不能因桌面正在显示其他项目而触发 focusProject。
-    return this.openData(projectPath, switched.runId, openedSessionId, selection !== null, bindings)
-  }
-
-  /**
-   * 新会话的专家绑定：会话身份在打开成功时才有，页面要到首轮消息落盘后才知道 id，故由这里写入。
-   * 写失败不让打开失败——专家是增强，重新打开会话重新选即可；记录一次即可查。
-   */
-  private async rememberNewSessionExpert(projectPath: string, sessionId: string, expertId: string): Promise<void> {
-    try {
-      await this.options.sessionExperts?.save({ projectPath, sessionId, expertId })
-    } catch (error) {
-      console.error('[session-manager] 会话专家绑定写入失败', error)
-    }
-  }
-
-  /** 新会话的团队绑定：与专家绑定同一步写入，写失败不影响打开——重开会话重新选即可。 */
-  private async rememberNewSessionTeam(projectPath: string, sessionId: string, teamId: string): Promise<void> {
-    try {
-      await this.options.sessionTeams?.save({ projectPath, sessionId, teamId })
-    } catch (error) {
-      console.error('[session-manager] 会话团队绑定写入失败', error)
-    }
-  }
-
-  /**
-   * 物化成员登记：按团队定义的成员逐个建一条，已存在的保留其会话 id。
-   * 写失败不影响打开——团队仍能工作，只是成员清单缺项，重新开团会再补。
-   */
-  private async rememberTeamMembers(projectPath: string, rootSessionId: string, teamId: string): Promise<void> {
-    const bindings = this.options.teamSessions
-    if (bindings === undefined) return
-    const team = this.openableTeam(teamId)
-    if (team === null) return
-    try {
-      await materializeTeamSessions({
-        bindings,
-        projectPath,
-        rootSessionId,
-        teamId: team.id,
-        memberExpertIds: team.memberExpertIds
-      })
-    } catch (error) {
-      console.error('[session-manager] 成员会话登记写入失败', error)
-    }
+    return this.openData(projectPath, switched.runId, openedSessionId, selection !== null)
   }
 
   /**
    * 桌面打开结果与前台归属收敛：实际归属项目、运行实例与实际会话身份。
    * 不再附带回传会话列表：列表由页面按自己的窗口节奏单独读取，打开链不等目录扫描。
    * 列表读取可能晚于前台切换，因此实际打开身份必须在读取前固定。
-   * 专家由打开链解析后传入：这里不再自行反查，回显与本次生效的必须是同一个值。
    */
   private async openData(
-    projectPath: string, runId: number, openedSessionId: string | null, focus: boolean,
-    bindings: { readonly expertId: string | null; readonly teamId: string | null }
+    projectPath: string, runId: number, openedSessionId: string | null, focus: boolean
   ): Promise<SessionOpenData> {
     const workspaceId = this.options.ownership.workspaceOfRun(runId)
     if (workspaceId === null) throw new SessionFailure('RUNTIME_NOT_READY', '运行实例缺少已授权工作区，未使用项目目录代替。')
@@ -556,7 +367,7 @@ export class SessionManager {
       // 等待宿主期间用户可能已经切项目；旧请求不能把前台留在原项目。
       this.options.sdk.focusProject(currentProjectPath)
     }
-    return { projectPath, runId, openedSessionId, workspace, expertId: bindings.expertId, teamId: bindings.teamId }
+    return { projectPath, runId, openedSessionId, workspace }
   }
 
   /**
@@ -598,12 +409,6 @@ export class SessionManager {
         }
       }
       await deleteSessionFile(projectPath, request.sessionId)
-      // 绑定只是标识记录：清理失败不影响已完成的删除，也不阻断后续工作区清理。
-      await this.options.sessionExperts?.forget(projectPath, request.sessionId).catch(() => undefined)
-      await this.options.sessionTeams?.forget(projectPath, request.sessionId).catch(() => undefined)
-      // 成员登记随根会话清理；成员会话文件一并移入系统废纸篓，不让它们脱离根会话留在磁盘上。
-      await this.options.teamSessions?.forget(projectPath, request.sessionId).catch(() => undefined)
-      await removeTeamSessionDirectory(request.sessionId).catch(() => undefined)
       // 会话已删：按偏好清理它独占且无改动的任务工作树。清理失败不回滚删除，也不影响列表返回。
       await this.cleanupWorkspaceAfterDelete(projectPath, request.sessionId)
       const refreshed = await this.list(projectPath, request.listLimit)
@@ -681,11 +486,7 @@ export class SessionManager {
       throw new SessionFailure('RUNTIME_COMMAND_REJECTED', '重新加载资源被取消，当前会话保持不变。')
     }
     const openedSessionId = this.options.sdk.sessionStatusOfRun(switched.runId)?.sessionId ?? null
-    // reload 不带请求值：专家与团队都以持久绑定为准，绑定不存在的会话两项都为 null。
-    const bindings = openedSessionId === null
-      ? { expertId: null, teamId: null }
-      : await this.sessionBindings(bound.projectPath, openedSessionId, bound.workspaceId)
-    return this.openData(bound.projectPath, switched.runId, openedSessionId, true, bindings)
+    return this.openData(bound.projectPath, switched.runId, openedSessionId, true)
   }
 
   /**

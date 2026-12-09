@@ -1,9 +1,8 @@
 /**
- * 会话级 MCP 配置的读取与收窄：把 agent 目录与受信项目两处 `mcp.json` 合并成一份服务器清单，
- * 并按专家许可集把范围外的服务器标为停用（保留在清单里，`/mcp` 仍能看到）。
+ * 会话级 MCP 配置的读取与合并：把 agent 目录与受信项目两处 `mcp.json` 合并成一份服务器清单。
  *
  * 为什么在本地合并：SDK 只导出 `createMcpExtension` 的 `loadConfig` 钩子，不导出它自己那份
- * `loadMcpConfig`；要按会话收窄就只能在钩子里交给它一份同形状的结果。合并规则与 Pi 文档一致：
+ * `loadMcpConfig`；要在钩子里交出同形状的结果就只能自己合并。合并规则与 Pi 文档一致：
  * 项目条目缺少 `command`／`url`／`type` 时只覆盖同名全局条目的 `enabled`／`exposure`／`toolExposure`，
  * 否则整条替换；项目配置只在项目受信任时读取。
  * 这里只做键级读取，不展开变量、不连接服务器、不写任何文件；读不到或写坏按空配置处理。
@@ -123,22 +122,4 @@ export function readMcpSessionConfig(input: {
   }
 
   return { servers: [...servers.values()], errors, projectConfig: projectPath }
-}
-
-/**
- * 按许可集收窄：`null` 表示不限制；给了列表时，范围外的服务器改成 `enabled: false`，
- * 保留在清单里而不是删掉——用户在 `/mcp` 里能看到它被当前专家停用，而不是以为配置丢了。
- */
-export function limitMcpServers(
-  config: McpSessionConfig,
-  permitted: readonly string[] | null
-): McpSessionConfig {
-  if (permitted === null) return config
-  const allowed = new Set(permitted)
-  return {
-    ...config,
-    servers: config.servers.map(server => (allowed.has(server.name)
-      ? server
-      : { ...server, config: { ...server.config, enabled: false } }))
-  }
 }

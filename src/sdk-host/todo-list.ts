@@ -1,5 +1,5 @@
 /**
- * 标准模式的待办清单：一个状态型工具、一道写操作门禁，加一层按需回述。
+ * 待办清单：一个状态型工具、一道写操作门禁，加一层按需回述。
  *
  * 状态只存在工具结果的 `details` 里，不落外部文件：清单随会话分支走，rewind 或 fork 之后
  * 自然回到当时那份清单，不需要额外的同步或清理。
@@ -139,7 +139,7 @@ function countToolResultsSinceTodo(entries: readonly SessionEntry[]): number | n
  * 减少为新轮次重建上下文而重复探索；不改变「门禁只认本轮清单」的判定。
  */
 function missingTodoReason(previous: TodoListDetails | null): string {
-  const base = '标准模式需要先提交待办清单：调用 todo_write 列出本次执行步骤后，再修改文件。'
+  const base = '写文件前需要先提交待办清单：调用 todo_write 列出本次执行步骤后，再修改文件。'
   if (previous === null || previous.items.length === 0) return base
   return `${base}\n上一轮清单仅供参考，本轮必须重新提交整份清单：\n${renderTodoList(previous.items)}`
 }
@@ -161,19 +161,19 @@ export function parseTodoListDetails(details: unknown): TodoListDetails | null {
 }
 
 /**
- * 标准化会话的清单工具与门禁。快速模式不注册本扩展：既没有清单要求，模型也看不到这个工具。
+ * 会话的清单工具与门禁：所有会话都注册，写文件前先提交本轮清单。
  */
 export function createTodoListExtension(): ExtensionFactory {
   return pi => {
     pi.registerTool({
       name: TODO_TOOL_NAME,
       label: '待办清单',
-      description: '提交或更新本轮的执行待办清单。标准模式在执行文件改动前必须先提交一次；'
+      description: '提交或更新本轮的执行待办清单。执行文件改动前必须先提交一次；'
         + '每次提交覆盖上一版，全部条目都要带上。某项开始或完成时立即重新提交，不要攒到收尾。'
         + '清单只对当前轮有效；本轮没有待办时提交空清单清空。',
-      promptSnippet: 'todo_write — 提交或更新本轮执行待办清单（标准模式写文件前必须先提交）',
+      promptSnippet: 'todo_write — 提交或更新本轮执行待办清单（写文件前必须先提交）',
       promptGuidelines: [
-        '标准模式在第一次写文件之前先提交待办清单；一次提交完整清单，不要只交改动项。',
+        '第一次写文件之前先提交待办清单；一次提交完整清单，不要只交改动项。',
         '开始某一项或完成某一项时立即重新提交整份清单，让状态跟上实际进展，不要留到最后一次性更新。',
         '清单只对当前轮有效：新一轮必须重新提交，上一轮的清单不会替你过门禁；没有待办时提交空清单清空。',
         `清单每 ${RECITE_INTERVAL} 个工具结果会自动回述一次（标注「自动回述」）：它不是用户消息，不要回复它，`

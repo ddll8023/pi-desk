@@ -130,4 +130,4 @@ Qoder 无公开源码，本文只依据官方文档记录产品形态与机制�
 - CLI：`cli/overview.md`、`cli/built-ins.md`、`cli/memory.md`、`cli/parallel-tasks.md`
 - SDK 与云：`cli/sdk/overview.md`、`cloud-agents/overview.md`
 - 国内站可达性：`https://qoder.com.cn/`（HTTP 200，2026-11-27）
-- 本项目侧事实：`docs/项目结构文档.md`（业务模块索引、状态与存储边界）、`docs/modules/preferences.md`（执行模式为标准／快速）、`docs/modules/sessions-chat.md`（输入坞与图片标注）、`docs/modules/memory.md`
+- 本项目侧事实：`docs/项目结构文档.md`（业务模块索引、状态与存储边界）、`docs/modules/preferences.md`（偏好与插件分节）、`docs/modules/sessions-chat.md`（输入坞与图片标注）、`docs/modules/memory.md`

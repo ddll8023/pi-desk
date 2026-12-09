@@ -1,10 +1,10 @@
 /**
- * 子代理与团队成员轮的写入守卫：由宿主以 `-e` 显式加载进子进程，把写入限制在本次任务声明的范围内。
+ * 子代理的写入守卫：由宿主以 `-e` 显式加载进子进程，把写入限制在本次任务声明的范围内。
  *
  * 这里是写入边界的唯一执行点：`--tools` 只能决定子进程拿到哪些工具，管不了工具写到哪。
  * 允许范围由宿主经环境变量 `PI_SUB_AGENT_WRITE_SCOPE` 传入（绝对路径 JSON 数组，目录以分隔符结尾）。
  * 范围缺失、格式非法、路径无法解析一律拒绝写入：宁可让任务失败，也不按默认放行兜底。
- * 路径解析与边界比较复用 `write-scope`，与专家写入守卫共用同一份实现。
+ * 路径解析与边界比较复用 `write-scope`，不另写一份实现。
  */
 import { resolve } from 'node:path'
 import { isInsideWriteScope, realpathOfTarget, resolveWriteScope } from '../write-scope'

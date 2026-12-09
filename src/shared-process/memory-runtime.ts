@@ -8,11 +8,9 @@ export interface MemoryProject {
   readonly path: string
 }
 export interface MemoryHostConfiguration {
-  readonly version: 4
+  readonly version: 5
   readonly revision: number
   readonly enabled: boolean
-  /** 是否由执行模式关闭：用户开关仍开着，但这个会话不注入记忆。 */
-  readonly disabledByMode: boolean
   readonly available: boolean
   /** 服务器记忆 API 连接：桌面宿主必填，权威库在服务器。 */
   readonly api: { readonly url: string; readonly token: string }
@@ -43,9 +41,9 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 function nullableText(value: unknown): boolean { return value === null || typeof value === 'string' }
 export function isMemoryHostConfiguration(value: unknown): value is MemoryHostConfiguration {
-  return record(value) && value.version === 4 && typeof value.revision === 'number'
+  return record(value) && value.version === 5 && typeof value.revision === 'number'
     && Number.isSafeInteger(value.revision) && value.revision >= 0
-    && typeof value.enabled === 'boolean' && typeof value.disabledByMode === 'boolean'
+    && typeof value.enabled === 'boolean'
     && typeof value.available === 'boolean'
     && record(value.api) && Object.keys(value.api).length === 2
     && typeof value.api.url === 'string' && typeof value.api.token === 'string'
@@ -58,7 +56,7 @@ export function isMemoryHostConfiguration(value: unknown): value is MemoryHostCo
       && typeof project.name === 'string' && project.name !== ''
       && typeof project.path === 'string' && isAbsolute(project.path))
     && typeof value.projectsUnavailable === 'boolean'
-    && Object.keys(value).every(key => ['version', 'revision', 'enabled', 'disabledByMode', 'available', 'api',
+    && Object.keys(value).every(key => ['version', 'revision', 'enabled', 'available', 'api',
       'projects', 'projectsUnavailable', 'sessions', 'error'].includes(key))
 }
 
@@ -66,7 +64,7 @@ export function isMemoryHostConfiguration(value: unknown): value is MemoryHostCo
 export function managedMemoryConfiguration(enabled: boolean, revision: number,
   projects: readonly MemoryProject[], projectsUnavailable: boolean, sessions: string,
   api: { url: string; token: string } | null): MemoryHostConfiguration {
-  const base: MemoryHostConfiguration = { version: 4, revision, enabled, disabledByMode: false, available: false,
+  const base: MemoryHostConfiguration = { version: 5, revision, enabled, available: false,
     api: { url: api?.url ?? '', token: api?.token ?? '' }, projects, projectsUnavailable, sessions, error: null }
   if (api === null || !/^https?:\/\//.test(api.url) || api.token === '') {
     return { ...base, error: '未配置记忆服务器连接；请在设置页填写服务器地址与访问令牌。' }

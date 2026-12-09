@@ -8,10 +8,10 @@
  * 不直接访问文件，也不管理窗口状态；窗口尺寸与位置由 window-state.ts 独占。读写失败只回传
  * 错误：界面偏好已在页面本地生效，不阻断其他操作；模型展示偏好、快捷发送短语、快捷命令与扩展自动更新开关
  * 则在保存成功后提交。
- * 五类偏好共用错误码。
+ * 各类偏好共用错误码。
  * IPC 契约与响应校验在 shared/preferences-api.ts，请求参数与调用者校验在 main/index.ts。
  */
-import type { AutoUpdatePreference, AutoUpdateResult, ExecutionModePreference, ExecutionModeResult, ModelDisplayPreference, ModelDisplayResult, PreferencesError, PreferencesResult, QuickSendPreference, QuickSendResult, SubAgentModelPreference, SubAgentModelResult, UiPreferences } from '../../shared/preferences-api'
+import type { AutoUpdatePreference, AutoUpdateResult, ModelDisplayPreference, ModelDisplayResult, PreferencesError, PreferencesResult, QuickSendPreference, QuickSendResult, SubAgentModelPreference, SubAgentModelResult, UiPreferences } from '../../shared/preferences-api'
 import type { QuickCommandsPreference, QuickCommandsResult } from '../../shared/quick-commands-api'
 import type { DesktopConfigStore } from '../config/desktop-config-store'
 import { DesktopConfigStorageError } from '../config/desktop-config-store'
@@ -135,24 +135,6 @@ export class PreferencesManager {
       return { ok: true, data: await this.options.store.saveExtensionAutoUpdate(preference) }
     } catch (error) {
       return this.failure(error, '保存扩展自动更新开关时发生未预期的内部错误。')
-    }
-  }
-
-  /** 读取执行模式；缺失或非法时为主进程回落的标准模式。 */
-  async getExecutionMode(): Promise<ExecutionModeResult> {
-    try {
-      return { ok: true, data: await this.options.store.readExecutionMode() }
-    } catch (error) {
-      return this.failure(error, '读取执行模式时发生未预期的内部错误。')
-    }
-  }
-
-  /** 保存执行模式；只影响新建会话加载的 Skill 集合，不写 Pi 配置。 */
-  async setExecutionMode(preference: ExecutionModePreference): Promise<ExecutionModeResult> {
-    try {
-      return { ok: true, data: await this.options.store.saveExecutionMode(preference) }
-    } catch (error) {
-      return this.failure(error, '保存执行模式时发生未预期的内部错误。')
     }
   }
 

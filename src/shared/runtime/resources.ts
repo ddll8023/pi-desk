@@ -811,13 +811,6 @@ export function isSessionActivity(value: unknown): value is SessionActivity {
     && Array.isArray(value.sources) && value.sources.length <= 50 && value.sources.every(row => isRecord(row)
       && typeof row.key === 'string' && row.key !== '' && typeof row.label === 'string'
       && (row.url === null || typeof row.url === 'string') && optionalTurn(row.turnEntryId))
-    && (value.teamBoard === null || (isRecord(value.teamBoard)
-      && typeof value.teamBoard.goal === 'string' && Array.isArray(value.teamBoard.items)
-      && value.teamBoard.items.every(item => isRecord(item))))
-    && Array.isArray(value.teamRuns) && value.teamRuns.length <= 64
-    && value.teamRuns.every(run => isRecord(run) && typeof run.itemId === 'string'
-      && typeof run.memberExpertId === 'string'
-      && ['running', 'completed', 'failed', 'cancelled'].includes(String(run.status)))
     && ['fileCount', 'skillCount', 'mcpCount', 'pluginCount'].every(key => isCount(value[key]))
     && typeof value.empty === 'boolean'
     && (value.incomplete === undefined || typeof value.incomplete === 'boolean')

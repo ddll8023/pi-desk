@@ -1,5 +1,5 @@
 /**
- * 保存会话面板的展示状态：按项目保存会话列表窗口、打开、重新加载与删除动作，以及本会话的专家选择与回显；列表摘要与打开、切换、删除编排在主进程，完整日志解析与执行在 SDK 宿主。
+ * 保存会话面板的展示状态：按项目保存会话列表窗口、打开、重新加载与删除动作；列表摘要与打开、切换、删除编排在主进程，完整日志解析与执行在 SDK 宿主。
  *
  * 侧栏按项目树展示会话，因此列表按项目分片保存（键是项目路径）：展开其他项目时懒读取，
  * 已读过的分片在应用内保留，切换项目不需要重新读取。分片只登记主进程回报的项目路径对应的结果，
@@ -13,12 +13,12 @@
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
 import { MAX_SESSION_WINDOW, SESSION_PAGE_SIZE } from '../../../../shared/session-api'
-import type { SessionError, SessionExpertCatalog, SessionList, SessionSummary } from '../../../../shared/session-api'
+import type { SessionError, SessionList, SessionSummary } from '../../../../shared/session-api'
 import type { ProjectError } from '../../../../shared/project-api'
 import { useTrustStore } from '../../projects/stores/trust'
 import { useProjectStore } from '../../projects/stores/project'
 import { useRuntimeStore } from './runtime'
-import { listSessions, openSession, reloadSession, deleteSession, readSessionFirstPage, listSessionExperts } from '../services/session'
+import { listSessions, openSession, reloadSession, deleteSession, readSessionFirstPage } from '../services/session'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 import { useTaskWorkspacesStore } from '../../workspace/stores/task-workspaces'
 import type { ChatOpenIntent } from '../../workspace/stores/workspace-tabs'
@@ -80,31 +80,6 @@ export const useSessionStore = defineStore('session', () => {
    * 界面只消费 message。
    */
   const actionError = ref<SessionError | ProjectError | null>(null)
-  /** 专家清单与诊断；只在需要选择时读取，读取失败不影响会话本身。 */
-  const expertCatalog = ref<SessionExpertCatalog>({ experts: [], issues: [] })
-  const expertError = ref<SessionError | ProjectError | null>(null)
-  /** 清单是否成功读到过：只有读到过才能判「选中的专家已不存在」，否则一次加载失败会被误报成失效。 */
-  const expertCatalogLoaded = ref(false)
-  /** 当前会话的专家：新建时是用户的选择，打开已有会话时以主进程回报为准。 */
-  const selectedExpertId = ref<string | null>(null)
-  /**
-   * 当前会话的团队：同样只管新建时的选择，打开已有会话以主进程回报为准。
-   * 团队非空时专家固定为它的团长，因此这里是“组队”这一件事的唯一状态。
-   */
-  const selectedTeamId = ref<string | null>(null)
-  /**
-   * 选中的专家不在清单里：定义被删除或改名后，会话仍持有旧的绑定标识。
-   * 绑定不去自动清理——重建同名专家即可恢复，界面只如实反映当前状态。
-   */
-  const expertBindingInvalid = computed(() => expertCatalogLoaded.value
-    && selectedExpertId.value !== null
-    && !expertCatalog.value.experts.some(item => item.id === selectedExpertId.value))
-  /** 当前会话专家的显示名：清单里找不到该定义时回落标识，界面据此标「已失效」。 */
-  const selectedExpertName = computed<string | null>(() => {
-    const expertId = selectedExpertId.value
-    if (expertId === null) return null
-    return expertCatalog.value.experts.find(item => item.id === expertId)?.displayName ?? expertId
-  })
   const opening = ref(false)
   /** 最新打开意图固定项目与标签；已发出的请求收敛后才执行下一次，不并发改前台。 */
   const openingProjectPath = ref<string | null>(null)
@@ -350,36 +325,10 @@ export const useSessionStore = defineStore('session', () => {
   /** 已经核过列表的会话 id；同一会话不再补读。 */
   let reconciledSessionId: string | null = null
 
-  /** 读取专家清单；失败只记错误，选择器退回「不使用专家」，不影响会话本身。 */
-  async function loadExperts(): Promise<void> {
-    const result = await listSessionExperts()
-    if (result.ok) {
-      expertCatalog.value = result.data
-      expertCatalogLoaded.value = true
-      expertError.value = null
-      return
-    }
-    expertError.value = result.error
-  }
-
-  /** 选择本会话使用的专家；`null` 表示不使用。已开始对话的会话由界面禁用切换。 */
-  function selectExpert(expertId: string | null): void {
-    selectedExpertId.value = expertId
-  }
-
-  /**
-   * 选择本会话使用的团队；`null` 表示不组队。
-   * 组长（团长）是团队模式下唯一的专家来源：选中团队时同时改专家，避免两个选择器各指一个。
-   */
-  function selectTeam(teamId: string | null, leadExpertId: string | null = null): void {
-    selectedTeamId.value = teamId
-    if (teamId !== null && leadExpertId !== null) selectedExpertId.value = leadExpertId
-  }
-
   /**
    * 当前会话不在列表里时补读一次该项目的列表：Pi 新建会话只分配身份，会话文件到首次写入才创建，
    * 因此列表里可能根本没有它（打开也不再回传列表）；调用方应在确有消息落盘后触发。
-   * 专家绑定不在这里写：主进程在打开成功时已落盘，页面只读打开回包。
+
    */
   async function reconcileCurrentSession(sessionId: string | null): Promise<void> {
     if (sessionId === null || reconciledSessionId === sessionId) return
@@ -457,12 +406,7 @@ export const useSessionStore = defineStore('session', () => {
         await openHistoryOnly(requestedSessionId)
         return
       }
-      // 新建会话带上当前选择；已有会话由主进程按持久绑定解析，页面不拿本地状态覆盖它。
-      const requestExpertId = requestedSessionId === null ? selectedExpertId.value : null
-      const requestTeamId = requestedSessionId === null ? selectedTeamId.value : null
-      const result = await openSession(
-        targetPath, requestedSessionId, allowInterrupt, workspaceId, requestExpertId, requestTeamId
-      )
+      const result = await openSession(targetPath, requestedSessionId, allowInterrupt, workspaceId)
       if (result.ok) {
         if (result.data.projectPath !== targetPath) {
           if (sequence === openSequence) actionError.value = {
@@ -473,12 +417,6 @@ export const useSessionStore = defineStore('session', () => {
         // 打开不再回传列表：侧栏由项目切换、删除、回退与新增会话落盘后的补读维护，
         // 切换链不等目录扫描，列表读取失败也不会把已完成的切换报成失败。
         useTaskWorkspacesStore().accept(result.data.workspace)
-        // 回显以主进程回报为准：绑定失效时这里退回 null，界面不再假装专家仍在生效。
-        selectedExpertId.value = result.data.expertId
-        // 团队同理：不可开团的团队在主进程就被退回 null，这里不能保留旧选择。
-        selectedTeamId.value = result.data.teamId
-        // 徽标要显示专家名而不是标识：清单没读到过就补读一次，失败不影响会话本身。
-        if (result.data.expertId !== null && !expertCatalogLoaded.value) void loadExperts()
         const projectAlive = projectStore.projects.some(project => project.path === targetPath)
         tabs.bindWorkspace(targetPath, key, result.data.workspace.id)
         // 实例身份即使迟到也只能绑定原标签，不能按新的前台或空标签重新猜测。
@@ -616,10 +554,6 @@ export const useSessionStore = defineStore('session', () => {
         pendingReload.value = false
         awaitingInterrupt.value = false
         useTaskWorkspacesStore().accept(result.data.workspace)
-        // 重载会按持久绑定重新解析：团队可能已不可开团、专家也可能失效，回显一律以回包为准。
-        selectedExpertId.value = result.data.expertId
-        selectedTeamId.value = result.data.teamId
-        if (result.data.expertId !== null && !expertCatalogLoaded.value) void loadExperts()
         reloaded = true
         return
       }
@@ -743,15 +677,6 @@ export const useSessionStore = defineStore('session', () => {
     actionError,
     opening,
     openingProjectPath,
-    expertCatalog,
-    expertError,
-    expertBindingInvalid,
-    selectedExpertId,
-    selectedTeamId,
-    selectedExpertName,
-    loadExperts,
-    selectExpert,
-    selectTeam,
     invalidateOpenSelection,
     waitForOpenActions,
     deleting,

@@ -4,10 +4,8 @@
  * 加载用户扩展时仍跳过旧版 `pi-agy-acp` 包声明。
  *
  * 不修改用户 settings、不移除用户文件，也不用加载后的 extensionsOverride 掩盖重复注册。
- * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先；技能可见集随后按专家许可集收窄（`skillPermit`），
- * 核验只针对本次会装载的那部分，不把被排除的技能当成加载失败。
- * 技能来源全部显式给出（`noSkills` 关掉 SDK 自身的目录发现）：全局来源受专家许可集约束，项目来源属于工作区、
- * 专家无法表达，因此始终装配。
+ * 共享目录只贡献 `AGENTS.md` 与 `skills/`：同名 Skill 由产品版本优先，核验只针对本次会装载的那部分。
+ * 技能来源全部显式给出（`noSkills` 关掉 SDK 自身的目录发现）：随包、全局与项目来源同等装配。
  * 只有产品件自身损坏或非产品扩展争用产品工具名才拒绝建立会话，其余问题作为结构化诊断交给页面。
  *
  * 装配在每次创建／重载会话时都会重跑，因此清单指纹复核、包解析与产品技能读取按文件戳（`mtimeMs:size`）
@@ -21,9 +19,7 @@ import type {
 import { RESOURCE_ISSUE_LIMIT, isResourceIssue } from '../shared/runtime-api'
 import type { ResourceIssue } from '../shared/runtime-api'
 import { isRetiredExtension } from '../shared/retired-extensions'
-// 快速模式剔除名单与设置页解释同源，避免两处各写一份技能名。
-import { FAST_MODE_BLOCKED_SKILLS } from '../shared/execution-mode-skills'
-import { collectSkillSources, isUnderSkillDirectory } from '../shared-process/skill-sources'
+import { collectSkillSources } from '../shared-process/skill-sources'
 import { MEMORY_TOOL_NAMES } from './memory/tool-names'
 import {
   agentResourcePath, readAgentResourceBundle
@@ -34,7 +30,6 @@ import {
   MEMORY_CONFIGURATION_ENV, serializeMemoryConfiguration
 } from '../shared-process/memory-runtime'
 import type { MemoryHostConfiguration } from '../shared-process/memory-runtime'
-import type { ExecutionMode } from '../shared/preferences-api'
 
 /** 只读注入的用户级 AGENTS.md 读取上限；超出时跳过并保持会话可用。 */
 const SHARED_AGENTS_MAX_BYTES = 262_144
@@ -54,13 +49,6 @@ interface ProductResourceInput {
   readonly eventBus: EventBus
   /** 桌面受管记忆配置；非空时扩展必须能同步读到同一份配置，不允许静默退回 CLI 探测。 */
   readonly memory: MemoryHostConfiguration | null
-  /** 主进程给出的执行模式；决定用户级 Skill 裁剪，以及记忆被派生为关闭时是否留诊断。 */
-  readonly mode: ExecutionMode
-  /**
-   * 本会话允许装载的技能标识；`null` 表示不限制。
-   * 来自专家能力范围：范围外的技能既不装配也不列在技能诊断里，试模型看不到也调不到。
-   */
-  readonly skillPermit: readonly string[] | null
 }
 
 interface ProductResourceAssembly {
@@ -149,10 +137,6 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
     stampOf(join(input.cwd, '.pi')), stampOf(join(input.cwd, '.pi', 'settings.json'))].join('|')
   const resolved = await resolvePackages(resolver, resolveKey)
   const diagnostics: string[] = []
-  // 快速模式的记忆开关由宿主派生，不是用户改动了开关；没有这条诊断会看成记忆配置丢失。
-  if (input.mode === 'fast' && input.memory !== null && !input.memory.enabled) {
-    diagnostics.push('快速模式未注入记忆：本会话的记忆库与后台召回不生效')
-  }
   const externalExtensions: string[] = []
   const issues: ResourceIssue[] = []
   /** 诊断条目有界：超限或字段不合规的条目直接丢弃，避免整帧被状态校验拒收。 */
@@ -221,23 +205,8 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
     }
     const reserved = new Set(bundle.skills.map(item => item.id))
     const userSkills = base.skills.filter(item => !reserved.has(item.name))
-    const blocked = new Set(input.mode === 'fast' ? FAST_MODE_BLOCKED_SKILLS : [])
-    // 专家许可集只减不增：先按模式剔一遍，再按许可集把范围外的技能拿掉。
-    const permitted = input.skillPermit === null ? null : new Set(input.skillPermit)
-    // 项目技能不受许可集约束：专家定义是全局的，写不出「当前项目才有的技能」。
-    const inScope = (skill: Skill): boolean => permitted === null || permitted.has(skill.name)
-      || isUnderSkillDirectory(skill.filePath, skillSources.project)
-    if (blocked.size > 0) {
-      // 留诊断：会话里看不到这些 Skill 是模式导致的，不是安装或加载出了问题。
-      for (const skill of userSkills) {
-        if (blocked.has(skill.name)) {
-          skillNotes.push({ type: 'warning', message: `快速模式未加载 Skill ${skill.name}`, path: skill.filePath })
-        }
-      }
-    }
     return {
-      skills: [...sessionSkills, ...userSkills.filter(item => !blocked.has(item.name))]
-        .filter(item => inScope(item)),
+      skills: [...sessionSkills, ...userSkills],
       // 只丢掉 SDK 的同名 collision 条目；本层给出的说明保留，冲突双方路径因此仍可见。
       diagnostics: [...skillNotes, ...base.diagnostics.filter(item => !item.collision
         || item.collision.resourceType !== 'skill' || !reserved.has(item.collision.name))]
@@ -326,9 +295,6 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
       for (const item of bundle.skills) {
         // 子代理专用规范不在主会话技能列表里，不能要求它被会话加载。
         if (item.subAgentOnly) continue
-        // 被专家许可集排除的技能本来就不进会话可见集，不能当成加载失败；
-        // 它是否损坏由装配前对每个产品 Skill 的严格校验负责。
-        if (input.skillPermit !== null && !input.skillPermit.includes(item.id)) continue
         const path = agentResourcePath(bundle.root, item.entry)
         if (!skills.some(skill => skill.name === item.id && realpathSync(skill.filePath) === path)) {
           console.error(`[product-resources] 产品必要 Skill 未加载：${item.id}`)

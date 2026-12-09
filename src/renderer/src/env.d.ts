@@ -24,14 +24,11 @@ import type { MemoryApi } from '../../shared/memory-api'
 import type { UsageStatsApi } from '../../shared/usage-stats-api'
 import type { AgentHomeApi } from '../../shared/agent-home-api'
 import type { PluginApi } from '../../shared/plugin-api'
-import type { ExpertApi } from '../../shared/experts-api'
-import type { TeamApi } from '../../shared/teams-api'
-import type { TeamSessionApi } from '../../shared/team-session-api'
 import type { BrowserCaptureApi } from '../../shared/browser-api'
 
 declare global {
   interface Window {
-    readonly desktop?: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & ExpertApi & TeamApi & TeamSessionApi
+    readonly desktop?: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi
   }
 }
 

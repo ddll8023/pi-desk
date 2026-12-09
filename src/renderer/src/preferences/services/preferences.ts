@@ -1,9 +1,7 @@
-/** 封装界面偏好、模型展示与子代理模型策略、快捷发送短语、扩展自动更新开关与执行模式的读写。 */
+/** 封装界面偏好、模型展示与子代理模型策略、快捷发送短语与扩展自动更新开关的读写。 */
 import type {
   AutoUpdatePreference,
   AutoUpdateResult,
-  ExecutionModePreference,
-  ExecutionModeResult,
   ModelDisplayPreference,
   ModelDisplayResult,
   SubAgentModelPreference,
@@ -176,24 +174,3 @@ export async function setAutoUpdate(preference: AutoUpdatePreference): Promise<A
   }
 }
 
-/** 读取执行模式；失败时页面按标准模式展示。 */
-export async function getExecutionMode(): Promise<ExecutionModeResult> {
-  const bridge = window.desktop
-  if (!bridge || typeof bridge.getExecutionMode !== 'function') return unavailable()
-  try {
-    return await bridge.getExecutionMode()
-  } catch (error) {
-    return callFailed(error)
-  }
-}
-
-/** 保存执行模式；只影响新建会话加载的 Skill 集合，已打开的会话不变。 */
-export async function setExecutionMode(preference: ExecutionModePreference): Promise<ExecutionModeResult> {
-  const bridge = window.desktop
-  if (!bridge || typeof bridge.setExecutionMode !== 'function') return unavailable()
-  try {
-    return await bridge.setExecutionMode({ mode: preference.mode })
-  } catch (error) {
-    return callFailed(error)
-  }
-}

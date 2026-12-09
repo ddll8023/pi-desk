@@ -1,13 +1,11 @@
 /**
- * 只定义 Pi Session 列表（按项目、按窗口）、打开、重新加载、删除、历史读取与会话专家绑定及清单 IPC 的固定通道、请求与结果类型及跨进程响应校验。
+ * 只定义 Pi Session 列表（按项目、按窗口）、打开、重新加载、删除与历史读取的固定通道、请求与结果类型及跨进程响应校验。
  * 历史读取按会话寻址：页面只给项目、会话与历史查询，绑定与否由主进程判定，页面不传运行实例与绑定代际。
  * 列表不分页追加而是逐页扩展窗口：每次请求都返回"最近 limit 条"，响应可直接整体替换页面已有的窗口，
  * 两次请求之间列表发生重排、新增或删除时不会产生重复行或空洞；窗口大小由页面决定，主进程只校验范围。
  */
 import { isHistoryData, isHistoryQuery } from './runtime-api'
 import type { HistoryData, HistoryQuery, RuntimeErrorCode } from './runtime-api'
-import type { ExpertCapabilityFields } from './expert-capability'
-import { isExpertWriteScope } from './experts-api'
 import { isWorkspaceContext, isWorkspaceId } from './workspace-api'
 import type { WorkspaceContext } from './workspace-api'
 
@@ -23,8 +21,6 @@ export const SESSION_DELETE_CHANNEL = 'desktop:session-delete'
  * 未接管时由日志解析作答；两条路径返回同一套消息身份，页面不必区分来源。
  */
 export const SESSION_HISTORY_CHANNEL = 'desktop:session-history'
-/** 读取可用专家清单与加载诊断：内置与自定义合并后给出，供选择器展示。 */
-export const SESSION_EXPERTS_CHANNEL = 'desktop:session-experts'
 
 /** 会话列表首屏条数与每次“加载更多”的增量；侧栏按它分页。 */
 export const SESSION_PAGE_SIZE = 30
@@ -133,32 +129,19 @@ export interface SessionOpenRequest {
   readonly allowInterrupt: boolean
   /** 新建可指定托管工作区；已有会话以主进程持久绑定为准，不接受执行目录。 */
   readonly workspaceId?: string | null
-  /**
-   * 新建会话时可指定专家；已持久化的会话绑定优先于本字段。
-   * 未传时主进程只看持久绑定，不会从界面当前偏好里猜一个专家。
-   */
-  readonly expertId?: string | null
-  /**
-   * 新建会话时可指定团队；已持久化的会话绑定优先于本字段。
-   * 团队就绪时根会话的专家固定为它的团长，`expertId` 不再生效；团队不可开团时忽略本字段。
-   */
-  readonly teamId?: string | null
 }
 
 /** 打开请求固定项目归属，不允许在异步信任检查后重新解释当前项目。 */
 export function isSessionOpenRequest(value: unknown): value is SessionOpenRequest {
   if (!isRecord(value)) return false
-  if (Object.keys(value).some(key => !['projectPath', 'sessionId', 'allowInterrupt', 'workspaceId', 'expertId', 'teamId'].includes(key))) return false
+  if (Object.keys(value).some(key => !['projectPath', 'sessionId', 'allowInterrupt', 'workspaceId'].includes(key))) return false
   const workspaceIdOk = value.workspaceId === undefined || value.workspaceId === null || isWorkspaceId(value.workspaceId)
-  const expertIdOk = value.expertId === undefined || value.expertId === null || isExpertId(value.expertId)
-  // 团队与专家同属引用类标识，字符规则相同：目录名即标识。
-  const teamIdOk = value.teamId === undefined || value.teamId === null || isExpertId(value.teamId)
   return typeof value.projectPath === 'string' && value.projectPath.trim() !== ''
     && value.projectPath.length <= MAX_PROJECT_PATH_LENGTH
     && (value.sessionId === null || (typeof value.sessionId === 'string'
       && value.sessionId.trim() !== '' && value.sessionId.length <= 255))
     && typeof value.allowInterrupt === 'boolean'
-    && workspaceIdOk && expertIdOk && teamIdOk
+    && workspaceIdOk
 }
 
 /**
@@ -260,68 +243,12 @@ export interface SessionOpenData {
   readonly runId: number
   readonly openedSessionId: string | null
   readonly workspace: WorkspaceContext
-  /**
-   * 本次实际生效的专家标识；未绑定或绑定已失效时为 null。
-   * 只回传标识，显示名与诊断由专家清单接口提供，打开链不因此多读一遍资源目录。
-   */
-  readonly expertId: string | null
-  /**
-   * 本次实际生效的团队标识；未开团、团队已失效或不可开团时为 null。
-   * 与 `expertId` 一样只回传标识，显示名与诊断由团队清单接口提供。
-   */
-  readonly teamId: string | null
 }
 
 export type SessionOpenResult =
   | { readonly ok: true; readonly data: SessionOpenData }
   | { readonly ok: false; readonly error: SessionError }
 
-/**
- * 专家标识与目录名同形：小写字母开头，只含小写字母、数字与连字符。
- * 主进程与契约校验共用同一口径，避免一边接受一边拒绝。
- */
-export function isExpertId(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 64 && /^[a-z][a-z0-9-]*$/.test(value)
-}
-
-/** 选择器展示所需的专家信息；不携带正文，正文只在宿主侧进入系统提示。 */
-export interface SessionExpertView extends ExpertCapabilityFields {
-  readonly id: string
-  readonly displayName: string
-  readonly summary: string
-  readonly source: 'builtin' | 'user'
-  /** 派生副本的来源内置标识；手写自定义专家为 null，设置页据此标「派生自 X」。 */
-  readonly derivedFrom: string | null
-  /** 该自定义定义覆盖了同标识的内置专家：随包文件仍只读，生效的是自定义目录里这一份。 */
-  readonly overridesBuiltin: boolean
-  /** 正文超过注入上限时会被截断；页面据此提示用户定义没完整生效。 */
-  readonly truncated: boolean
-  readonly skillIds: readonly string[]
-  /** 引用但不可用的技能：定义本身仍可用，这些引用不生效。 */
-  readonly unavailableSkillIds: readonly string[]
-  /** 写入范围：`null` 不限制、空数组只读、其余为允许写入的相对路径。 */
-  readonly writeScope: readonly string[] | null
-}
-
-/** 一条加载诊断；只带标识与路径，不复制定义正文。 */
-export interface SessionExpertIssue {
-  readonly kind: 'definition-invalid' | 'id-conflict' | 'skill-reference-missing' | 'skill-reference-sub-agent'
-    | 'mcp-reference-missing' | 'write-scope-invalid'
-  readonly expertId: string | null
-  readonly skillId: string | null
-  /** MCP 相关诊断的服务器名；其余诊断固定为 null。 */
-  readonly serverName: string | null
-  readonly path: string
-}
-
-export interface SessionExpertCatalog {
-  readonly experts: readonly SessionExpertView[]
-  readonly issues: readonly SessionExpertIssue[]
-}
-
-export type SessionExpertsResult =
-  | { readonly ok: true; readonly data: SessionExpertCatalog }
-  | { readonly ok: false; readonly error: SessionError }
 
 /** 删除会话成功时同样返回删除后的列表快照（窗口取请求里的 `listLimit`）；失败时不改变任何文件与占用。 */
 export type SessionDeleteResult =
@@ -352,8 +279,6 @@ export interface SessionApi {
    * 成功时返回删除后的该会话所属项目的列表快照。
    */
   readonly deleteSession: (request: SessionDeleteRequest) => Promise<SessionDeleteResult>
-  /** 读取可用专家清单与加载诊断；不打开会话，也不启动宿主。 */
-  readonly listSessionExperts: () => Promise<SessionExpertsResult>
 }
 
 // 与 runtime-api.ts 的共享错误码保持一致，再追加 Session 专有错误码。
@@ -427,57 +352,6 @@ export function isSessionOpenResult(value: unknown): value is SessionOpenResult 
     && typeof data.runId === 'number' && Number.isSafeInteger(data.runId) && data.runId > 0
     && (data.openedSessionId === null || typeof data.openedSessionId === 'string')
     && isWorkspaceContext(data.workspace) && data.workspace.projectPath === data.projectPath
-    && (data.expertId === null || isExpertId(data.expertId))
-    && (data.teamId === null || isExpertId(data.teamId))
-}
-
-function isSessionExpertView(value: unknown): value is SessionExpertView {
-  if (!isRecord(value)) return false
-  const referencesOk = (list: unknown): boolean => Array.isArray(list) && list.every(item => typeof item === 'string')
-  return isExpertId(value.id)
-    && typeof value.displayName === 'string' && value.displayName !== ''
-    && typeof value.summary === 'string'
-    && (value.source === 'builtin' || value.source === 'user')
-    && (value.derivedFrom === null || isExpertId(value.derivedFrom))
-    && typeof value.overridesBuiltin === 'boolean'
-    && typeof value.truncated === 'boolean'
-    && referencesOk(value.skillIds)
-    && referencesOk(value.unavailableSkillIds)
-    && referencesOk(value.skillAddIds)
-    && referencesOk(value.skillRemoveIds)
-    && isExpertWriteScope(value.writeScope)
-    && referencesOk(value.mcpServerIds)
-    && referencesOk(value.mcpAddIds)
-    && referencesOk(value.mcpRemoveIds)
-    && referencesOk(value.toolIds)
-    && referencesOk(value.toolAddIds)
-    && referencesOk(value.toolRemoveIds)
-    && (value.skillsMode === 'inherit' || value.skillsMode === 'only')
-    && (value.mcpMode === 'inherit' || value.mcpMode === 'only')
-    && (value.toolsMode === 'inherit' || value.toolsMode === 'only')
-}
-
-const EXPERT_ISSUE_KINDS: readonly string[] = [
-  'definition-invalid', 'id-conflict', 'skill-reference-missing', 'skill-reference-sub-agent',
-  'mcp-reference-missing', 'write-scope-invalid'
-]
-
-function isSessionExpertCatalog(value: unknown): value is SessionExpertCatalog {
-  if (!isRecord(value)) return false
-  if (!Array.isArray(value.experts) || !value.experts.every(isSessionExpertView)) return false
-  if (!Array.isArray(value.issues)) return false
-  return value.issues.every(issue => isRecord(issue)
-    && typeof issue.kind === 'string' && EXPERT_ISSUE_KINDS.includes(issue.kind)
-    && (issue.expertId === null || typeof issue.expertId === 'string')
-    && (issue.skillId === null || typeof issue.skillId === 'string')
-    && (issue.serverName === null || typeof issue.serverName === 'string')
-    && typeof issue.path === 'string')
-}
-
-export function isSessionExpertsResult(value: unknown): value is SessionExpertsResult {
-  if (!isRecord(value)) return false
-  if (value.ok === false) return isSessionFailure(value)
-  return value.ok === true && isSessionExpertCatalog(value.data)
 }
 
 // TypeScript 声明不能保证 invoke 的实际返回值；沙箱桥接只放行本契约。

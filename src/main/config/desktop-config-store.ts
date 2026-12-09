@@ -1,7 +1,7 @@
 /**
  * 本地 Desktop 配置的唯一读写者：最近项目的添加/移除、当前项目、界面偏好、窗口状态、各项目信任决定（Project Trust）
- * 与安装级 UUID、对话页模型展示偏好、子代理模型策略、快捷发送短语、扩展自动更新开关、执行模式、
- * 记忆开关、快捷命令、手机设备授权、会话专家绑定及能力插件启停的加载、保存与降级处理。
+ * 与安装级 UUID、对话页模型展示偏好、子代理模型策略、快捷发送短语、扩展自动更新开关、
+ * 记忆开关、快捷命令、手机设备授权及能力插件启停的加载、保存与降级处理。
  *
  * 配置位于 Electron userData 目录下的 desktop-config.json。写入采用同目录临时文件加改名替换，
  * 所有读写串行执行；加载时记录文件的标识（mtime 与大小），每次写入前比对，磁盘在加载后被其他
@@ -22,8 +22,8 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { app } from 'electron'
 import { readMemoryToken, writeMemoryToken } from '../../shared-process/memory-token'
 import { projectIdForName } from './project-identity'
-import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isExecutionMode, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode, isUiFontSize } from '../../shared/preferences-api'
-import type { AutoUpdatePreference, ExecutionMode, ExecutionModePreference, ModelDisplayPreference, QuickSendPreference, SubAgentModelPreference, UiPreferences, UiTheme } from '../../shared/preferences-api'
+import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode, isUiFontSize } from '../../shared/preferences-api'
+import type { AutoUpdatePreference, ModelDisplayPreference, QuickSendPreference, SubAgentModelPreference, UiPreferences, UiTheme } from '../../shared/preferences-api'
 import {
   DEFAULT_FILE_EXCLUDE_PATTERNS,
   DEFAULT_QUICK_SEND_MESSAGES,
@@ -61,17 +61,6 @@ const CONFIG_BASE_NAME = 'desktop-config'
 const CONFIG_FILE_NAME = `${CONFIG_BASE_NAME}.json`
 /** 配置结构版本；字段含义变化必须显式升级，不静默改写既有文件。 */
 const CONFIG_VERSION = 1
-/**
- * 会话专家绑定的专家标识规则与总条数上限：标识口径与 `src/shared/session-api.ts` 的 `isExpertId` 一致。
- * 绑定额外存一份是为了重启后还能带回来；超出上限时丢掉最早写入的记录，而不是拒绝保存。
- */
-const SESSION_EXPERT_ID = /^[a-z][a-z0-9-]*$/
-const MAX_SESSION_EXPERT_BINDINGS = 2000
-/** 团队与专家同属引用类标识：字符规则与条数上限共用，不维护第二份取值。 */
-const SESSION_TEAM_ID = SESSION_EXPERT_ID
-const MAX_SESSION_TEAM_BINDINGS = MAX_SESSION_EXPERT_BINDINGS
-/** 成员会话登记：每个根会话×成员一条；总量与会话绑定同量级，超出丢最早写入的记录。 */
-const MAX_TEAM_SESSION_BINDINGS = 2000
 /** 最近项目上限；超出按 `lastOpenedAt` 最旧淘汰，避免配置文件无界增长。 */
 const MAX_PROJECTS = 50
 /** 窗口尺寸的存储边界；只拒绝明显异常的值，实际尺寸下限与显示器上限由 window-state.ts 处理。 */
@@ -149,51 +138,10 @@ interface StoredConfig {
   readonly memoryEnabled: boolean
   /** 可选字段：记忆服务器连接；缺失或非法按未配置处理。令牌不落盘，只存用户级令牌文件。 */
   readonly memoryApi: { readonly url: string } | null
-  /** 可选字段：执行模式；缺失或非法按标准模式处理，它只影响新建会话的能力集。 */
-  readonly executionMode: ExecutionMode
   /** 手机设备保存身份记录与高熵凭证摘要，不保存 Cookie 原文。 */
   readonly lanDevices: readonly LanStoredDevice[]
-  /** 会话级专家绑定；缺失或非法条目逐条丢弃，缺失字段按无绑定处理。 */
-  readonly sessionExperts: readonly SessionExpertBinding[]
-  /** 会话级团队绑定；与专家绑定同规矩，缺失字段按未开团处理。 */
-  readonly sessionTeams: readonly SessionTeamBinding[]
-  /** 成员会话登记；开团时物化，随根会话删除清理。 */
-  readonly teamSessions: readonly TeamSessionBinding[]
   /** 可选字段：被停用的能力插件标识；缺失或非法条目逐条丢弃，缺失字段按全部启用处理。 */
   readonly disabledPlugins: readonly string[]
-}
-
-/**
- * 会话使用的专家记录：路径与会话 id 共同定位一个会话，专家 id 指向专家目录下的子目录。
- * 只存标识不存正文，专家正文始终从磁盘读取，改文件即生效。
- */
-export interface SessionExpertBinding {
-  readonly projectPath: string
-  readonly sessionId: string
-  readonly expertId: string
-}
-
-/**
- * 会话所属团队：同样只存标识，团队定义与团长、成员始终从磁盘读取。
- * 绑定存在只说明“开团时选过它”，团队是否还就绪由宿主装配时诊断。
- */
-export interface SessionTeamBinding {
-  readonly projectPath: string
-  readonly sessionId: string
-  readonly teamId: string
-}
-
-/**
- * 成员会话登记：根会话开团时按团队成员物化，只存标识。
- * `sessionId` 在派活之前为 null（会话文件还不存在），派活后固定下来供续派与只读查看定位。
- */
-export interface TeamSessionBinding {
-  readonly projectPath: string
-  readonly rootSessionId: string
-  readonly teamId: string
-  readonly memberExpertId: string
-  readonly sessionId: string | null
-  readonly createdAt: string
 }
 
 /** 落盘载荷；未显式更新的可选字段保留当前值，避免其他配置写入将它们清除。 */
@@ -218,15 +166,7 @@ interface PersistPayload {
   readonly memoryEnabled?: boolean
   /** 未显式更新时保留当前值，避免其他配置写入把记忆服务器连接清除。 */
   readonly memoryApi?: { readonly url: string } | null
-  /** 未显式更新时保留当前值，避免其他配置写入将执行模式复位。 */
-  readonly executionMode?: ExecutionMode
   readonly lanDevices?: readonly LanStoredDevice[]
-  /** 未显式更新时保留当前值，避免其他配置写入将会话专家绑定清除。 */
-  readonly sessionExperts?: readonly SessionExpertBinding[]
-  /** 未显式更新时保留当前值，避免其他配置写入将会话团队绑定清除。 */
-  readonly sessionTeams?: readonly SessionTeamBinding[]
-  /** 未显式更新时保留当前值，避免其他配置写入将成员会话登记清除。 */
-  readonly teamSessions?: readonly TeamSessionBinding[]
   /** 未显式更新时保留当前值，避免其他配置写入把插件启停状态复位。 */
   readonly disabledPlugins?: readonly string[]
 }
@@ -272,71 +212,6 @@ function sanitizeSubAgentModelPreference(value: unknown): SubAgentModelPreferenc
     if (devices.length >= LAN_REMOTE_MAX_DEVICES) break
   }
   return devices
-}
-
-/**
- * 会话专家绑定逐条过滤：路径必须绝对、会话与专家标识必须合格式，
- * 同一会话只保留先出现的一条，总数封顶，避免损坏配置或残留堆积把文件无限撑大。
- */
-function sanitizeSessionExperts(value: unknown): SessionExpertBinding[] {
-  if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
-  const bindings: SessionExpertBinding[] = []
-  for (const entry of value) {
-    if (!isRecord(entry)) continue
-    const { projectPath, sessionId, expertId } = entry
-    if (typeof projectPath !== 'string' || !isAbsolute(projectPath)) continue
-    if (typeof sessionId !== 'string' || sessionId === '' || sessionId.length > 255) continue
-    if (typeof expertId !== 'string' || !SESSION_EXPERT_ID.test(expertId)) continue
-    const key = `${projectPath}\u0000${sessionId}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    bindings.push({ projectPath, sessionId, expertId })
-    if (bindings.length >= MAX_SESSION_EXPERT_BINDINGS) break
-  }
-  return bindings
-}
-
-function sanitizeSessionTeams(value: unknown): SessionTeamBinding[] {
-  if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
-  const bindings: SessionTeamBinding[] = []
-  for (const entry of value) {
-    if (!isRecord(entry)) continue
-    const { projectPath, sessionId, teamId } = entry
-    if (typeof projectPath !== 'string' || !isAbsolute(projectPath)) continue
-    if (typeof sessionId !== 'string' || sessionId === '' || sessionId.length > 255) continue
-    if (typeof teamId !== 'string' || !SESSION_TEAM_ID.test(teamId)) continue
-    const key = `${projectPath}\u0000${sessionId}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    bindings.push({ projectPath, sessionId, teamId })
-    if (bindings.length >= MAX_SESSION_TEAM_BINDINGS) break
-  }
-  return bindings
-}
-
-/** 成员会话登记：路径与会话 id 必须合法，成员标识与团队标识同形；同键只保留先出现的一条。 */
-function sanitizeTeamSessions(value: unknown): TeamSessionBinding[] {
-  if (!Array.isArray(value)) return []
-  const seen = new Set<string>()
-  const bindings: TeamSessionBinding[] = []
-  for (const entry of value) {
-    if (!isRecord(entry)) continue
-    const { projectPath, rootSessionId, teamId, memberExpertId, sessionId, createdAt } = entry
-    if (typeof projectPath !== 'string' || !isAbsolute(projectPath)) continue
-    if (typeof rootSessionId !== 'string' || rootSessionId === '' || rootSessionId.length > 255) continue
-    if (typeof teamId !== 'string' || !SESSION_TEAM_ID.test(teamId)) continue
-    if (typeof memberExpertId !== 'string' || !SESSION_EXPERT_ID.test(memberExpertId)) continue
-    if (sessionId !== null && (typeof sessionId !== 'string' || sessionId === '' || sessionId.length > 255)) continue
-    if (typeof createdAt !== 'string' || createdAt === '') continue
-    const key = `${projectPath}\u0000${rootSessionId}\u0000${memberExpertId}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    bindings.push({ projectPath, rootSessionId, teamId, memberExpertId, sessionId, createdAt })
-    if (bindings.length >= MAX_TEAM_SESSION_BINDINGS) break
-  }
-  return bindings
 }
 
 /**
@@ -633,12 +508,7 @@ export class DesktopConfigStore {
   private memoryEnabled = true
   /** 记忆服务器连接：默认未配置，远程模式是桌面唯一权威路径，缺失时记忆明确不可用。令牌只存用户级令牌文件。 */
   private memoryApi: { url: string } | null = null
-  /** 执行模式默认标准：裁剪能力集会改变 Agent 的行为范围，不由程序自己替用户收紧。 */
-  private executionMode: ExecutionMode = 'standard'
   private lanDevices: LanStoredDevice[] = []
-  private sessionExperts: SessionExpertBinding[] = []
-  private sessionTeams: SessionTeamBinding[] = []
-  private teamSessions: TeamSessionBinding[] = []
   /** 被停用的能力插件：默认全部启用，停用是用户显式动作，不由程序替用户关闭。 */
   private disabledPlugins: string[] = []
   private windowState: WindowState = DEFAULT_WINDOW_STATE
@@ -958,244 +828,6 @@ export class DesktopConfigStore {
     })
   }
 
-  /** 读取执行模式；缺失或非法时为标准模式。 */
-  readExecutionMode(): Promise<ExecutionModePreference> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return { mode: this.executionMode }
-    })
-  }
-
-  /** 执行模式保存成功后才提交；只读降级不能假称已保存。 */
-  saveExecutionMode(preference: ExecutionModePreference): Promise<ExecutionModePreference> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      if (this.readOnly) {
-        throw new DesktopConfigStorageError('本地配置处于只读状态，执行模式未保存。')
-      }
-      const next: ExecutionMode = isExecutionMode(preference.mode) ? preference.mode : 'standard'
-      await this.persist({
-        projects: this.projects,
-        currentProjectId: this.currentProjectId,
-        ui: this.ui,
-        windowState: this.windowState,
-        projectTrust: this.projectTrust,
-        authDeviceId: this.deviceIdForPersist(),
-        executionMode: next
-      })
-      this.executionMode = next
-      return { mode: next }
-    })
-  }
-
-  /** 读取某个会话的专家绑定；没有记录时返回 null，由调用方决定是否用请求里的值。 */
-  readSessionExpert(projectPath: string, sessionId: string): Promise<string | null> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return this.sessionExperts
-        .find(item => item.projectPath === projectPath && item.sessionId === sessionId)?.expertId ?? null
-    })
-  }
-
-  /**
-   * 写入或清除会话专家绑定；`expertId` 为 null 时删除该会话的记录。
-   * 保存成功后才提交内存值，只读降级不能假称已保存。
-   */
-  saveSessionExpert(binding: {
-    readonly projectPath: string
-    readonly sessionId: string
-    readonly expertId: string | null
-  }): Promise<string | null> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      if (this.readOnly) {
-        throw new DesktopConfigStorageError('本地配置处于只读状态，会话专家未保存。')
-      }
-      const rest = this.sessionExperts.filter(item => !(item.projectPath === binding.projectPath
-        && item.sessionId === binding.sessionId))
-      const next = binding.expertId === null
-        ? rest
-        : [...rest, { projectPath: binding.projectPath, sessionId: binding.sessionId, expertId: binding.expertId }]
-      // 绑定只增不减时会无限增长；超出上限时丢最早写入的记录，不影响当前会话。
-      const capped = next.length > MAX_SESSION_EXPERT_BINDINGS
-        ? next.slice(next.length - MAX_SESSION_EXPERT_BINDINGS)
-        : next
-      await this.persist({
-        projects: this.projects,
-        currentProjectId: this.currentProjectId,
-        ui: this.ui,
-        windowState: this.windowState,
-        projectTrust: this.projectTrust,
-        authDeviceId: this.deviceIdForPersist(),
-        sessionExperts: capped
-      })
-      this.sessionExperts = capped
-      return binding.expertId
-    })
-  }
-
-  /** 删除会话时清理它的专家绑定；其余记录原样保留。 */
-  forgetSessionExpert(projectPath: string, sessionId: string): Promise<void> {
-    return this.saveSessionExpert({ projectPath, sessionId, expertId: null }).then(() => undefined)
-  }
-
-  /** 读取某个会话的团队绑定；没有记录时返回 null，由调用方决定是否用请求里的值。 */
-  readSessionTeam(projectPath: string, sessionId: string): Promise<string | null> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return this.sessionTeams
-        .find(item => item.projectPath === projectPath && item.sessionId === sessionId)?.teamId ?? null
-    })
-  }
-
-  /**
-   * 写入或清除会话团队绑定；`teamId` 为 null 时删除该会话的记录。
-   * 与专家绑定一致：保存成功后才提交内存值，只读降级不能假称已保存。
-   */
-  saveSessionTeam(binding: {
-    readonly projectPath: string
-    readonly sessionId: string
-    readonly teamId: string | null
-  }): Promise<string | null> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      if (this.readOnly) {
-        throw new DesktopConfigStorageError('本地配置处于只读状态，会话团队未保存。')
-      }
-      const rest = this.sessionTeams.filter(item => !(item.projectPath === binding.projectPath
-        && item.sessionId === binding.sessionId))
-      const next = binding.teamId === null
-        ? rest
-        : [...rest, { projectPath: binding.projectPath, sessionId: binding.sessionId, teamId: binding.teamId }]
-      const capped = next.length > MAX_SESSION_TEAM_BINDINGS
-        ? next.slice(next.length - MAX_SESSION_TEAM_BINDINGS)
-        : next
-      await this.persist({
-        projects: this.projects,
-        currentProjectId: this.currentProjectId,
-        ui: this.ui,
-        windowState: this.windowState,
-        projectTrust: this.projectTrust,
-        authDeviceId: this.deviceIdForPersist(),
-        sessionTeams: capped
-      })
-      this.sessionTeams = capped
-      return binding.teamId
-    })
-  }
-
-  /** 删除会话时清理它的团队绑定；其余记录原样保留。 */
-  forgetSessionTeam(projectPath: string, sessionId: string): Promise<void> {
-    return this.saveSessionTeam({ projectPath, sessionId, teamId: null }).then(() => undefined)
-  }
-
-  /** 列出某个根会话的成员登记；没有登记时返回空数组。 */
-  listTeamSessions(projectPath: string, rootSessionId: string): Promise<TeamSessionBinding[]> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return this.teamSessions
-        .filter(item => item.projectPath === projectPath && item.rootSessionId === rootSessionId)
-        .map(item => ({ ...item }))
-    })
-  }
-
-  /**
-   * 物化成员登记：同键（项目 + 根会话 + 成员）以本次为准，其余保留。
-   * 已存在的登记不带 sessionId 覆盖——已经派过活的成员会话不能被重新开团抹掉。
-   */
-  saveTeamSessions(entries: readonly TeamSessionBinding[]): Promise<void> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      if (this.readOnly) {
-        throw new DesktopConfigStorageError('本地配置处于只读状态，成员会话登记未保存。')
-      }
-      const keyOf = (item: TeamSessionBinding): string =>
-        `${item.projectPath}\u0000${item.rootSessionId}\u0000${item.memberExpertId}`
-      const incoming = new Map<string, TeamSessionBinding>()
-      for (const entry of entries) {
-        const existing = this.teamSessions.find(item => keyOf(item) === keyOf(entry))
-        // 已有会话的 sessionId 只增不减：重新开团不应把成员上下文丢掉。
-        incoming.set(keyOf(entry), existing?.sessionId == null ? entry : { ...entry, sessionId: existing.sessionId })
-      }
-      const rest = this.teamSessions.filter(item => !incoming.has(keyOf(item)))
-      const next = [...rest, ...incoming.values()]
-      const capped = next.length > MAX_TEAM_SESSION_BINDINGS
-        ? next.slice(next.length - MAX_TEAM_SESSION_BINDINGS)
-        : next
-      await this.persist({
-        projects: this.projects,
-        currentProjectId: this.currentProjectId,
-        ui: this.ui,
-        windowState: this.windowState,
-        projectTrust: this.projectTrust,
-        authDeviceId: this.deviceIdForPersist(),
-        teamSessions: capped
-      })
-      this.teamSessions = capped
-    })
-  }
-
-  /** 根会话被删除时一并清理它的成员登记；其他根会话的不受影响。 */
-  forgetTeamSessions(projectPath: string, rootSessionId: string): Promise<void> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      if (this.readOnly) return
-      const remaining = this.teamSessions.filter(item => !(item.projectPath === projectPath
-        && item.rootSessionId === rootSessionId))
-      if (remaining.length === this.teamSessions.length) return
-      await this.persist({
-        projects: this.projects,
-        currentProjectId: this.currentProjectId,
-        ui: this.ui,
-        windowState: this.windowState,
-        projectTrust: this.projectTrust,
-        authDeviceId: this.deviceIdForPersist(),
-        teamSessions: remaining
-      })
-      this.teamSessions = remaining
-    })
-  }
-
-  /** 按根会话清理全部成员登记，不看项目：项目已从清单移除时，旧登记仍要能清掉。 */
-  forgetTeamSessionsByRoot(rootSessionId: string): Promise<void> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      if (this.readOnly) return
-      const remaining = this.teamSessions.filter(item => item.rootSessionId !== rootSessionId)
-      if (remaining.length === this.teamSessions.length) return
-      await this.persist({
-        projects: this.projects,
-        currentProjectId: this.currentProjectId,
-        ui: this.ui,
-        windowState: this.windowState,
-        projectTrust: this.projectTrust,
-        authDeviceId: this.deviceIdForPersist(),
-        teamSessions: remaining
-      })
-      this.teamSessions = remaining
-    })
-  }
-
-  /** 按会话 id 清理团队绑定，不看项目：孤立成员的绑定不能因为项目已移除而残留。 */
-  forgetSessionTeamById(sessionId: string): Promise<void> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      if (this.readOnly) return
-      const remaining = this.sessionTeams.filter(item => item.sessionId !== sessionId)
-      if (remaining.length === this.sessionTeams.length) return
-      await this.persist({
-        projects: this.projects,
-        currentProjectId: this.currentProjectId,
-        ui: this.ui,
-        windowState: this.windowState,
-        projectTrust: this.projectTrust,
-        authDeviceId: this.deviceIdForPersist(),
-        sessionTeams: remaining
-      })
-      this.sessionTeams = remaining
-    })
-  }
-
   /** 读取记忆开关；缺失或非法时为开启。 */
   readMemoryEnabled(): Promise<MemoryPreference> {    return this.enqueue(async () => {
       await this.loadFromDisk()
@@ -1481,11 +1113,7 @@ export class DesktopConfigStore {
       this.extensionAutoUpdate = parsed.extensionAutoUpdate
       this.memoryEnabled = parsed.memoryEnabled
       this.memoryApi = parsed.memoryApi === null ? null : { ...parsed.memoryApi }
-      this.executionMode = parsed.executionMode
       this.lanDevices = [...parsed.lanDevices]
-      this.sessionExperts = parsed.sessionExperts.map(item => ({ ...item }))
-      this.sessionTeams = parsed.sessionTeams.map(item => ({ ...item }))
-      this.teamSessions = parsed.teamSessions.map(item => ({ ...item }))
       this.disabledPlugins = [...parsed.disabledPlugins]
       this.windowState = parsed.window
       this.projectTrust = parsed.projectTrust
@@ -1503,10 +1131,6 @@ export class DesktopConfigStore {
     this.extensionAutoUpdate = parsed.extensionAutoUpdate
     this.memoryEnabled = parsed.memoryEnabled
     this.memoryApi = parsed.memoryApi === null ? null : { ...parsed.memoryApi }
-    this.executionMode = parsed.executionMode
-    this.sessionExperts = parsed.sessionExperts.map(item => ({ ...item }))
-    this.sessionTeams = parsed.sessionTeams.map(item => ({ ...item }))
-    this.teamSessions = parsed.teamSessions.map(item => ({ ...item }))
     this.disabledPlugins = [...parsed.disabledPlugins]
     this.windowState = parsed.window
     this.projectTrust = parsed.projectTrust
@@ -1540,12 +1164,7 @@ export class DesktopConfigStore {
       // 缺失按开启：旧配置文件里没有这个字段，而记忆默认可用；显式关闭保留。
       memoryEnabled: value.memoryEnabled !== false,
       memoryApi: this.sanitizeMemoryApi(value.memoryApi),
-      // 缺失按标准：模式会裁剪能力集，旧配置与非法值都回落标准，不默默收紧。
-      executionMode: isExecutionMode(value.executionMode) ? value.executionMode : 'standard',
       lanDevices: sanitizeLanDevices(value.lanDevices),
-      sessionExperts: sanitizeSessionExperts(value.sessionExperts),
-      sessionTeams: sanitizeSessionTeams(value.sessionTeams),
-      teamSessions: sanitizeTeamSessions(value.teamSessions),
       disabledPlugins: sanitizeDisabledPlugins(value.disabledPlugins),
       window: sanitizeWindowState(value.window),
       projectTrust: sanitizeProjectTrust(value.projectTrust),
@@ -1623,11 +1242,7 @@ export class DesktopConfigStore {
       extensionAutoUpdate: next.extensionAutoUpdate === undefined ? this.extensionAutoUpdate : next.extensionAutoUpdate,
       memoryEnabled: next.memoryEnabled === undefined ? this.memoryEnabled : next.memoryEnabled,
       memoryApi: next.memoryApi === undefined ? this.memoryApi : next.memoryApi,
-      executionMode: next.executionMode === undefined ? this.executionMode : next.executionMode,
       lanDevices: (next.lanDevices ?? this.lanDevices).map(device => ({ ...device })),
-      sessionExperts: (next.sessionExperts ?? this.sessionExperts).map(item => ({ ...item })),
-      sessionTeams: (next.sessionTeams ?? this.sessionTeams).map(item => ({ ...item })),
-      teamSessions: (next.teamSessions ?? this.teamSessions).map(item => ({ ...item })),
       disabledPlugins: next.disabledPlugins === undefined ? [...this.disabledPlugins] : [...next.disabledPlugins]
     }
     // 这份配置是整文件写入：磁盘在加载后被别的写入者改过时，宁可放弃本次保存，也不用过期内容覆盖。

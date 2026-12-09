@@ -7,7 +7,6 @@
  * 分工：何时使用只在本文件维护，Skill 只写能力域与写入边界，工具描述只写参数契约与责任边界。
  * 例外：独立 CLI 没有本分段，检索时机由 `memory/SKILL.md` 正文承担。
  */
-import type { ExecutionMode } from '../shared/preferences-api'
 
 /** 分段键同时是提示里的 XML 包裹名，保持短且不与既有分段重名。 */
 export const PRODUCT_TOOLS_SECTION_KEY = 'product-tools'
@@ -29,16 +28,12 @@ const SUBAGENT_SECTION = `委派工具 delegate_subagent 用于结构化批量�
 单点定位、单文件小改、需要边讨论边改的工作直接用 read / ffgrep / edit，不要委派；仓库内的符号定位仍用 query，不因要查词就派 research。`
 
 /**
- * 快速模式整组下线记忆工具，注入记忆指引会让模型去找不存在的工具，因此只保留委派段。
- * 专家工具范围把委派移出激活集合时，`subAgent` 为 false，同样不再写委派时机：
- * 提示里不能出现本会话调不到的工具。两者都不可用时返回空串，由调用方决定不写分段。
+ * 记忆插件停用时记忆工具整组不存在，注入记忆指引会让模型去找不存在的工具，因此只保留委派段。
+ * 两者都不可用时返回空串，由调用方决定不写分段。
  */
 export function productToolsSection(
-  mode: ExecutionMode,
-  options: { readonly subAgent: boolean; readonly memory?: boolean } = { subAgent: true }
+  options: { readonly memory?: boolean } = {}
 ): string {
-  // 插件停用时记忆工具整组不存在，提示里也不能出现本会话调不到的赋名。
-  const memory = mode === 'fast' || options.memory === false ? '' : MEMORY_SECTION
-  const subAgent = options.subAgent ? SUBAGENT_SECTION : ''
-  return [memory, subAgent].filter(part => part !== '').join('\n\n')
+  const memory = options.memory === false ? '' : MEMORY_SECTION
+  return [memory, SUBAGENT_SECTION].filter(part => part !== '').join('\n\n')
 }
