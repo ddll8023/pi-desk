@@ -22,14 +22,12 @@ directories:
 files:
   - package.json
   - out/**
+  # 不将旧工作区残留的隔离启动器产物打入便携包。
   - '!out/antigravity-windows/**'
   # 原版 Light UI 随前端分发，版权与许可文本必须一并保留。
   - licenses/lancer-light-ui-MIT.txt
   - licenses/lancer-light-ui-NOTICE.txt
 win:
-  extraResources:
-    - from: out/antigravity-windows/AntigravitySandboxHelper.exe
-      to: AntigravitySandboxHelper.exe
   # 用预生成的多尺寸 .ico（源是 build/icon.svg），不用 .svg：electron-builder 的 SVG 转换工具
   # （resvg + libvips WASM）会为每个 CPU 核分配一个 1 GiB、不可增长的共享 WebAssembly 内存，
   # 核数多或系统提交内存紧张时必然失败，表现为打包目录已生成、没有任何压缩包、退出码 1。

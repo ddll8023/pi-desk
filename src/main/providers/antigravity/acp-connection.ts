@@ -1,6 +1,7 @@
 /** 独立 ACP v1 管道；不向 Agent 提供宿主文件、终端或持久许可。 */
 import { StringDecoder } from 'node:string_decoder'
-import { launchWindowsAgy } from './windows-runtime'
+import { WINDOWS_AGY_LOGIN_GUIDANCE } from './windows-login'
+import { launchWindowsAgy, type WindowsAgyTarget } from './windows-runtime'
 
 interface Permission {
   readonly sessionId: string
@@ -9,25 +10,43 @@ interface Permission {
 }
 interface Options {
   readonly signal?: AbortSignal
-  readonly online?: boolean
   readonly approveOnce?: (permission: Permission, signal: AbortSignal) => Promise<boolean>
   readonly onUpdate?: (update: Record<string, unknown>) => void
 }
 type Packet = Record<string, unknown>
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
+const CLOSE_MESSAGES = {
+  closed: 'Antigravity ACP 连接已关闭。',
+  cancelled: 'Antigravity ACP 连接已取消。',
+  timeout: 'Antigravity ACP 请求超时。',
+  'process-exited': 'Antigravity CLI 进程已退出。',
+  'transport-failed': 'Antigravity ACP 通信失败。'
+} as const
+type CloseReason = keyof typeof CLOSE_MESSAGES
+
+class AcpConnectionError extends Error {
+  constructor(readonly code: CloseReason | 'authentication-required') {
+    super(code === 'authentication-required' ? WINDOWS_AGY_LOGIN_GUIDANCE : CLOSE_MESSAGES[code])
+  }
+}
+
 const LIMIT = 1024 * 1024
 const object = (value: unknown): value is Packet => value !== null && typeof value === 'object' && !Array.isArray(value)
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '' &&
   value.length <= 4096 && !/[\x00-\x1f\x7f]/.test(value)
 
-/** 只有隔离交接及 ACP 握手成功才交付连接；不据此推断登录完成。 */
-export async function connectWindowsAgy(cliPath: string, options: Options = {}) {
-  const child = await launchWindowsAgy(cliPath, options.signal, options.online ? 'online-acp' : 'acp')
+/**
+ * @param target 官方 CLI 路径、项目路径及宿主授权服务。
+ * @param options 连接取消信号、单次审批和流式更新回调；中止信号会关闭进程连接。
+ * @returns 握手成功时返回连接；失败时返回原因，确认未登录时附固定指引。连接请求以错误码区分关闭原因。
+ */
+export async function connectWindowsAgy(target: WindowsAgyTarget, options: Options = {}) {
+  const child = await launchWindowsAgy(target, options.signal)
   if (!child.ok) return child
   const pending = new Map<number, Pending>()
   const approvals = new Map<string | number, AbortController>()
   let nextId = 0
-  let closed = false
+  const state: { closeReason?: CloseReason } = {}
   let initialized = false
   let turn: { sessionId: string; accepting: boolean } | undefined
   function revokeApprovals(): void {
@@ -35,30 +54,34 @@ export async function connectWindowsAgy(cliPath: string, options: Options = {}) 
     for (const controller of approvals.values()) controller.abort()
     approvals.clear()
   }
-  const close = (): void => {
-    if (closed) return
-    closed = true
-    options.signal?.removeEventListener('abort', close)
+  const onAbort = (): void => shutdown('cancelled')
+  const close = (): void => shutdown('closed')
+  const failTransport = (): void => shutdown('transport-failed')
+  function shutdown(reason: CloseReason): void {
+    if (state.closeReason) return
+    state.closeReason = reason
+    options.signal?.removeEventListener('abort', onAbort)
     revokeApprovals()
     for (const item of pending.values()) {
       clearTimeout(item.timer)
-      item.reject(new Error('Antigravity ACP 连接已关闭。'))
+      item.reject(new AcpConnectionError(reason))
     }
     pending.clear()
     child.stop()
   }
   function send(packet: Packet): void {
-    if (closed) return
+    if (state.closeReason) return
     try {
       const frame = JSON.stringify({ jsonrpc: '2.0', ...packet })
       if (Buffer.byteLength(frame) > LIMIT || child.stdin.writableLength > LIMIT || !child.stdin.writable) {
-        close()
+        failTransport()
         return
       }
-      child.stdin.write(`${frame}\n`, (error) => { if (error) close() })
-    } catch { close() }
+      child.stdin.write(`${frame}\n`, (error) => { if (error) failTransport() })
+    } catch { failTransport() }
   }
   async function request(method: string, params: Packet): Promise<unknown> {
+    if (method === 'session/new') return sendRequest(method, { ...params, cwd: child.projectPath, mcpServers: [] })
     if (method !== 'session/prompt') return sendRequest(method, params)
     if (!initialized || turn || !text(params.sessionId)) throw new Error('Antigravity ACP 不可开启新轮次。')
     const active = { sessionId: params.sessionId, accepting: true }
@@ -76,19 +99,20 @@ export async function connectWindowsAgy(cliPath: string, options: Options = {}) 
     }
   }
   function sendRequest(method: string, params: Packet, finish?: () => void): Promise<unknown> {
-    if (closed || pending.size >= 32) return Promise.reject(new Error('Antigravity ACP 连接不可用。'))
+    if (state.closeReason) return Promise.reject(new AcpConnectionError(state.closeReason))
+    if (pending.size >= 32) return Promise.reject(new Error('Antigravity ACP 连接不可用。'))
     const id = ++nextId
     return new Promise((resolve, reject) => {
       pending.set(id, {
         resolve: (value) => { finish?.(); resolve(value) },
         reject: (error) => { finish?.(); reject(error) },
-        timer: setTimeout(close, method === 'initialize' ? 15_000 : 300_000)
+        timer: setTimeout(() => shutdown('timeout'), method === 'initialize' ? 15_000 : 300_000)
       })
       send({ id, method, params })
     })
   }
   async function permission(id: string | number, params: unknown): Promise<void> {
-    if (approvals.has(id)) { close(); return }
+    if (approvals.has(id)) { failTransport(); return }
     const cancelled = (): void => send({ id, result: { outcome: { outcome: 'cancelled' } } })
     const active = turn
     if (!initialized || !active?.accepting || !object(params) || params.sessionId !== active.sessionId ||
@@ -126,45 +150,50 @@ export async function connectWindowsAgy(cliPath: string, options: Options = {}) 
     }
   }
   function receive(frame: unknown): void {
-    if (!object(frame) || frame.jsonrpc !== '2.0') { close(); return }
+    if (!object(frame) || frame.jsonrpc !== '2.0') { failTransport(); return }
     const id = frame.id
     if (typeof frame.method === 'string') {
       if (id === undefined) {
         if (frame.method === 'session/update' && object(frame.params)) options.onUpdate?.(frame.params)
       } else if (typeof id === 'string' || (typeof id === 'number' && Number.isSafeInteger(id))) {
-        if (frame.method === 'session/request_permission') void permission(id, frame.params).catch(close)
+        if (frame.method === 'session/request_permission') void permission(id, frame.params).catch(failTransport)
         else send({ id, error: { code: -32601, message: 'Unsupported client method' } })
-      } else close()
+      } else failTransport()
       return
     }
-    if (typeof id !== 'number' || ('result' in frame) === ('error' in frame)) { close(); return }
+    if (typeof id !== 'number' || ('result' in frame) === ('error' in frame)) { failTransport(); return }
     const item = pending.get(id)
     if (!item) return
     pending.delete(id)
     clearTimeout(item.timer)
-    if ('error' in frame) item.reject(new Error('Antigravity ACP 请求失败。'))
-    else item.resolve(frame.result)
+    if ('error' in frame) {
+      // 官方未登录错误不转发原文，避免将 CLI 输出中的凭据写入宿主诊断。
+      const error = frame.error
+      const needsAuth = object(error) && error.code === -32000 && typeof error.message === 'string' &&
+        /^authentication required\b/i.test(error.message)
+      item.reject(needsAuth ? new AcpConnectionError('authentication-required') : new Error('Antigravity ACP 请求失败。'))
+    } else item.resolve(frame.result)
   }
   const decoder = new StringDecoder('utf8')
   let tail = ''
   child.stdout.on('data', (chunk: Buffer) => {
-    if (closed) return
+    if (state.closeReason) return
     const lines = (tail + decoder.write(chunk)).split('\n')
     tail = lines.pop() ?? ''
-    if (Buffer.byteLength(tail) > LIMIT) { close(); return }
+    if (Buffer.byteLength(tail) > LIMIT) { failTransport(); return }
     for (const line of lines) {
-      if (closed) break
-      if (Buffer.byteLength(line) > LIMIT) { close(); break }
-      try { receive(JSON.parse(line)) } catch { close() }
+      if (state.closeReason) break
+      if (Buffer.byteLength(line) > LIMIT) { failTransport(); break }
+      try { receive(JSON.parse(line)) } catch { failTransport() }
     }
   })
   child.stderr.resume()
-  void child.exited.then(close)
-  options.signal?.addEventListener('abort', close, { once: true })
-  if (options.signal?.aborted) close()
+  void child.exited.then(() => shutdown(options.signal?.aborted ? 'cancelled' : 'process-exited'))
+  options.signal?.addEventListener('abort', onAbort, { once: true })
+  if (options.signal?.aborted) onAbort()
   try {
     const result = await request('initialize', { protocolVersion: 1, clientCapabilities: {} })
-    if (!closed && object(result) && result.protocolVersion === 1) {
+    if (!state.closeReason && object(result) && result.protocolVersion === 1) {
       initialized = true
       return { ok: true as const, request, close, cancel(sessionId: string) {
         if (!turn?.accepting || turn.sessionId !== sessionId) return
@@ -173,7 +202,13 @@ export async function connectWindowsAgy(cliPath: string, options: Options = {}) 
         send({ method: 'session/cancel', params: { sessionId } })
       } }
     }
-  } catch { /* 不转发 Agent 错误原文。 */ }
+  } catch (error) {
+    if (error instanceof AcpConnectionError && error.code === 'authentication-required') {
+      close()
+      return { ok: false as const, reason: error.code, message: WINDOWS_AGY_LOGIN_GUIDANCE }
+    }
+  }
+  const reason = state.closeReason ?? 'handshake-failed'
   close()
-  return { ok: false as const, reason: options.signal?.aborted ? 'cancelled' : 'handshake-failed' }
+  return { ok: false as const, reason }
 }
