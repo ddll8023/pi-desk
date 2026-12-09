@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责设置页模型模块的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目、模型参数覆盖与对话页可见性；页面以供应商导航、完整模型目录和单模型检视组织操作，供应商连接与自定义定义在同一工作区的设置面板中管理。子代理的默认模型与默认思考程度也从模型页配置；实际写入由偏好模块持有，SDK 会话按授权目标使用策略。默认模型与压缩预算仍由 Pi 设置管理。另负责 Codex 账户额度与 OpenCode Go 订阅额度查询。入口为设置页“模型”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权与认证结果由独立认证流程承载。
+负责设置页模型模块的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目、模型参数覆盖与对话页可见性；页面以供应商导航、完整模型目录和单模型检视组织操作，供应商连接与自定义定义在同一工作区的设置面板中管理。子代理的默认模型与默认思考程度也从模型页配置；实际写入由偏好模块持有，SDK 会话按授权目标使用策略。默认模型与压缩预算仍由 Pi 设置管理。另负责 Codex 账户额度、OpenCode Go 订阅额度与 Antigravity 账户额度查询。入口为设置页“模型”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权与认证结果由独立认证流程承载。
 
 凭据、供应商定义、模型参数覆盖、Pi 默认模型与压缩预算、对话页展示偏好及子代理模型策略分别由各自数据所有者读写；页面聚合入口不代表它们共享存储。SDK 会话执行及资源重载由会话模块处理，SDK 安装由更新模块处理。
 
@@ -45,7 +45,7 @@
 | `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换、候选项独立设为默认，以及新会话草稿下的 Antigravity 入口与未就绪状态展示 |
 | `src/renderer/src/providers/stores/antigravity.ts` | 受插件停用快照与平台门控的 Antigravity ACP 就绪状态、模型与思考档位清单及账户额度状态管理 |
 | `src/main/providers/antigravity/session-store.ts` | 新 ACP 记录与旧历史分目录保存，共用列表、只读回看与手动软删除；旧历史不写入 |
-| `src/main/providers/antigravity/` 下的 `windows-runtime.ts`、`windows-discovery.ts`、`windows-login.ts`、`acp-connection.ts`、`session-runtime.ts`、`session-ipc.ts` | Windows 在明确受信的已登记项目中启动官方 CLI，提供 `agy.exe` 路径发现、能力与 `/usage` 额度探测、官方登录指引、ACP 审批及独立会话 IPC；工作目录不是沙箱。接入与边界见 [Antigravity ACP 接入设计](../Antigravity%20ACP%20接入设计.md) |
+| `src/main/providers/antigravity/` 下的 `windows-runtime.ts`、`windows-discovery.ts`、`windows-login.ts`、`acp-connection.ts`、`session-runtime.ts`、`session-ipc.ts` | Windows 在明确受信的已登记项目中启动官方 CLI，提供 `agy.exe` 路径发现、能力探测与账户额度读取、官方登录指引、ACP 审批及独立会话 IPC；工作目录不是沙箱。接入与边界见 [Antigravity ACP 接入设计](../Antigravity%20ACP%20接入设计.md) |
 
 认证 Store、模型页编排、服务及辅助入口已读；子组件和配置管理的关联按调用与契约定位。登录方法和供应商支持范围来自运行期 SDK，不在本文固定枚举。
 
@@ -66,6 +66,7 @@
 | 登录／退出 | 模型页／认证弹窗 → auth Store／服务 → IPC → AuthManager → 辅助进程 → 官方 SDK | agent 目录 `auth.json`；页面只接收状态与提示 |
 | 查询 Codex 额度 | 用量与额度弹窗 → auth 服务 → IPC → AuthManager → 辅助进程 → 官方额度接口 | 展示快照仅在内存短期缓存；OAuth 续期仍由 SDK 管理 |
 | 查询 OpenCode Go 额度 | 用量与额度弹窗 → auth 服务 → IPC → AuthManager → 辅助进程 → 官方额度接口 | 展示快照仅在内存短期缓存；API Key 只由辅助进程从 SDK 解析 |
+| 查询 Antigravity 额度 | 用量与额度弹窗 → Antigravity Store／服务 → IPC → 主进程探测 → 本机官方 CLI | 展示快照仅在内存短期缓存；额度来自本机 CLI 账户，不是本会话用量 |
 | 定义供应商 | 条目编辑抽屉 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；按单个 provider 修改 |
 | 探测端点模型 | 条目编辑抽屉 → models-config 服务 → IPC → ModelsConfigManager → 端点 `/models` 探测 | 仅在表单草稿填充，保存后写入 models.json |
 | 删除供应商 | 供应商设置抽屉危险操作 → 确认对话框 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；只删该 provider 的条目 |

@@ -114,7 +114,7 @@
 | `src/renderer/src/sessions/components/ToolCard.vue` | 单行紧凑展示操作分类徽章、真实工具名、语境化参数、可选同行用量微标与状态耗时胶囊；展开区展示结构化结果卡片、Diff 与调试抽屉，原文按需展开 |
 | `src/renderer/src/sessions/components/PresentCard.vue` | 会话内卡片：按固定外壳展示标题（头部带）、字段网格、交付汇总的文件清单（三组相对路径，行内「定位」复用 `desktop:project-entry-reveal`，工作区目标由当前项目与运行实例推导，失败原因就地显示）、记忆候选（条目已落库：默认全选、可编辑类型／标题／正文／规则键与非规则状态，未改动的条目不进保存请求，替代链引用不展示，形式不完整就地标错，保存后锁定编辑）、可折叠正文与主次按钮带；占满消息列做独立展示行，不限宽居中、不套执行面板；按钮按动作 ID 转发到既有通道（`memory.save` → 候选修订通道 `desktop:memory-save-candidates`，未关联项目按全局记忆落库并就地提示；`copy.text` → 剪贴板），终态与失败原因就地展示；窄容器下字段转纵向堆叠 |
 | `src/renderer/src/sessions/components/ToolResultPreview.vue` | 工具结果的计数口径、命中内容、来源、历史状态与省略提示；只展示投影，不发起额外查询 |
-| `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex 与 OpenCode Go 账户额度展示、按需读取与手动刷新 |
+| `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex、OpenCode Go、Antigravity 账户额度展示、按需读取与手动刷新 |
 | `src/renderer/src/sessions/components/MemoryInjectionDialog.vue` | 记忆注入卡片：四个分段（适用偏好、语气风格、常驻约定、当前项目近况）以 tab 切换，点击条目展开摘要，被截断时记录条目按 ID、画像条目按领域、风格条目按 ID 只读取全文 |
 | `src/renderer/src/sessions/components/SessionArtifactsRail.vue` | 会话快照面板：按整个会话聚合状态与回顾（运行态、最后一条回答首段、结束时刻）、计划（宿主会话级 `plan`，标出提交轮次）、产物（`activity.files` 按最近写入轮次降序）、执行活动（分节：技能、扩展工具、子智能体、MCP）与来源（宿主聚合的网页与检索）；不列 shell 命令与环境信息；每条可跳的条目向左侧对应轮发 `requestJump`，产物开编辑器、网页开内置浏览器；分组为空就不渲染该组，分组与摘要全空时整块不渲染；分组标题整行可折叠（箭头 + `aria-expanded`，右侧显示条目数），折叠状态不持久化；面板高度锁在画布内（相对画布容器的 100% 减上下外边距，按视口算会让底边被裁），头部固定、摘要与分组在内部滚动；与右侧文件树面板互斥，右侧面板占列时不渲染，面板收起后开合按会话键存进界面偏好（`artifactsPanelOpenBySession`，上限 50 个会话），收起态只留 34px 竖向入口；画布窄于 1280px（对账列下限 + 面板宽）时整块不渲染，由 WorkspaceView 实测画布宽度决定 |
 | `src/renderer/src/sessions/session-artifacts.ts` | 会话级快照的纯函数派生：输入宿主累计的 `SessionActivity`（含跨轮计划、来源与文件最近写入轮）、全量工具执行、chat-view 轮视图与环境事实；只做排序、映射跳转锚点与拼接展示文本，不重新推导宿主已聚合的事实 |
@@ -133,12 +133,12 @@
 - [记忆](memory.md)：宿主初始化时携带受管记忆配置并在资源加载前写入，会话按插件启用状态装配内联记忆能力（`src/sdk-host/memory/`）。
 - [F-ui](shared.md#f-ui前端共享展示共享)、[F-style](shared.md#f-style全局主题与业务样式混合)：Markdown、数学、复制、浮层和聊天样式。
 - [项目与信任](projects-trust.md)：登记项目与目标授权；[工作区](workspace-tabs.md)：原标签绑定、选择与关闭，以及浏览器批注的来源固定和目标切换编排。输入坞的 `mergeBrowserAnnotation` 在目标就绪后复核身份并合并草稿，两模块不拥有 SDK 分配权。
-- [供应商](providers-auth.md)：`RuntimeModelSelect.vue` 提供输入行内的模型胶囊，持久默认模型不等于当前会话模型；`UsageDetailDialog.vue` 经认证服务读取 Codex 与 OpenCode Go 账户额度，查询机制与凭据边界由供应商模块维护。
+- [供应商](providers-auth.md)：`RuntimeModelSelect.vue` 提供输入行内的模型胶囊，持久默认模型不等于当前会话模型；`UsageDetailDialog.vue` 经认证服务读取 Codex 与 OpenCode Go 账户额度，经供应商模块的 Antigravity 服务读取本机 CLI 账户额度；查询机制与凭据边界分别由对应模块维护。
 - [文件](files-editor.md)：`project-file` Store 提供 `@` 文件候选；[资源](resources-mcp.md) 提供技能和命令补全；[偏好](preferences.md) 提供快捷输入。
 
 ## 关键调用链
 
-输入坞的用量指标打开“用量与额度”弹窗，保留本会话统计并按需读取 Codex 与 OpenCode Go 账户额度，支持手动刷新。两段独立：缺少可用凭据时不展示对应区块，加载中不占位；接口失败和缺失窗口分别展示，不把账户额度计入会话用量；关闭或卸载后忽略迟到响应，重新打开时读取当前账户快照。查询链路见[供应商与认证](providers-auth.md#调用链与数据所有者)，不经过会话 SDK 宿主。
+输入坞的用量指标打开“用量与额度”弹窗，保留本会话统计并按需读取 Codex、OpenCode Go 与 Antigravity 账户额度，支持手动刷新。两段独立：缺少可用凭据或本机 Antigravity CLI 不可用时不展示对应区块，加载中不占位；接口失败和缺失窗口分别展示，不把账户额度计入会话用量；关闭或卸载后忽略迟到响应，重新打开时读取当前账户快照。查询链路见[供应商与认证](providers-auth.md#调用链与数据所有者)，不经过会话 SDK 宿主。
 
 输入坞提交 `/memory status` 时由 Desktop 拦下并打开“记忆注入”卡片：数据来自宿主内会话分支上最近一条注入审计（只读请求，不跑命令、不读库），卡片把适用偏好、语气风格、常驻约定与当前项目近况四个分段做成 tab 切换，点击条目展开摘要，被截断时记录条目经只读记录接口取全文、画像条目经只读画像接口按领域取全文、风格条目经只读风格接口按 ID 取要点与全部原句；带参数形式（如 `status json`）仍交给扩展命令输出文本，两者不并行展示。
 

@@ -33,8 +33,8 @@ defineProps<{
   readonly menuOpen: boolean
   /** 是否提供更多操作入口：没有文件条目的会话只保留阻塞态的释放动作。 */
   readonly hasMenu: boolean
-  /** 会话执行后端；Antigravity 会话显示简明区分徽标。 */
-  readonly backend?: SessionBackend
+  /** 会话执行后端；Antigravity 会话显示简明区分徽标。未落盘的会话可不带此字段，因此显式允许 undefined。 */
+  readonly backend?: SessionBackend | undefined
 }>()
 
 const emit = defineEmits<{

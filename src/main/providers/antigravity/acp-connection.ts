@@ -46,7 +46,9 @@ const text = (value: unknown): value is string => typeof value === 'string' && v
 export async function connectWindowsAgy(target: WindowsAgyTarget, options: Options = {}) {
   const child = await launchWindowsAgy(target, options.signal)
   if (!child.ok) return child
-  options.onChildExitPending?.(child.exited)
+  // 类型收窄不进入闭包：此处固化成功分支的进程句柄，后续回调里直接使用，不再判空。
+  const proc = child
+  options.onChildExitPending?.(proc.exited)
   const pending = new Map<number, Pending>()
   const approvals = new Map<string | number, AbortController>()
   let nextId = 0
@@ -71,22 +73,22 @@ export async function connectWindowsAgy(target: WindowsAgyTarget, options: Optio
       item.reject(new AcpConnectionError(reason))
     }
     pending.clear()
-    child.stop()
+    proc.stop()
     if (initialized) options.onClose?.(reason)
   }
   function send(packet: Packet): void {
     if (state.closeReason) return
     try {
       const frame = JSON.stringify({ jsonrpc: '2.0', ...packet })
-      if (Buffer.byteLength(frame) > LIMIT || child.stdin.writableLength > LIMIT || !child.stdin.writable) {
+      if (Buffer.byteLength(frame) > LIMIT || proc.stdin.writableLength > LIMIT || !proc.stdin.writable) {
         failTransport()
         return
       }
-      child.stdin.write(`${frame}\n`, (error) => { if (error) failTransport() })
+      proc.stdin.write(`${frame}\n`, (error) => { if (error) failTransport() })
     } catch { failTransport() }
   }
   async function request(method: string, params: Packet): Promise<unknown> {
-    if (method === 'session/new') return sendRequest(method, { ...params, cwd: child.projectPath, mcpServers: [] })
+    if (method === 'session/new') return sendRequest(method, { ...params, cwd: proc.projectPath, mcpServers: [] })
     if (method !== 'session/prompt') return sendRequest(method, params)
     if (!initialized || turn || !text(params.sessionId)) throw new Error('Antigravity ACP 不可开启新轮次。')
     const active = { sessionId: params.sessionId, accepting: true }
@@ -181,7 +183,7 @@ export async function connectWindowsAgy(target: WindowsAgyTarget, options: Optio
   }
   const decoder = new StringDecoder('utf8')
   let tail = ''
-  child.stdout.on('data', (chunk: Buffer) => {
+  proc.stdout.on('data', (chunk: Buffer) => {
     if (state.closeReason) return
     const lines = (tail + decoder.write(chunk)).split('\n')
     tail = lines.pop() ?? ''
@@ -192,8 +194,8 @@ export async function connectWindowsAgy(target: WindowsAgyTarget, options: Optio
       try { receive(JSON.parse(line)) } catch { failTransport() }
     }
   })
-  child.stderr.resume()
-  void child.exited.then(() => shutdown(options.signal?.aborted ? 'cancelled' : 'process-exited'))
+  proc.stderr.resume()
+  void proc.exited.then(() => shutdown(options.signal?.aborted ? 'cancelled' : 'process-exited'))
   options.signal?.addEventListener('abort', onAbort, { once: true })
   if (options.signal?.aborted) onAbort()
   try {

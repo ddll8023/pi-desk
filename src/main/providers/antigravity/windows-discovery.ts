@@ -113,8 +113,10 @@ function readConfigOption(
     options.push(description ? { value, name, description } : { value, name })
   }
   if (options.length === 0) return null
+  const first = options[0]
+  if (!first) return null
   const currentValue = typeof entry.currentValue === 'string' && entry.currentValue.trim()
-    ? entry.currentValue.trim() : options[0].value
+    ? entry.currentValue.trim() : first.value
   return { configId, currentValue, options }
 }
 
@@ -376,11 +378,28 @@ function parseAgyUsageSnapshot(payload: unknown): AgyUsageSnapshot | null {
   return { groups, fetchedAt: Date.now() }
 }
 
-async function runAgyUsageProbe(cliPath: string): Promise<AgyUsageResult> {
-  return new Promise<AgyUsageResult>((resolve) => {
+/**
+ * 额度查询的命令形态，按顺序尝试：
+ * 1. `agy usage --output-format json`：1.5.22 起提供的子命令，不启动会话、不消耗模型额度。
+ * 2. `agy -p /usage --output-format json`：旧版斜杠命令回退；新版本已把它当普通提示送进模型，只在前者不返回额度信封时使用。
+ */
+const USAGE_INVOCATIONS: readonly (readonly string[])[] = [
+  ['usage', '--output-format', 'json'],
+  ['-p', '/usage', '--output-format', 'json']
+]
+
+/** 单次额度命令的结果：拿到快照、需要登录，或因具体原因失败（只有格式类失败才值得换命令重试）。 */
+type UsageAttempt =
+  | { kind: 'snapshot'; snapshot: AgyUsageSnapshot }
+  | { kind: 'authentication'; message: string }
+  | { kind: 'failure'; message: string; retryable: boolean }
+
+/** 运行一次额度命令并解析输出信封。 */
+async function runAgyUsageCommand(cliPath: string, args: readonly string[]): Promise<UsageAttempt> {
+  return new Promise<UsageAttempt>((resolve) => {
     let settled = false
     let child: ReturnType<typeof spawn> | undefined
-    const finish = (result: AgyUsageResult): void => {
+    const finish = (result: UsageAttempt): void => {
       if (settled) return
       settled = true
       clearTimeout(timer)
@@ -389,24 +408,24 @@ async function runAgyUsageProbe(cliPath: string): Promise<AgyUsageResult> {
     }
 
     const timer = setTimeout(() => {
-      finish({ ok: false, code: 'probe-failed', message: '读取 Antigravity 额度超时，请稍后重试。' })
+      finish({ kind: 'failure', message: '读取 Antigravity 额度超时，请稍后重试。', retryable: false })
     }, USAGE_TIMEOUT_MS)
 
     try {
-      // 未登录时若 stdin 可读，agy -p /usage 会阻塞等待输入，必须显式设为 ignore（EOF）。
-      child = spawn(cliPath, ['-p', '/usage', '--output-format', 'json'], {
+      // 未登录时若 stdin 可读，agy 打印模式会阻塞等待输入，必须显式设为 ignore（EOF）。
+      child = spawn(cliPath, [...args], {
         shell: false,
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe']
       })
     } catch {
-      finish({ ok: false, code: 'probe-failed', message: '无法启动 Antigravity CLI 读取额度。' })
+      finish({ kind: 'failure', message: '无法启动 Antigravity CLI 读取额度。', retryable: false })
       return
     }
 
     const { stdout, stderr } = child
     if (!stdout || !stderr) {
-      finish({ ok: false, code: 'probe-failed', message: 'Antigravity CLI 额度输出管道不可用。' })
+      finish({ kind: 'failure', message: 'Antigravity CLI 额度输出管道不可用。', retryable: false })
       return
     }
 
@@ -418,7 +437,7 @@ async function runAgyUsageProbe(cliPath: string): Promise<AgyUsageResult> {
       if (settled) return
       outBytes += chunk.length
       if (outBytes > MAX_FRAME_BYTES) {
-        finish({ ok: false, code: 'probe-failed', message: 'Antigravity CLI 返回了异常长度的额度响应。' })
+        finish({ kind: 'failure', message: 'Antigravity CLI 返回了异常长度的额度响应。', retryable: false })
         return
       }
       outChunks.push(chunk)
@@ -429,31 +448,65 @@ async function runAgyUsageProbe(cliPath: string): Promise<AgyUsageResult> {
       errChunks.push(chunk)
     })
     child.once('error', () => {
-      finish({ ok: false, code: 'probe-failed', message: '无法启动 Antigravity CLI 读取额度。' })
+      finish({ kind: 'failure', message: '无法启动 Antigravity CLI 读取额度。', retryable: false })
     })
     child.once('close', () => {
       if (settled) return
       const outText = Buffer.concat(outChunks).toString('utf8').trim()
       const errText = Buffer.concat(errChunks).toString('utf8').trim()
       if (/authentication required/i.test(outText) || /authentication required/i.test(errText)) {
-        finish({ ok: false, code: 'authentication-required', message: WINDOWS_AGY_LOGIN_GUIDANCE })
+        finish({ kind: 'authentication', message: WINDOWS_AGY_LOGIN_GUIDANCE })
         return
       }
+      let payload: unknown
       try {
-        const snapshot = parseAgyUsageSnapshot(JSON.parse(outText))
-        if (!snapshot) {
-          finish({ ok: false, code: 'probe-failed', message: 'Antigravity CLI 返回的额度格式无法识别。' })
-          return
-        }
-        finish({ ok: true, data: snapshot })
+        payload = JSON.parse(outText)
       } catch {
-        finish({ ok: false, code: 'probe-failed', message: '无法解析 Antigravity CLI 的额度输出。' })
+        finish({
+          kind: 'failure',
+          message: describeUnparsableUsage(outText, errText),
+          retryable: true
+        })
+        return
       }
+      const snapshot = parseAgyUsageSnapshot(payload)
+      if (!snapshot) {
+        // 已能解析为 JSON 但缺少 usage 信封：按格式不识别处理，换下一种命令形态再看。
+        finish({ kind: 'failure', message: 'Antigravity CLI 返回的额度格式无法识别。', retryable: true })
+        return
+      }
+      finish({ kind: 'snapshot', snapshot })
     })
   })
 }
 
-/** 通过官方 `agy -p /usage --output-format json` 读取账户额度快照，带 60 秒内存缓存。 */
+/**
+ * 把非额度信封的输出转成可读失败原因。
+ * 保留 CLI 自己给出的短说明（如 `GEMINI_API_KEY` 会话无账户额度、权限被拒），只在过长时截断。
+ */
+function describeUnparsableUsage(outText: string, errText: string): string {
+  const detail = (errText || outText).replace(/\s+/g, ' ').trim()
+  if (!detail) return 'Antigravity CLI 返回的额度格式无法识别。'
+  const clipped = detail.length > 180 ? `${detail.slice(0, 180)}…` : detail
+  return `Antigravity CLI 未返回额度数据：${clipped}`
+}
+
+/** 依次尝试额度命令形态，拿到快照或需要登录即停止；只有格式类失败才换下一种命令。 */
+async function runAgyUsageProbe(cliPath: string): Promise<AgyUsageResult> {
+  let lastFailure = 'Antigravity CLI 返回的额度格式无法识别。'
+  for (const args of USAGE_INVOCATIONS) {
+    const attempt = await runAgyUsageCommand(cliPath, args)
+    if (attempt.kind === 'snapshot') return { ok: true, data: attempt.snapshot }
+    if (attempt.kind === 'authentication') {
+      return { ok: false, code: 'authentication-required', message: attempt.message }
+    }
+    lastFailure = attempt.message
+    if (!attempt.retryable) break
+  }
+  return { ok: false, code: 'probe-failed', message: lastFailure }
+}
+
+/** 通过官方 `agy usage --output-format json`（旧版回退 `-p /usage`）读取账户额度快照，带 60 秒内存缓存。 */
 export async function probeWindowsAgyUsage(force = false): Promise<AgyUsageResult> {
   if (process.platform !== 'win32') {
     return { ok: false, code: 'unsupported-platform', message: '当前平台尚未接入 Antigravity 额度查询。' }

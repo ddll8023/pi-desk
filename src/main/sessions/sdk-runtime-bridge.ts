@@ -814,7 +814,8 @@ export class SdkRuntimeBridge {
     this.options.prepareHost(host)
     const record = this.options.runs.registerRun(runId, host)
     this.attachRun(runId, host)
-    return record
+    // 注册表泛型允许独立后端实例登记 null owner；这里登记的是真实宿主，按已带宿主的记录返回。
+    return record as SessionRunRecord<SdkHostManager>
   }
 
   /** 实例释放后清理它的来源记录，不能把已解除项目归属的宿主继续当作原服务来源。 */
@@ -904,7 +905,8 @@ export class SdkRuntimeBridge {
     this.options.prepareHost(host)
     const record = this.options.runs.registerRun(runId, host)
     this.attachRun(runId, host)
-    return record
+    // 注册表泛型允许独立后端实例登记 null owner；这里登记的是真实宿主，按已带宿主的记录返回。
+    return record as SessionRunRecord<SdkHostManager>
   }
 
   /**
@@ -1330,7 +1332,7 @@ export class SdkRuntimeBridge {
 
   /**
    * 已接管会话的权威历史读取：页面只给项目与会话，这里按占用找到运行实例。
-   * 未接管、尚未绑定或宿主正在收敛时返回 null，由调用方退回日志解析；
+   * 未接管、无 SDK 宿主的独立后端实例、尚未绑定或宿主正在收敛时返回 null，由调用方退回日志解析；
    * 读取期间换绑或换会话按失效报告，不把旧分支的内容写进当前展示。
    */
   async readBoundHistory(request: {
@@ -1341,13 +1343,16 @@ export class SdkRuntimeBridge {
     const occupied = this.options.runs.runOfSession(request.projectPath, request.sessionId)
     if (occupied === null) return null
     if (occupied.phase !== 'running') return null
-    const before = occupied.owner.getSessionStatus()
+    const host = occupied.owner
+    // 独立后端实例没有 SDK 宿主，读不到权威历史：按未接管处理，由调用方退回日志解析。
+    if (host === null) return null
+    const before = host.getSessionStatus()
     if (before.bindingId === null || before.sessionId !== request.sessionId
       || before.projectPath === null || !sameProjectPath(before.projectPath, request.projectPath)) return null
     this.cancelReclaim(occupied.runId)
     try {
-      const data = await occupied.owner.readHistory(request.sessionId, request.query)
-      const after = occupied.owner.getSessionStatus()
+      const data = await host.readHistory(request.sessionId, request.query)
+      const after = host.getSessionStatus()
       if (after.bindingId !== before.bindingId || after.sessionId !== request.sessionId) {
         throw new SdkHostError('STALE_SESSION', SDK_HOST_FAILURE_MESSAGES.STALE_SESSION)
       }

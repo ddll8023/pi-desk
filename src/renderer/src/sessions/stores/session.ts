@@ -380,9 +380,13 @@ export const useSessionStore = defineStore('session', () => {
       }
     }
     async function openHistoryOnly(id: string): Promise<void> {
-      const error = await (preview ?? loadLogPage(runtime, targetPath, id, logToken, key, true))
-      if (sequence !== openSequence || currentProjectPath() !== targetPath || !tabs.hasChatTabKey(targetPath, key)) return
-      actionError.value = error ?? (tabs.isHistoryOnlyTab(targetPath, key) ? null : {
+      // 类型收窄不进入闭包：这里重新确认项目路径与标签键，缺失即放弃只读打开。
+      const projectPath = targetPath
+      const tabKey = key
+      if (projectPath === null || tabKey === null) return
+      const error = await (preview ?? loadLogPage(runtime, projectPath, id, logToken, tabKey, true))
+      if (sequence !== openSequence || currentProjectPath() !== projectPath || !tabs.hasChatTabKey(projectPath, tabKey)) return
+      actionError.value = error ?? (tabs.isHistoryOnlyTab(projectPath, tabKey) ? null : {
         code: 'INVALID_RESPONSE', message: '会话历史未返回只读身份。'
       })
     }
