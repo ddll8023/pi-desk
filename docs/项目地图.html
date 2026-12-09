@@ -274,7 +274,7 @@
           "消息、工具、历史、活动与用量投影",
           "工具结果交付卡片时按固定外壳渲染，按钮只转发已登记动作",
           "运行中在会话处理当前请求时接入同色 SVG 流动边框",
-          "用量弹窗展示会话统计与独立的 Codex、OpenCode Go 账户额度，支持刷新",
+          "用量弹窗展示会话统计与独立的 Codex、OpenCode Go、Antigravity 账户额度，支持刷新",
           "插件详情用量：页面级时间范围统一结算的概览读数、Token 构成、堆叠趋势、按日明细与模型/项目/子代理分布；会话明细支持 Top 与维度下钻；全年热力图格子可点下钻；可见时静默刷新",
           "点击立即展示本地待发送消息，后台就绪后提交固定输入",
           "输入坞内图片附件区提供点框编号与绑定说明，随提示词提交但不拼入提示词",
@@ -585,10 +585,11 @@
         "id": "providers-auth",
         "name": "供应商与认证",
         "groupId": "model",
-        "summary": "供应商凭据与认证、自定义 models.json 条目、完整模型目录与单模型检视、Pi 模型参数、对话页模型可见性及子代理模型策略。",
+        "summary": "供应商凭据与认证、自定义 models.json 条目、完整模型目录与单模型检视、Pi 模型参数、对话页模型可见性及子代理模型策略，以及本机 Antigravity CLI 的 ACP 就绪与账户额度探测。",
         "features": [
           "认证状态、登录流程与提示回应",
           "复用已有凭据查询 Codex 与 OpenCode Go 账户额度，缓存与手动刷新",
+          "探测本机 Antigravity CLI 的能力、模型与思考档位，读取其账户额度",
           "认证辅助进程的 JSONL 通信与关闭",
           "自定义供应商条目的脱敏与单条保存",
           "供应商导航、跨供应商模型目录搜索与单模型检视",
@@ -603,6 +604,8 @@
           {"kind": "关键实现", "label": "认证辅助入口", "path": "src/auth-helper/index.ts"},
           {"kind": "关键实现", "label": "Codex 账户额度查询", "path": "src/auth-helper/codex-usage.ts"},
           {"kind": "关键实现", "label": "OpenCode Go 额度查询", "path": "src/auth-helper/opencode-usage.ts"},
+          {"kind": "关键实现", "label": "Antigravity CLI 发现与能力、额度探测", "path": "src/main/providers/antigravity/windows-discovery.ts"},
+          {"kind": "关键实现", "label": "Antigravity ACP 连接", "path": "src/main/providers/antigravity/acp-connection.ts"},
           {"kind": "关键实现", "label": "自定义供应商配置", "path": "src/main/providers/models-config-manager.ts"},
           {"kind": "界面入口", "label": "模型设置工作区", "path": "src/renderer/src/providers/components/ModelSettingsView.vue"},
           {"kind": "界面入口", "label": "单模型检视", "path": "src/renderer/src/providers/components/ModelInspector.vue"},
@@ -626,6 +629,7 @@
           "子代理以 --no-extensions 隔离启动，扩展独有模型不可直接用于子代理；跟随到不兼容模型时返回明确错误",
           "登录成功不意味着已有会话自动加载新凭据",
           "Codex 与 OpenCode Go 额度独立于当前会话模型；凭据留在辅助进程，查询依赖非公开接口",
+          "Antigravity 额度来自本机 CLI 的登录账户，不是本会话用量；未安装、未登录与平台不支持分别提示，不推算额度",
           "OpenCode Go 只在 Pi 已配置其 API Key 时展示，上游只给已用百分比，不提供金额"
         ],
         "links": [
@@ -636,11 +640,12 @@
         "id": "resources-mcp",
         "name": "资源与 MCP",
         "groupId": "model",
-        "summary": "技能、模板与扩展命令的展示与补全，启动前资源／模型预读、会话诊断，MCP 配置列举与一次性探测，运行中会话的 MCP 动作，以及 Pi 运行目录与首启导入。",
+        "summary": "技能、模板与扩展命令的展示与补全，启动前资源／模型预读、会话诊断，MCP 配置列举与一次性探测、服务器增删与启停，运行中会话的 MCP 动作，以及 Pi 运行目录与首启导入。",
         "features": [
           "一次性 CLI RPC 资源与模型预读、分项错误",
           "全局／项目 MCP 配置的受限读取与覆盖说明",
           "一次性 MCP 探测、超时与取消",
+          "内置 MCP 模板商店、服务器增删与启停（官方命令 + enabled 定点写入）",
           "运行中会话的资源、诊断与 MCP 命令结果",
           "Pi 运行目录展示与首启导入状态"
         ],
@@ -649,20 +654,23 @@
           {"kind": "关键实现", "label": "资源与模型预读", "path": "src/main/resources/resource-preview.ts"},
           {"kind": "关键实现", "label": "MCP 配置读取", "path": "src/main/resources/mcp-config-reader.ts"},
           {"kind": "关键实现", "label": "MCP 一次性探测", "path": "src/main/resources/mcp-inspection.ts"},
+          {"kind": "关键实现", "label": "MCP 配置写入与启停", "path": "src/main/resources/mcp-config-writer.ts"},
+          {"kind": "关键实现", "label": "内置 MCP 模板", "path": "src/shared/mcp-catalog.ts"},
           {"kind": "命令入口", "label": "固定参数 CLI 入口", "path": "src/entries/pi-cli/index.ts"},
           {"kind": "界面入口", "label": "资源视图", "path": "src/renderer/src/resources/components/ResourceView.vue"},
+          {"kind": "界面入口", "label": "MCP 服务器区", "path": "src/renderer/src/resources/components/McpServersSection.vue"},
           {"kind": "关键实现", "label": "首启导入", "path": "src/main/agent-home/shared-import.ts"},
           {"kind": "界面入口", "label": "运行目录分节", "path": "src/renderer/src/resources/components/AgentHomeSection.vue"}
         ],
         "resources": [
-          {"name": "MCP 配置文件", "owner": "Pi agent 目录与项目目录", "lifecycle": "只读列举，不连接服务器"},
+          {"name": "MCP 配置文件", "owner": "Pi agent 目录与项目目录", "lifecycle": "列举只读，不连接服务器；增删经官方命令，启用状态由桌面定点改写 enabled（v1 只写全局）"},
           {"name": "产品 agent 目录与导入标记", "owner": "pi-paths 与 shared-import", "lifecycle": "首次启动复制可复用项，之后只补缺失项，不覆盖已有内容"},
           {"name": "资源预读结果", "owner": "resource Store", "lifecycle": "跟随项目与启动阶段，各来源分别报告错误"}
         ],
         "constraints": [
           "资源预读、文件配置、独立探测与运行中会话状态是不同来源，不能合并成一份连接状态",
           "一次性探测只代表探测时刻，与会话连接不是同一实例",
-          "页面不能传入任意 CLI 入口、参数或 MCP 命令文本"
+          "页面不能传入任意 CLI 入口、参数或 MCP 命令文本；MCP 写入只经官方 add/remove 与 enabled 定点修改两条路径"
         ],
         "links": [
           {"label": "模块文档：资源与 MCP", "href": "modules/resources-mcp.md"}
@@ -780,7 +788,7 @@
       {"id": "r-sc-project-guard", "from": "sessions-chat", "to": "projects-trust", "label": "复核登记项目与信任", "kind": "call"},
       {"id": "r-pr-session-occupancy", "from": "projects-trust", "to": "sessions-chat", "label": "查询占用与项目范围关闭", "kind": "call"},
       {"id": "r-pr-terminal-close", "from": "projects-trust", "to": "terminal-commands", "label": "项目移除后关闭该项目终端", "kind": "call"},
-      {"id": "r-sc-model-candidates", "from": "sessions-chat", "to": "providers-auth", "label": "读取模型候选、默认模型与 Codex、OpenCode Go 账户额度", "kind": "read"},
+      {"id": "r-sc-model-candidates", "from": "sessions-chat", "to": "providers-auth", "label": "读取模型候选、默认模型与 Codex、OpenCode Go、Antigravity 账户额度", "kind": "read"},
       {"id": "r-sc-resource-completion", "from": "sessions-chat", "to": "resources-mcp", "label": "读取技能与命令补全", "kind": "read"},
       {"id": "r-sc-subagent-delegate", "from": "sessions-chat", "to": "sub-agent", "label": "调用委派工具与下发取消请求", "kind": "call"},
       {"id": "r-subagent-sc-projection", "from": "sub-agent", "to": "sessions-chat", "label": "回传执行快照与用量", "kind": "compose"},

@@ -193,6 +193,10 @@ export interface McpConfigServer {
   readonly enabled: boolean
   /** 启动摘要：stdio 的 command 与 args，或 HTTP 的 url；两者都没有时为 null。 */
   readonly transport: string | null
+  /** 配置里显式写出的说明文本；未写为 null，不从模板或探测结果补。 */
+  readonly description: string | null
+  /** 配置里显式写出的 exposure；未写为 null（Pi 的默认值由 Pi 决定，这里不推断）。 */
+  readonly exposure: string | null
   /** 项目级条目覆盖同名全局条目时的项目文件路径；无覆盖为 null。 */
   readonly override: string | null
 }
@@ -216,6 +220,59 @@ export type McpConfigResult =
 /** 中止探测的结果；`aborted` 为 false 表示当时没有进行中的探测。 */
 export type McpInspectAbortResult =
   | { readonly ok: true; readonly data: { readonly aborted: boolean } }
+  | { readonly ok: false; readonly error: RuntimeError }
+
+/** 内置模板的分组；与 Pi 无关，只用于界面归类。 */
+export type McpCatalogCategory = 'files' | 'browser' | 'web' | 'search' | 'reasoning' | 'data' | 'platform' | 'design'
+
+/**
+ * 一条内置 MCP 模板。只描述「怎么启动」与「需要用户补什么」，不预置任何凭据；
+ * 命令与包名按官方发行包给出，`requires` 是添加前必须满足的前置条件提示。
+ */
+export interface McpCatalogEntry {
+  readonly id: string
+  readonly name: string
+  readonly category: McpCatalogCategory
+  readonly description: string
+  readonly transport: 'stdio' | 'http'
+  /** stdio 的可执行文件；http 为 null。 */
+  readonly command: string | null
+  /** stdio 的固定参数；需要用户补的目录或路径以占位符写在 `requires` 里，不在这里猜。 */
+  readonly args: readonly string[]
+  /** http 的服务地址；stdio 为 null。 */
+  readonly url: string | null
+  /** 需要用户提供的环境变量名；无则空数组。 */
+  readonly envKeys: readonly string[]
+  /** 需要用户提供的 Bearer token 变量名；不需要为 null。 */
+  readonly bearerTokenEnvVar: string | null
+  /** 前置条件或需要填写的值；无则为 null。 */
+  readonly requires: string | null
+}
+
+/** 新增或替换一条服务器的请求；字段与 `pi mcp add` 的开关一一对应。 */
+export interface McpAddRequest {
+  readonly name: string
+  readonly transport:
+    | {
+        readonly kind: 'stdio'
+        readonly command: string
+        readonly args: readonly string[]
+        readonly cwd: string | null
+        readonly env: Readonly<Record<string, string>>
+      }
+    | {
+        readonly kind: 'http'
+        readonly url: string
+        readonly headers: Readonly<Record<string, string>>
+        readonly bearerTokenEnvVar: string | null
+      }
+  readonly exposure: string | null
+  readonly description: string | null
+}
+
+/** 增删改的结果：成功时回传受影响的服务器名，`replaced` 表示覆盖了同名条目。 */
+export type McpMutateResult =
+  | { readonly ok: true; readonly data: { readonly name: string; readonly replaced: boolean } }
   | { readonly ok: false; readonly error: RuntimeError }
 
 // 与 desktop-api.ts 的共享错误码保持一致，再追加 Runtime 启动与运行专有错误码。
@@ -1041,6 +1098,8 @@ function isMcpConfigServer(value: unknown): value is McpConfigServer {
     && typeof value.enabled === 'boolean'
     && (value.transport === null || typeof value.transport === 'string')
     && (value.override === null || typeof value.override === 'string')
+    && (value.description === null || typeof value.description === 'string')
+    && (value.exposure === null || typeof value.exposure === 'string')
 }
 
 /** MCP 配置列举结果跨进程校验：只放行已声明的浅层字段。 */
@@ -1072,4 +1131,46 @@ export function isMcpInspectAbortResult(value: unknown): value is McpInspectAbor
 /** MCP 命令结果与状态结果的形状一致，因此复用同一套校验。 */
 export function isMcpCommandResult(value: unknown): value is McpCommandResult {
   return isMcpStatusResult(value)
+}
+
+/** 增删改结果校验：成功只回传服务器名与是否覆盖，失败沿用通用错误形状。 */
+export function isMcpMutateResult(value: unknown): value is McpMutateResult {
+  if (!isRecord(value)) return false
+  if (value.ok === true) {
+    const data = value.data
+    return isRecord(data) && typeof data.name === 'string' && typeof data.replaced === 'boolean'
+  }
+  return isRuntimeErrorResult(value)
+}
+
+const MCP_SERVER_NAME = /^[A-Za-z0-9_-]+$/
+const MCP_EXPOSURES: readonly string[] = ['codemode', 'deferred', 'direct', 'hidden']
+
+function isStringRecord(value: unknown): value is Record<string, string> {
+  return isRecord(value) && Object.values(value).every((item) => typeof item === 'string')
+}
+
+/**
+ * 新增请求校验：服务器名、传输方式与必填字段先在本层卡住，主进程再按 Pi 的规则复核。
+ * 与 `pi mcp add` 的开关对应；`exposure` 只接受 Pi 认可的四个值。
+ */
+export function isMcpAddRequest(value: unknown): value is McpAddRequest {
+  if (!isRecord(value)) return false
+  if (typeof value.name !== 'string' || !MCP_SERVER_NAME.test(value.name)) return false
+  if (value.exposure !== null && (typeof value.exposure !== 'string' || !MCP_EXPOSURES.includes(value.exposure))) return false
+  if (value.description !== null && typeof value.description !== 'string') return false
+  const transport = value.transport
+  if (!isRecord(transport)) return false
+  if (transport.kind === 'stdio') {
+    return typeof transport.command === 'string' && transport.command.trim() !== ''
+      && isStringArray(transport.args)
+      && (transport.cwd === null || typeof transport.cwd === 'string')
+      && isStringRecord(transport.env)
+  }
+  if (transport.kind === 'http') {
+    if (typeof transport.url !== 'string' || !/^https?:\/\//i.test(transport.url)) return false
+    return isStringRecord(transport.headers)
+      && (transport.bearerTokenEnvVar === null || typeof transport.bearerTokenEnvVar === 'string')
+  }
+  return false
 }

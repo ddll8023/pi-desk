@@ -1,17 +1,21 @@
-/** Pi 资源与 MCP 的 IPC：只读资源清单、共享预读（资源、可用模型与默认模型）、启动诊断、MCP 状态、登录/退出/重连、配置列举、服务器探测与中止，以及只读的记忆注入审计。命令文本由主进程按固定调用点给出。 */
+/** Pi 资源与 MCP 的 IPC：只读资源清单、共享预读（资源、可用模型与默认模型）、启动诊断、MCP 状态、登录/退出/重连、配置列举、服务器探测与中止、MCP 服务器增删与启停，以及只读的记忆注入审计。命令文本由主进程按固定调用点给出。 */
 
 import { app } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import {
   RUNTIME_DIAGNOSTICS_CHANNEL,
+  RUNTIME_MCP_ADD_CHANNEL,
   RUNTIME_MCP_COMMAND_CHANNEL,
   RUNTIME_MCP_CONFIG_CHANNEL,
   RUNTIME_MCP_INSPECT_ABORT_CHANNEL,
   RUNTIME_MCP_INSPECT_CHANNEL,
+  RUNTIME_MCP_REMOVE_CHANNEL,
+  RUNTIME_MCP_SET_ENABLED_CHANNEL,
   RUNTIME_MCP_STATUS_CHANNEL,
   RUNTIME_MEMORY_INJECTION_CHANNEL,
   RUNTIME_RESOURCES_CHANNEL,
   RUNTIME_RESOURCE_PREVIEW_CHANNEL,
+  isMcpAddRequest,
   isResourcePreviewRequest,
   isRuntimeTarget
 } from '../../shared/runtime-api'
@@ -20,6 +24,7 @@ import type {
   McpConfigResult,
   McpInspectionResult,
   McpInspectAbortResult,
+  McpMutateResult,
   McpStatusResult,
   MemoryInjectionResult,
   ResourcesResult,
@@ -27,6 +32,7 @@ import type {
   RuntimeDiagnosticsResult,
   RuntimeErrorCode
 } from '../../shared/runtime-api'
+import { addMcpServer, removeMcpServer, setMcpServerEnabled } from './mcp-config-writer'
 import { readMcpConfigListing } from './mcp-config-reader'
 import { ResourcePreviewError, previewGlobalModels, previewProjectResources } from './resource-preview'
 import { handle, isMcpServerName } from '../ipc/dispatch'
@@ -64,6 +70,15 @@ export function mcpInspectionAbortFailure(code: RuntimeErrorCode, message: strin
 
 export function mcpConfigFailure(code: RuntimeErrorCode, message: string): McpConfigResult {
   return { ok: false, error: { code, message } }
+}
+
+export function mcpMutateFailure(code: RuntimeErrorCode, message: string): McpMutateResult {
+  return { ok: false, error: { code, message } }
+}
+
+/** `pi mcp` 命令的工作目录：优先当前项目，未选项目时用 userData（不影响写入位置，v1 固定写全局）。 */
+function mcpCommandCwd(): string {
+  return projectManager.currentProjectPath() ?? app.getPath('userData')
 }
 
 export function registerResourceHandlers(pageUrl: string): void {
@@ -264,6 +279,54 @@ export function registerResourceHandlers(pageUrl: string): void {
           `读取 MCP 配置失败：${error instanceof Error ? error.message : String(error)}`
         )
       }
+    }
+  )
+
+  /**
+   * 新增或替换一条 MCP 服务器：页面只能给出受校验的字段，命令与开关由主进程拼出。
+   * v1 固定写全局配置；项目级 `.pi/mcp.json` 仍只读展示，因此不接受本地/项目作用域参数。
+   */
+  handle(
+    RUNTIME_MCP_ADD_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<McpMutateResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return mcpMutateFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isMcpAddRequest(args[0])) {
+        return mcpMutateFailure('INVALID_REQUEST', 'MCP 服务器配置缺少必填字段或字段不合法。')
+      }
+      return addMcpServer(args[0], mcpCommandCwd())
+    }
+  )
+
+  /** 删除一条 MCP 服务器：只接受受校验的服务器名。 */
+  handle(
+    RUNTIME_MCP_REMOVE_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<McpMutateResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return mcpMutateFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || typeof args[0] !== 'string' || !isMcpServerName(args[0])) {
+        return mcpMutateFailure('INVALID_REQUEST', 'MCP 服务器名只能包含字母、数字、点、下划线与连字符。')
+      }
+      return removeMcpServer(args[0], mcpCommandCwd())
+    }
+  )
+
+  /**
+   * 启用或停用一条 MCP 服务器：Pi 没有对应子命令，由主进程改 mcp.json 的 `enabled` 字段。
+   * 只接受「服务器名 + 布尔值」两个参数，页面不能借此写入其它字段。
+   */
+  handle(
+    RUNTIME_MCP_SET_ENABLED_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<McpMutateResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return mcpMutateFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 2 || typeof args[0] !== 'string' || typeof args[1] !== 'boolean' || !isMcpServerName(args[0])) {
+        return mcpMutateFailure('INVALID_REQUEST', '启用接口只接受服务器名与布尔值。')
+      }
+      return setMcpServerEnabled(args[0], args[1])
     }
   )
 }

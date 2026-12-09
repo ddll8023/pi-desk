@@ -3,8 +3,8 @@
 import { ipcRenderer } from 'electron'
 import { cloneImageAnnotations } from '../shared/image-annotation'
 import type { IpcRendererEvent } from 'electron'
-import { RUNTIME_ABORT_CHANNEL, RUNTIME_SUB_AGENT_CANCEL_CHANNEL, RUNTIME_CAPABILITIES_CHANNEL, RUNTIME_COMPACT_CHANNEL, RUNTIME_SET_MODEL_CHANNEL, RUNTIME_SET_THINKING_LEVEL_CHANNEL, RUNTIME_DIAGNOSTICS_CHANNEL, RUNTIME_MCP_COMMAND_CHANNEL, RUNTIME_MCP_CONFIG_CHANNEL, RUNTIME_MCP_INSPECT_ABORT_CHANNEL, RUNTIME_MCP_INSPECT_CHANNEL, RUNTIME_MCP_STATUS_CHANNEL, RUNTIME_MEMORY_INJECTION_CHANNEL, RUNTIME_PROMPT_CHANNEL, RUNTIME_QUEUE_CHANNEL, RUNTIME_REWIND_CHANNEL, RUNTIME_PROJECTION_ACK_CHANNEL, RUNTIME_PROJECTION_CHANNEL, RUNTIME_PROJECTION_EVENT, RUNTIME_RESOURCES_CHANNEL, RUNTIME_RESOURCE_PREVIEW_CHANNEL, RUNTIME_STATUS_CHANNEL, RUNTIME_STATUS_EVENT, isCapabilitiesResult, isMcpCommandResult, isMcpConfigResult, isMcpInspectionResult, isMcpInspectAbortResult, isMcpStatusResult, isMemoryInjectionResult, isProjectionBatch, isProjectionResult, isPromptResult, isQueueViewResult, isResourcesResult, isResourcePreviewResult, isRuntimeDiagnosticsResult, isRuntimeResult, isRuntimeRewindResult, isRuntimeStatus } from '../shared/runtime-api'
-import type { CapabilitiesResult, PromptBehavior, QueueAction, McpCommandAction, McpCommandResult, McpConfigResult, McpInspectionResult, McpInspectAbortResult, McpStatusResult, MemoryInjectionResult, ProjectionBatch, ProjectionResult, PromptImageInput, PromptResult, ResourcesResult, ResourcePreviewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeRewindRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from '../shared/runtime-api'
+import { RUNTIME_ABORT_CHANNEL, RUNTIME_SUB_AGENT_CANCEL_CHANNEL, RUNTIME_CAPABILITIES_CHANNEL, RUNTIME_COMPACT_CHANNEL, RUNTIME_SET_MODEL_CHANNEL, RUNTIME_SET_THINKING_LEVEL_CHANNEL, RUNTIME_DIAGNOSTICS_CHANNEL, RUNTIME_MCP_COMMAND_CHANNEL, RUNTIME_MCP_CONFIG_CHANNEL, RUNTIME_MCP_ADD_CHANNEL, RUNTIME_MCP_REMOVE_CHANNEL, RUNTIME_MCP_SET_ENABLED_CHANNEL, RUNTIME_MCP_INSPECT_ABORT_CHANNEL, RUNTIME_MCP_INSPECT_CHANNEL, RUNTIME_MCP_STATUS_CHANNEL, RUNTIME_MEMORY_INJECTION_CHANNEL, RUNTIME_PROMPT_CHANNEL, RUNTIME_QUEUE_CHANNEL, RUNTIME_REWIND_CHANNEL, RUNTIME_PROJECTION_ACK_CHANNEL, RUNTIME_PROJECTION_CHANNEL, RUNTIME_PROJECTION_EVENT, RUNTIME_RESOURCES_CHANNEL, RUNTIME_RESOURCE_PREVIEW_CHANNEL, RUNTIME_STATUS_CHANNEL, RUNTIME_STATUS_EVENT, isCapabilitiesResult, isMcpCommandResult, isMcpConfigResult, isMcpMutateResult, isMcpInspectionResult, isMcpInspectAbortResult, isMcpStatusResult, isMemoryInjectionResult, isProjectionBatch, isProjectionResult, isPromptResult, isQueueViewResult, isResourcesResult, isResourcePreviewResult, isRuntimeDiagnosticsResult, isRuntimeResult, isRuntimeRewindResult, isRuntimeStatus } from '../shared/runtime-api'
+import type { CapabilitiesResult, PromptBehavior, QueueAction, McpCommandAction, McpCommandResult, McpConfigResult, McpAddRequest, McpMutateResult, McpInspectionResult, McpInspectAbortResult, McpStatusResult, MemoryInjectionResult, ProjectionBatch, ProjectionResult, PromptImageInput, PromptResult, ResourcesResult, ResourcePreviewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeRewindRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from '../shared/runtime-api'
 import type { RuntimeApi } from '../shared/runtime-api'
 
 const INVALID_RUNTIME_RESPONSE = '桌面接口返回了无法识别的 Runtime 结果。'
@@ -18,6 +18,7 @@ const INVALID_MCP_STATUS_RESPONSE = '桌面接口返回了无法识别的 MCP �
 const INVALID_MEMORY_INJECTION_RESPONSE = '桌面接口返回了无法识别的记忆注入审计结果。'
 const INVALID_MCP_INSPECTION_RESPONSE = '桌面接口返回了无法识别的 MCP 探测结果。'
 const INVALID_MCP_CONFIG_RESPONSE = '桌面接口返回了无法识别的 MCP 配置列举结果。'
+const INVALID_MCP_MUTATE_RESPONSE = '桌面接口返回了无法识别的 MCP 写入结果。'
 const INVALID_MCP_INSPECT_ABORT_RESPONSE = '桌面接口返回了无法识别的中止探测结果。'
 
 function invalidRuntimeResponse(): RuntimeResult {
@@ -58,6 +59,10 @@ function invalidMcpInspectionResponse(): McpInspectionResult {
 
 function invalidMcpConfigResponse(): McpConfigResult {
   return { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_MCP_CONFIG_RESPONSE } }
+}
+
+function invalidMcpMutateResponse(): McpMutateResult {
+  return { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_MCP_MUTATE_RESPONSE } }
 }
 
 function invalidMcpInspectAbortResponse(): McpInspectAbortResult {
@@ -231,6 +236,21 @@ export const runtimeApi = {
   async getRuntimeMcpConfig(): Promise<McpConfigResult> {
     const response: unknown = await ipcRenderer.invoke(RUNTIME_MCP_CONFIG_CHANNEL)
     return isMcpConfigResult(response) ? response : invalidMcpConfigResponse()
+  },
+
+  async addRuntimeMcpServer(request: McpAddRequest): Promise<McpMutateResult> {
+    const response: unknown = await ipcRenderer.invoke(RUNTIME_MCP_ADD_CHANNEL, request)
+    return isMcpMutateResult(response) ? response : invalidMcpMutateResponse()
+  },
+
+  async removeRuntimeMcpServer(name: string): Promise<McpMutateResult> {
+    const response: unknown = await ipcRenderer.invoke(RUNTIME_MCP_REMOVE_CHANNEL, name)
+    return isMcpMutateResult(response) ? response : invalidMcpMutateResponse()
+  },
+
+  async setRuntimeMcpServerEnabled(name: string, enabled: boolean): Promise<McpMutateResult> {
+    const response: unknown = await ipcRenderer.invoke(RUNTIME_MCP_SET_ENABLED_CHANNEL, name, enabled)
+    return isMcpMutateResult(response) ? response : invalidMcpMutateResponse()
   },
 
   async inspectRuntimeMcpServers(): Promise<McpInspectionResult> {

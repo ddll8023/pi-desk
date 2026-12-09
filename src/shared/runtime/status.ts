@@ -51,6 +51,15 @@ export const RUNTIME_MCP_INSPECT_ABORT_CHANNEL = 'desktop:runtime-mcp-inspect-ab
  * `pi mcp list` 没有「只列举不连接」的模式，因此列表来源是配置文件本身，连接状态仍由探测补充。
  */
 export const RUNTIME_MCP_CONFIG_CHANNEL = 'desktop:runtime-mcp-config'
+/** 新增或替换一条服务器：主进程拼出固定的 `pi mcp add` 命令，页面只能给出受限字段。 */
+export const RUNTIME_MCP_ADD_CHANNEL = 'desktop:runtime-mcp-add'
+/** 删除一条服务器：主进程执行 `pi mcp remove`，只接受服务器名。 */
+export const RUNTIME_MCP_REMOVE_CHANNEL = 'desktop:runtime-mcp-remove'
+/**
+ * 启用或停用一条服务器：Pi 没有对应子命令，主进程直接改 mcp.json 的 `enabled` 字段，
+ * 保留文件其它内容与缩进；这是唯一由桌面写配置的字段。
+ */
+export const RUNTIME_MCP_SET_ENABLED_CHANNEL = 'desktop:runtime-mcp-set-enabled'
 /** 主进程到渲染进程的单向状态通知，payload 是 RuntimeStatus。 */
 export const RUNTIME_STATUS_EVENT = 'desktop:runtime-status-changed'
 /** 主进程到渲染进程的单向投影批次通知，payload 是 ProjectionBatch。 */

@@ -98,6 +98,11 @@ function readEnabled(value: Record<string, unknown>): boolean | null {
   return typeof value.enabled === 'boolean' ? value.enabled : null
 }
 
+/** 只回传配置里显式写出的非空文本，不从模板或探测结果补默认值。 */
+function readText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
+}
+
 function truncate(text: string): string {
   return text.length > MAX_TRANSPORT_CHARS ? `${text.slice(0, MAX_TRANSPORT_CHARS)}…` : text
 }
@@ -141,6 +146,8 @@ export async function readMcpConfigListing(
       source: globalConfigPath,
       enabled: readEnabled(value) ?? true,
       transport: readTransport(value),
+      description: readText(value.description),
+      exposure: readText(value.exposure),
       override: null
     })
   }
@@ -169,6 +176,8 @@ export async function readMcpConfigListing(
         source: projectConfigPath,
         enabled: readEnabled(value) ?? true,
         transport: readTransport(value),
+        description: readText(value.description),
+        exposure: readText(value.exposure),
         override: null
       })
     }

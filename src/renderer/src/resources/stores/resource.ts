@@ -1,16 +1,18 @@
 /**
  * 保存 Pi 资源视图的展示状态：运行中会话已加载的资源清单、Runtime 未启动时的资源预读清单、启动诊断、
- * MCP 配置文件列举、MCP 服务器探测结果与 MCP 登录/退出/重连结果。
+ * MCP 配置文件列举、MCP 服务器探测结果、增删与启停的写入状态，以及 MCP 登录/退出/重连结果。
  *
  * 只保存主进程投影的副本，不缓存历史、不解析 Pi 配置文件；清单与诊断都只在 Runtime 就绪时读取，
  * 代际变化后自动重读（资源在会话建立或重载时加载，重载在同一宿主进程内重建该会话的 services）。
  * 预读清单只用于 Runtime 未启动时的展示与输入框补全，就绪后丢弃，不合并成同一份清单。
- * MCP 列表以配置文件列举为骨架（与 Runtime 无关，未启动也可读），探测结果只按名叠加为连接状态。
+ * MCP 列表以配置文件列举为骨架（与 Runtime 无关，未启动也可读），探测结果只按名叠加为连接状态；
+ * 写入动作不改本地副本，成功后重读配置列举。
  */
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import type {
   ExtensionErrorEntry,
+  McpAddRequest,
   McpCommandAction,
   McpConfigListing,
   McpInspection,
@@ -25,6 +27,9 @@ import { useRuntimeStore } from '../../sessions/stores/runtime'
 import { useProjectStore } from '../../projects/stores/project'
 import {
   abortMcpInspection,
+  addMcpServer,
+  removeMcpServer,
+  setMcpServerEnabled,
   getDiagnostics,
   getMcpConfig,
   getResourcePreview,
@@ -83,6 +88,10 @@ export interface McpServerRow {
   readonly source: string
   readonly enabled: boolean
   readonly transport: string | null
+  /** 配置里显式写出的说明；未写为 null。 */
+  readonly description: string | null
+  /** 配置里显式写出的 exposure；未写为 null。 */
+  readonly exposure: string | null
   readonly override: string | null
   /** 探测报告；null 表示本次没有测到（尚未探测，或探测不覆盖的条目）。 */
   readonly report: McpServerReport | null
@@ -352,6 +361,8 @@ export const useResourceStore = defineStore('resource', () => {
         source: report.source,
         enabled: report.enabled,
         transport: report.transport === '' ? null : report.transport,
+        description: null,
+        exposure: report.exposure === '' ? null : report.exposure,
         override: report.override,
         report
       }))
@@ -370,12 +381,69 @@ export const useResourceStore = defineStore('resource', () => {
         source: report.source,
         enabled: report.enabled,
         transport: report.transport === '' ? null : report.transport,
+        description: null,
+        exposure: report.exposure === '' ? null : report.exposure,
         override: report.override,
         report
       })
     }
     return rows
   })
+
+  /** MCP 写入动作的进行态：同时只允许一个动作，失败保留错误供界面就地提示。 */
+  const mcpMutateAction = ref<'add' | 'remove' | 'enable' | null>(null)
+  const mcpMutateError = ref<RuntimeError | null>(null)
+
+  /**
+   * 新增或替换一条 MCP 服务器；成功后重读配置列举。
+   * 不自动探测：探测会另起 Pi 进程重连所有已启用服务器，代价高，交给用户显式触发。
+   */
+  async function submitMcpServer(request: McpAddRequest): Promise<boolean> {
+    if (mcpMutateAction.value !== null) return false
+    mcpMutateAction.value = 'add'
+    mcpMutateError.value = null
+    const result = await addMcpServer(request)
+    mcpMutateAction.value = null
+    if (!result.ok) {
+      mcpMutateError.value = result.error
+      return false
+    }
+    await refreshMcpConfig()
+    return true
+  }
+
+  /** 删除一条 MCP 服务器；成功后重读配置列举，失败保留错误。 */
+  async function deleteMcpServer(name: string): Promise<boolean> {
+    if (mcpMutateAction.value !== null) return false
+    mcpMutateAction.value = 'remove'
+    mcpMutateError.value = null
+    const result = await removeMcpServer(name)
+    mcpMutateAction.value = null
+    if (!result.ok) {
+      mcpMutateError.value = result.error
+      return false
+    }
+    await refreshMcpConfig()
+    return true
+  }
+
+  /**
+   * 启用或停用一条 MCP 服务器：写 mcp.json 的 `enabled`，新会话或重新加载会话后生效。
+   * 与增删共用同一把互斥标志，避免并发写同一份文件。
+   */
+  async function toggleMcpServer(name: string, enabled: boolean): Promise<boolean> {
+    if (mcpMutateAction.value !== null) return false
+    mcpMutateAction.value = 'enable'
+    mcpMutateError.value = null
+    const result = await setMcpServerEnabled(name, enabled)
+    mcpMutateAction.value = null
+    if (!result.ok) {
+      mcpMutateError.value = result.error
+      return false
+    }
+    await refreshMcpConfig()
+    return true
+  }
 
   /**
    * MCP 服务器 OAuth 登录、退出或重连：命令文本由主进程用服务器名拼出。
@@ -452,6 +520,8 @@ export const useResourceStore = defineStore('resource', () => {
     mcpInspectView,
     mcpConfigView,
     mcpServers,
+    mcpMutateAction,
+    mcpMutateError,
     runtimeReady,
     refresh,
     refreshPreview,
@@ -460,6 +530,9 @@ export const useResourceStore = defineStore('resource', () => {
     inspectServers,
     cancelInspection,
     runMcpServerCommand,
+    submitMcpServer,
+    deleteMcpServer,
+    toggleMcpServer,
     initialize,
     dispose
   }

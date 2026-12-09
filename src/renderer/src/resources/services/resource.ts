@@ -1,10 +1,12 @@
-/** 封装 Pi 资源清单、启动前资源与模型共享预读、启动诊断、MCP 配置列举与探测及连接动作；把桥接缺失与通信异常转换为展示结果。 */
+/** 封装 Pi 资源清单、启动前资源与模型共享预读、启动诊断、MCP 配置列举与探测、服务器增删与启停及连接动作；把桥接缺失与通信异常转换为展示结果。 */
 import type {
+  McpAddRequest,
   McpCommandAction,
   McpCommandResult,
   McpConfigResult,
   McpInspectionResult,
   McpInspectAbortResult,
+  McpMutateResult,
   McpStatusResult,
   ResourcesResult,
   ResourcePreviewResult,
@@ -123,6 +125,39 @@ export async function abortMcpInspection(): Promise<McpInspectAbortResult> {
   if (!bridge || typeof bridge.abortRuntimeMcpInspection !== 'function') return unavailable()
   try {
     return await bridge.abortRuntimeMcpInspection()
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 新增或替换一条 MCP 服务器；命令与写入位置由主进程决定，页面只给受限字段。 */
+export async function addMcpServer(request: McpAddRequest): Promise<McpMutateResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.addRuntimeMcpServer !== 'function') return unavailable()
+  try {
+    return await bridge.addRuntimeMcpServer(request)
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 删除一条 MCP 服务器；只传服务器名。 */
+export async function removeMcpServer(name: string): Promise<McpMutateResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.removeRuntimeMcpServer !== 'function') return unavailable()
+  try {
+    return await bridge.removeRuntimeMcpServer(name)
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
+/** 启用或停用一条 MCP 服务器：Pi 无对应命令，由主进程改 mcp.json 的 `enabled`。 */
+export async function setMcpServerEnabled(name: string, enabled: boolean): Promise<McpMutateResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.setRuntimeMcpServerEnabled !== 'function') return unavailable()
+  try {
+    return await bridge.setRuntimeMcpServerEnabled(name, enabled)
   } catch (error) {
     return callFailed(error)
   }

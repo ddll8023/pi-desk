@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责技能、提示词模板和扩展命令的展示与补全，启动前资源／模型预读、会话启动诊断，MCP 配置文件列举、一次性连接探测及运行中会话的 MCP 登录／退出／重连，以及 Pi 运行目录与首启导入的展示。
+负责技能、提示词模板和扩展命令的展示与补全，启动前资源／模型预读、会话启动诊断，MCP 配置文件列举、一次性连接探测、服务器增删与启停及运行中会话的 MCP 登录／退出／重连，以及 Pi 运行目录与首启导入的展示。
 
 入口为设置页“资源”和输入坞补全；MCP 服务器不是本应用的后端模块。资源预读、文件配置、独立探测与运行中会话状态是不同来源，不能合并成一份无来源的“连接状态”。
 
@@ -17,10 +17,13 @@
 | `src/main/resources/mcp-config-reader.ts` | 全局／项目 MCP 配置的受限读取、覆盖与生效说明；另提供同步的全局服务器名单 |
 | `src/shared-process/mcp-session-config.ts` | 会话级 MCP 配置合并（全局 + 受信项目，覆盖语义同 Pi） |
 | `src/main/resources/mcp-inspection.ts` | 一次性 MCP 探测、超时和取消 |
+| `src/main/resources/mcp-config-writer.ts` | MCP 服务器增删（转成官方 `mcp add/remove`）与启用状态写入；v1 只写全局配置 |
+| `src/shared/mcp-catalog.ts` | 内置 MCP 模板清单与分类；只描述启动方式与前置条件，不含凭据 |
 | `src/entries/pi-cli/index.ts` | 用官方 SDK CLI 执行主进程固定参数的一次性入口 |
 | `src/renderer/src/resources/stores/resource.ts` | 运行资源、预读技能、诊断、MCP 配置／探测／动作展示状态 |
 | `src/renderer/src/resources/services/resource.ts` | 资源、预读、诊断和 MCP 的受限桥接 |
-| `src/renderer/src/resources/components/ResourceView.vue` | 资源分组、详情、配置和 MCP 状态／动作入口 |
+| `src/renderer/src/resources/components/ResourceView.vue` | 资源分组、详情与配置入口；MCP 区挂载独立组件 |
+| `src/renderer/src/resources/components/McpServersSection.vue` | MCP 表格、分类筛选、内置商店与配置表单（含粘贴 JSON）、启停与移除确认 |
 | `src/main/agent-home/shared-import.ts` | 首启从共享目录复制设置、供应商定义、MCP 配置、扩展包与会话；逐项幂等，不覆盖已有项 |
 | `src/main/agent-home/ipc.ts` | 运行目录状态与手动导入的固定通道注册 |
 | `src/shared/agent-home-api.ts` | 运行目录状态、导入结果与通道契约 |
@@ -46,13 +49,13 @@
 | --- | --- |
 | 运行中的 SDK 会话 | 目标实例当前绑定已加载的技能、模板、扩展命令、诊断与 MCP 命令结果 |
 | 启动前预读 | 主进程按项目或中立目录调用一次性 CLI；技能来源与 sdk-host 会话同源（随包产品技能与全局、项目技能目录，且关掉 CLI 自身的目录发现），扩展发现同样关闭且不加载任何扩展，资源、模型及默认身份分别报告错误 |
-| MCP 配置文件 | 只读全局与项目配置，不连接服务器；包含覆盖、生效与信任语义 |
+| MCP 配置文件 | 列举只读全局与项目配置，不连接服务器；包含覆盖、生效与信任语义。增删经官方命令写入全局配置，启用状态由桌面改 `enabled` |
 | MCP 一次性探测 | 主进程固定 `mcp list --json`；另起连接，仅代表探测时刻，与会话连接不是同一实例 |
 
-Store 按配置清单构建 MCP 列表，再按服务器名叠加探测结果；没有配置结果时可展示探测报告。登录／退出／重连由主进程把受限动作及合法服务器名转成运行中会话的固定命令。
+Store 按配置清单构建 MCP 列表，再按服务器名叠加探测结果；没有配置结果时可展示探测报告。登录／退出／重连由主进程把受限动作及合法服务器名转成运行中会话的固定命令。新增、删除与启停走独立的写入通道：页面只给受限字段，命令与参数由主进程拼出；启停是唯一由桌面直接改写的配置字段。
 
 ## 状态与生命周期
 
 资源与诊断跟随 Runtime 绑定，预读跟随项目与启动阶段，MCP 配置跟随项目；resource Store 的监听由 `src/renderer/src/shell/use-app-startup.ts` 初始化并释放。Store 保留各来源独立的读取和动作状态，资源与诊断读取还使用各自忙标记，不把不同来源的加载视为一个动作。
 
-桌面资源读取与展示层不编辑 MCP 配置文件、不安装扩展，也不把预读当作会话已执行过扩展。MCP 登录／退出可能涉及 SDK 管理的认证状态，不等同于只读配置列举；网络、OAuth 及凭据持久化由实际调用的 SDK／服务器处理。改完配置后的运行资源重载由会话模块负责。页面不能传入任意 CLI 入口、参数或 MCP 命令文本。
+桌面资源展示层不直接编辑 MCP 配置文件、不安装扩展，也不把预读当作会话已执行过扩展；MCP 的写入只有两条路径——官方 `mcp add/remove` 与主进程对 `enabled` 的定点修改。MCP 登录／退出可能涉及 SDK 管理的认证状态，不等同于只读配置列举；网络、OAuth 及凭据持久化由实际调用的 SDK／服务器处理。改完配置后的运行资源重载由会话模块负责。页面不能传入任意 CLI 入口、参数或 MCP 命令文本。

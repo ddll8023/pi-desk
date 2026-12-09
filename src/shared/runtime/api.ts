@@ -5,7 +5,7 @@
 
 import type { CapabilitiesResult } from './models'
 import type { MemoryInjectionResult } from './memory'
-import type { McpCommandAction, McpCommandResult, McpConfigResult, McpInspectAbortResult, McpInspectionResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
+import type { McpAddRequest, McpCommandAction, McpCommandResult, McpConfigResult, McpInspectAbortResult, McpInspectionResult, McpMutateResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
 import type { ProjectionBatch, ProjectionResult } from './projection'
 import type { PromptBehavior, PromptImageInput, PromptResult, QueueAction, QueueViewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
 
@@ -65,6 +65,12 @@ export interface RuntimeApi {
    * 不连接服务器、不写配置文件，项目级配置是否生效由主进程按信任决定回传。
    */
   readonly getRuntimeMcpConfig: () => Promise<McpConfigResult>
+  /** 新增或替换一条 MCP 服务器：主进程拼出固定的 `pi mcp add` 命令，v1 固定写全局配置。 */
+  readonly addRuntimeMcpServer: (request: McpAddRequest) => Promise<McpMutateResult>
+  /** 删除一条 MCP 服务器：主进程执行 `pi mcp remove`，只接受服务器名。 */
+  readonly removeRuntimeMcpServer: (name: string) => Promise<McpMutateResult>
+  /** 启用或停用一条 MCP 服务器：Pi 无对应命令，主进程改 mcp.json 的 `enabled` 字段。 */
+  readonly setRuntimeMcpServerEnabled: (name: string, enabled: boolean) => Promise<McpMutateResult>
   /** MCP 服务器状态探测：零参数，主进程用当前项目与信任决定执行固定的 `pi mcp list --json`。 */
   readonly inspectRuntimeMcpServers: () => Promise<McpInspectionResult>
   /** 中止进行中的 MCP 探测；零参数，没有进行中的探测时返回 `aborted: false`。 */
