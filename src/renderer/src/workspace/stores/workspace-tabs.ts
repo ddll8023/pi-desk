@@ -96,6 +96,7 @@ export interface AntigravityChatTab {
   readonly projectPath: string
   readonly initialPrompt: string
   readonly initialModelId: string | null
+  readonly initialThinkingLevel: string | null
 }
 
 /** 标签绑定实际会话与实例；是否空白单独记录，不用列表刷新进度充当身份。 */
@@ -108,6 +109,7 @@ interface ChatTabRecord {
     readonly projectPath: string
     readonly initialPrompt: string
     readonly initialModelId: string | null
+    readonly initialThinkingLevel: string | null
   }
 }
 
@@ -812,7 +814,8 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     projectPath: string,
     key: string,
     initialPrompt: string,
-    initialModelId: string | null
+    initialModelId: string | null,
+    initialThinkingLevel: string | null = null
   ): boolean {
     if (!hasChatTabKey(projectPath, key)) return false
     const record = chatTabs.value[key]
@@ -828,7 +831,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
         sessionId: null,
         runId: null,
         hasMessages: true,
-        agySession: { projectPath, initialPrompt, initialModelId }
+        agySession: { projectPath, initialPrompt, initialModelId, initialThinkingLevel }
       }
     }
     return true

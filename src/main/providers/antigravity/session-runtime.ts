@@ -1,9 +1,10 @@
 /** Windows ACP 会话状态、单次权限和独立历史的唯一写入方。 */
 import { randomUUID } from 'node:crypto'
-import type { AgySessionEvent, AgySessionResult } from '../../../shared/antigravity-session-api'
+import type { AgyModelSummary, AgySessionEvent, AgySessionResult, AgyThinkingOption } from '../../../shared/antigravity-session-api'
 import type { ProjectionMessage } from '../../../shared/runtime-api'
 import { normalizeProjectPath } from '../../shared/project-path'
 import { connectWindowsAgy } from './acp-connection'
+import { parseAgySessionCapabilities } from './windows-discovery'
 import type { WindowsAgyTarget } from './windows-runtime'
 import { writeAntigravityAcpSession, type AntigravityStoredTurn } from './session-store'
 
@@ -14,7 +15,10 @@ type Connection = Extract<Awaited<ReturnType<typeof connectWindowsAgy>>, { ok: t
 type Owner = { readonly id: number; send(event: AgySessionEvent): void }
 type Approval = { answer(allow: boolean): void }
 type Session = {
-  id: string; owner: Owner; projectPath: string; modelId: string | null; createdAt: string; abort: AbortController
+  id: string; owner: Owner; projectPath: string; modelId: string | null; thinkingLevel: string | null
+  models: readonly AgyModelSummary[]; thinkingLevels: readonly AgyThinkingOption[]; usesConfigOptions: boolean
+  modelConfigId: string | null; thinkingConfigId: string | null; switching?: boolean
+  createdAt: string; abort: AbortController
   nativeId: string | null; connection?: Connection; turn?: Promise<AgySessionResult>
   active?: { id: string; answer: string; truncated: boolean; stopping: boolean }
   approvals: Map<string, Approval>; turns: AntigravityStoredTurn[]
@@ -37,10 +41,38 @@ export class AgySessionRuntime {
   isActive(id: string): boolean { return this.sessions.has(id) }
 
   /** 路径只来自主进程注入；未接通来源时不尝试启动。 */
-  open(owner: Owner, projectPath: string, modelId?: string): Promise<AgySessionResult> {
-    const opening = this.openSession(owner, projectPath, modelId)
+  open(owner: Owner, projectPath: string, modelId?: string, thinkingLevel?: string): Promise<AgySessionResult> {
+    const opening = this.openSession(owner, projectPath, modelId, thinkingLevel)
     this.trackLifecycle(opening)
     return opening
+  }
+
+  private emitConfig(session: Session): void {
+    session.owner.send({
+      kind: 'config',
+      sessionId: session.id,
+      modelId: session.modelId,
+      thinkingLevel: session.thinkingLevel,
+      models: session.models,
+      thinkingLevels: session.thinkingLevels
+    })
+  }
+
+  private async applyModel(
+    connection: Connection,
+    nativeId: string,
+    modelId: string,
+    modelConfigId: string | null
+  ): Promise<void> {
+    if (modelConfigId) {
+      try {
+        await connection.request('session/set_config_option', { sessionId: nativeId, configId: modelConfigId, value: modelId })
+        return
+      } catch {
+        // 部分 CLI 版本仅支持旧版 session/set_model。
+      }
+    }
+    await connection.request('session/set_model', { sessionId: nativeId, modelId })
   }
 
   private trackLifecycle(operation: Promise<unknown>): void {
@@ -49,7 +81,7 @@ export class AgySessionRuntime {
     void operation.then(release, release)
   }
 
-  private async openSession(owner: Owner, projectPath: string, modelId?: string): Promise<AgySessionResult> {
+  private async openSession(owner: Owner, projectPath: string, modelId?: string, thinkingLevel?: string): Promise<AgySessionResult> {
     if (this.closing) return agyFailure('应用正在退出。')
     if (process.platform !== 'win32') return agyFailure('当前平台未接入 Antigravity ACP。')
     const cliPath = await this.trustedCliPath()
@@ -58,8 +90,12 @@ export class AgySessionRuntime {
       return agyFailure('已有 Antigravity 会话正在创建。')
     }
     const normalizedModelId = modelId && modelId !== 'default' ? modelId : null
-    const session: Session = { id: randomUUID(), owner, projectPath, modelId: normalizedModelId, createdAt: new Date().toISOString(),
-      abort: new AbortController(), nativeId: null, approvals: new Map(), turns: [] }
+    const normalizedThinking = thinkingLevel?.trim() || null
+    const session: Session = {
+      id: randomUUID(), owner, projectPath, modelId: normalizedModelId, thinkingLevel: normalizedThinking,
+      models: [], thinkingLevels: [], usesConfigOptions: false, modelConfigId: null, thinkingConfigId: null,
+      createdAt: new Date().toISOString(), abort: new AbortController(), nativeId: null, approvals: new Map(), turns: []
+    }
     this.sessions.set(session.id, session)
     try {
       session.projectPath = await normalizeProjectPath(projectPath)
@@ -78,13 +114,36 @@ export class AgySessionRuntime {
         return agyFailure('Antigravity 未建立有效会话。')
       }
       session.nativeId = created.sessionId
-      if (normalizedModelId) {
+      const capabilities = parseAgySessionCapabilities(created)
+      session.models = capabilities.models
+      session.thinkingLevels = capabilities.thinkingLevels
+      session.usesConfigOptions = capabilities.usesConfigOptions
+      session.modelConfigId = capabilities.modelConfigId
+      session.thinkingConfigId = capabilities.thinkingConfigId
+      session.modelId = normalizedModelId ?? capabilities.defaultModelId
+      session.thinkingLevel = normalizedThinking ?? capabilities.defaultThinkingLevel
+
+      if (normalizedModelId && normalizedModelId !== capabilities.defaultModelId) {
         try {
-          await connection.request('session/set_model', { sessionId: created.sessionId, modelId: normalizedModelId })
+          await this.applyModel(connection, created.sessionId, normalizedModelId, capabilities.modelConfigId)
         } catch {
-          // 部分 CLI 版本仅在默认模型下工作或通过配置切换，不因 set_model 未实现而阻断新建。
+          // 部分 CLI 版本仅在默认模型下工作，不因设置失败阻断新建。
+          session.modelId = capabilities.defaultModelId
         }
       }
+      if (normalizedThinking && normalizedThinking !== capabilities.defaultThinkingLevel && capabilities.thinkingConfigId) {
+        try {
+          await connection.request('session/set_config_option', {
+            sessionId: created.sessionId,
+            configId: capabilities.thinkingConfigId,
+            value: normalizedThinking
+          })
+        } catch {
+          session.thinkingLevel = capabilities.defaultThinkingLevel
+        }
+      }
+      if (session.abort.signal.aborted) return agyFailure('Antigravity 会话已取消。')
+      this.emitConfig(session)
       return ok(session.id)
     } catch (error) {
       return agyFailure(error instanceof Error && 'code' in error && error.code === 'authentication-required'
@@ -97,7 +156,9 @@ export class AgySessionRuntime {
   /** 每个连接同时只处理一轮；本轮结束后可继续，断线不自动重发。 */
   async prompt(owner: number, id: string, text: string): Promise<AgySessionResult> {
     const session = this.owned(owner, id)
-    if (!session?.connection || !session.nativeId || session.turn) return agyFailure('会话不可发送或已有请求正在运行。')
+    if (!session?.connection || !session.nativeId || session.turn || session.switching) {
+      return agyFailure('会话不可发送或已有请求正在运行。')
+    }
     const connection = session.connection
     const nativeId = session.nativeId
     const active = { id: randomUUID(), answer: '', truncated: false, stopping: false }
@@ -118,8 +179,13 @@ export class AgySessionRuntime {
       session.owner.send({ kind: 'message', sessionId: id, message: assistantMessage })
       session.turns.push({ turnId: active.id, userMessage, assistantMessage, tools: [] })
       try {
-        await writeAntigravityAcpSession({ version: 1, sessionId: id, projectPath: session.projectPath,
-          acpSessionId: null, createdAt: session.createdAt, updatedAt: Date.now(), modelId: session.modelId, thinkingLevel: null, turns: session.turns })
+        await writeAntigravityAcpSession({
+          version: 1, sessionId: id, projectPath: session.projectPath,
+          acpSessionId: null, createdAt: session.createdAt, updatedAt: Date.now(),
+          modelId: session.modelId,
+          thinkingLevel: session.thinkingLevel,
+          turns: session.turns
+        })
       } catch {
         return { ok: true, sessionId: id, historyWarning: '历史保存失败；当前会话仍显示已收到的内容。' }
       }
@@ -165,6 +231,54 @@ export class AgySessionRuntime {
       signal.addEventListener('abort', cancel, { once: true })
       session.owner.send({ kind: 'approval', sessionId: session.id, approvalId, title, paths })
     })
+  }
+
+  async setModel(owner: number, id: string, modelId: string): Promise<AgySessionResult> {
+    const session = this.owned(owner, id)
+    if (!session?.connection || !session.nativeId || session.turn || session.switching) {
+      return agyFailure('当前会话状态不可切换模型。')
+    }
+    if (session.models.length > 0 && !session.models.some(item => item.id === modelId)) {
+      return agyFailure('所选 Antigravity 模型不在当前可用列表中。')
+    }
+    session.switching = true
+    try {
+      await this.applyModel(session.connection, session.nativeId, modelId, session.modelConfigId)
+      if (session.abort.signal.aborted) return agyFailure('Antigravity 会话已关闭。')
+      session.modelId = modelId
+      this.emitConfig(session)
+      return ok(id)
+    } catch {
+      return agyFailure('切换 Antigravity 模型失败。')
+    } finally {
+      session.switching = false
+    }
+  }
+
+  async setThinking(owner: number, id: string, thinkingLevel: string): Promise<AgySessionResult> {
+    const session = this.owned(owner, id)
+    if (!session?.connection || !session.nativeId || session.turn || session.switching) {
+      return agyFailure('当前会话状态不可调整思考程度。')
+    }
+    if (!session.thinkingConfigId || !session.thinkingLevels.some(item => item.value === thinkingLevel)) {
+      return agyFailure('当前 Antigravity 会话不支持此思考程度。')
+    }
+    session.switching = true
+    try {
+      await session.connection.request('session/set_config_option', {
+        sessionId: session.nativeId,
+        configId: session.thinkingConfigId,
+        value: thinkingLevel
+      })
+      if (session.abort.signal.aborted) return agyFailure('Antigravity 会话已关闭。')
+      session.thinkingLevel = thinkingLevel
+      this.emitConfig(session)
+      return ok(id)
+    } catch {
+      return agyFailure('切换 Antigravity 思考程度失败。')
+    } finally {
+      session.switching = false
+    }
   }
 
   respond(owner: number, id: string, approvalId: string, allow: boolean): AgySessionResult {

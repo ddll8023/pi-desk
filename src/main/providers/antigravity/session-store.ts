@@ -11,7 +11,6 @@ import type {
   HistoryPage,
   HistoryQuery,
   ProjectionMessage,
-  ThinkingLevel,
   ToolExecution
 } from '../../../shared/runtime-api'
 
@@ -30,7 +29,7 @@ export interface AntigravitySessionRecord {
   readonly createdAt: string
   readonly updatedAt: number
   readonly modelId: string | null
-  readonly thinkingLevel: ThinkingLevel | null
+  readonly thinkingLevel: string | null
   readonly turns: readonly AntigravityStoredTurn[]
 }
 

@@ -3,6 +3,7 @@
 import { computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { ThinkingLevel } from '../../../../shared/runtime-api'
+import { useAntigravityStore } from '../../providers/stores/antigravity'
 import { useRuntimeStore } from '../stores/runtime'
 import { useSessionStore } from '../stores/session'
 import { useSessionViewStore } from '../stores/session-view'
@@ -16,6 +17,7 @@ const props = withDefaults(defineProps<{
   readonly resetting?: boolean
 }>(), { newConversation: false, resetting: false })
 
+const antigravityStore = useAntigravityStore()
 const runtimeStore = useRuntimeStore()
 const sessionStore = useSessionStore()
 const sessionViewStore = useSessionViewStore()
@@ -29,6 +31,9 @@ watch(() => props.newConversation, isNew => {
   if (isNew) void tuning.refreshThinking()
 }, { immediate: true })
 
+const isAgyDraft = computed(() =>
+  props.newConversation && sessionViewStore.currentFirstSelection?.runtime === 'antigravity'
+)
 const ready = computed(() => !props.newConversation && view.value.phase === 'ready')
 const identity = computed(() => ready.value && view.value.phase === 'ready'
   ? view.value.snapshot.info?.modelProvider && view.value.snapshot.info.modelId
@@ -39,16 +44,24 @@ const draftLevels = computed(() => runtimeStore.previewThinkingLevels(identity.v
 const levels = computed<readonly ThinkingLevel[]>(() => ready.value
   ? availableThinkingLevels.value : draftLevels.value ?? [])
 const selectedLevel = computed(() => sessionViewStore.currentFirstSelection?.thinkingLevel ?? null)
+const agySelectedLevel = computed(() => sessionViewStore.currentFirstSelection?.agyThinkingLevel ?? null)
 const currentLevel = computed(() => ready.value
   ? thinkingLevel.value
   : selectedLevel.value ?? runtimeStore.previewThinkingLevel(identity.value))
-/** 空草稿始终可见（选择 Antigravity 运行时除外）；首发档位失效后仍能在绑定态用实际可用档位更正。 */
+/** 空草稿始终可见（Antigravity 仅在 CLI 返回思考档位时展示）；首发档位失效后仍能在绑定态用实际可用档位更正。 */
 const visible = computed(() => {
-  if (props.newConversation && sessionViewStore.currentFirstSelection?.runtime === 'antigravity') return false
+  if (isAgyDraft.value) return antigravityStore.ready && antigravityStore.thinkingLevels.length > 0
   return props.newConversation || (ready.value
     && (availableThinkingLevels.value.length > 1 || selectedLevel.value !== null))
 })
 const currentLabel = computed(() => {
+  if (isAgyDraft.value) {
+    const active = agySelectedLevel.value ?? antigravityStore.defaultThinkingLevel
+    if (active !== null) {
+      return antigravityStore.thinkingLevels.find(item => item.value === active)?.name ?? active
+    }
+    return '默认'
+  }
   if (currentLevel.value !== null) return currentLevel.value
   if (!props.newConversation) return '思考'
   if (identity.value === null) return '先选模型'
@@ -65,15 +78,30 @@ const pendingLabel = computed(() => {
   return `待应用：${selected} · 当前：${current}`
 })
 const accessibilityLabel = computed(() => `思考程度：${pendingLabel.value ?? currentLabel.value}`)
-const groups = computed(() => [{
-  options: [
-    ...(props.newConversation && levels.value.length > 1 ? [{
-      value: inherit,
-      label: selectedLevel.value === null && currentLevel.value !== null ? `跟随设置（${currentLabel.value}）` : '跟随设置'
-    }] : []),
-    ...levels.value.map(level => ({ value: level, label: level }))
-  ]
-}])
+const groups = computed(() => {
+  if (isAgyDraft.value) {
+    const agyOptions = antigravityStore.thinkingLevels
+    return [{
+      options: [
+        ...(agyOptions.length > 1 ? [{
+          value: inherit,
+          label: agySelectedLevel.value === null && antigravityStore.defaultThinkingLevel !== null
+            ? `跟随默认（${currentLabel.value}）` : '跟随默认'
+        }] : []),
+        ...agyOptions.map(item => ({ value: item.value, label: item.name }))
+      ]
+    }]
+  }
+  return [{
+    options: [
+      ...(props.newConversation && levels.value.length > 1 ? [{
+        value: inherit,
+        label: selectedLevel.value === null && currentLevel.value !== null ? `跟随设置（${currentLabel.value}）` : '跟随设置'
+      }] : []),
+      ...levels.value.map(level => ({ value: level, label: level }))
+    ]
+  }]
+})
 const sessionChanging = computed(() => sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt)
 /** 切换失败的原因；成功与进行中都不给文案，胶囊宽度因此不随反馈变化。 */
 const errorMessage = computed(() => (
@@ -81,6 +109,11 @@ const errorMessage = computed(() => (
 ))
 const disabledReason = computed(() => {
   if (props.resetting || sessionViewStore.pendingPrompt?.phase === 'starting') return '正在准备发送，稍后可调整思考程度'
+  if (isAgyDraft.value) {
+    if (antigravityStore.loading) return '正在读取思考能力'
+    if (antigravityStore.thinkingLevels.length <= 1) return '当前模型不支持调整思考程度'
+    return null
+  }
   if (props.newConversation) {
     if (identity.value === null) return '请先选择模型'
     if (modelPreviewView.value.phase === 'loading' || modelPreviewView.value.phase === 'idle') return '正在读取模型思考能力'
@@ -102,8 +135,9 @@ const disabledReason = computed(() => {
 })
 
 /** 新模型明确不接受原档位时清除旧选择；能力暂未读到不清除，也不写入默认值。 */
-watch(() => [props.newConversation, draftLevels.value, selectedLevel.value] as const,
-  ([isNew, supported, selected]) => {
+watch(() => [props.newConversation, isAgyDraft.value, draftLevels.value, selectedLevel.value] as const,
+  ([isNew, agy, supported, selected]) => {
+    if (agy) return
     if (isNew && supported !== null && selected !== null && !supported.includes(selected)) {
       sessionViewStore.updateFirstSelection({ thinkingLevel: null })
     }
@@ -113,7 +147,14 @@ watch(() => [props.newConversation, draftLevels.value, selectedLevel.value] as c
 function chooseLevel(value: string): void {
   if (disabledReason.value !== null) return
   if (props.newConversation && value === inherit) {
-    sessionViewStore.updateFirstSelection({ thinkingLevel: null })
+    sessionViewStore.updateFirstSelection(isAgyDraft.value ? { agyThinkingLevel: null } : { thinkingLevel: null })
+    return
+  }
+  if (isAgyDraft.value) {
+    const matched = antigravityStore.thinkingLevels.find(item => item.value === value)
+    if (matched !== undefined) {
+      sessionViewStore.updateFirstSelection({ agyThinkingLevel: matched.value })
+    }
     return
   }
   const level = levels.value.find(candidate => candidate === value)
@@ -131,9 +172,13 @@ function chooseLevel(value: string): void {
       id="runtime-thinking-select"
       label="思考程度"
       :groups="groups"
-      :model-value="selectedLevel ?? (newConversation && levels.length > 1 ? inherit : currentLevel ?? '')"
+      :model-value="isAgyDraft
+        ? (agySelectedLevel ?? (antigravityStore.thinkingLevels.length > 1 ? inherit : antigravityStore.defaultThinkingLevel ?? ''))
+        : (selectedLevel ?? (newConversation && levels.length > 1 ? inherit : currentLevel ?? ''))"
       :empty-label="currentLabel"
-      :trigger-label="pendingLabel ?? (newConversation && selectedLevel === null ? currentLabel : undefined)"
+      :trigger-label="isAgyDraft
+        ? (agySelectedLevel === null ? currentLabel : undefined)
+        : (pendingLabel ?? (newConversation && selectedLevel === null ? currentLabel : undefined))"
       selected-meta="思考"
       :disabled="disabledReason !== null"
       :title="`${accessibilityLabel}；${errorMessage ?? disabledReason ?? '点击切换'}`"

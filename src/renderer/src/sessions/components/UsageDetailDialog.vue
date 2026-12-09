@@ -1,9 +1,11 @@
-<!-- 用量与额度浮层：展示本会话统计和独立的 Codex、OpenCode Go 账户额度；无凭据或加载中不占位。 -->
+<!-- 用量与额度浮层：展示本会话统计和独立的 Codex、OpenCode Go、Antigravity 账户额度；无凭据或加载中不占位。 -->
 <script setup lang="ts">
 import { computed, onUnmounted, ref, useId, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import type { OutputRate, SessionUsage } from '../../../../shared/runtime-api'
 import type { AuthError, CodexUsageSnapshot, OpencodeUsageSnapshot, OpencodeUsageWindowId } from '../../../../shared/auth-api'
 import { getAuthCodexUsage, getAuthOpencodeUsage } from '../../providers/services/auth'
+import { useAntigravityStore } from '../../providers/stores/antigravity'
 import { cacheHitRate, formatCost, formatTokens } from '../usage-format'
 import AppButton from '../../ui/AppButton.vue'
 import { useDialogFocus } from '../../ui/use-dialog-focus'
@@ -28,6 +30,17 @@ const opencodeQuota = ref<OpencodeUsageSnapshot | null>(null)
 const opencodeLoading = ref(false)
 const opencodeError = ref<AuthError | null>(null)
 let opencodeRequest = 0
+const antigravityStore = useAntigravityStore()
+const {
+  enabled: agyEnabled,
+  usage: agyQuota,
+  usageLoading: agyLoading,
+  usageError: agyError
+} = storeToRefs(antigravityStore)
+async function loadAgyQuota(refresh: boolean): Promise<void> {
+  if (!props.open || agyLoading.value) return
+  await antigravityStore.refreshUsage(refresh)
+}
 
 /** 关闭、重新打开与卸载均换代，迟到的桥接结果不能覆盖另一轮弹窗。 */
 async function loadQuota(refresh: boolean): Promise<void> {
@@ -114,6 +127,26 @@ const opencodeUpdated = computed(() => opencodeQuota.value === null ? null : new
 
 const opencodeVisible = computed(() => opencodeQuota.value !== null || opencodeError.value !== null)
 
+const AGY_WINDOW_LABELS: Record<string, string> = {
+  '5h': '5 小时',
+  weekly: '每周'
+}
+
+const agyGroups = computed(() => (agyQuota.value?.groups ?? []).map((group) => ({
+  ...group,
+  windows: group.windows.map((window) => ({
+    ...window,
+    label: AGY_WINDOW_LABELS[window.window] ?? window.name,
+    reset: resetText(window.resetAt),
+    level: window.remainingPercent <= 10 ? 'usage-fill-danger' : window.remainingPercent <= 30 ? 'usage-fill-warn' : ''
+  }))
+})))
+
+const agyUpdated = computed(() => agyQuota.value === null ? null : new Date(agyQuota.value.fetchedAt)
+  .toLocaleTimeString('zh-CN', { hour12: false }))
+
+const agyVisible = computed(() => agyEnabled.value && (agyQuota.value !== null || agyError.value !== null))
+
 /** 一条指标：淡色标签 + 实色数值，`title` 是悬停图例。 */
 interface UsageMetric {
   readonly tag: string
@@ -174,6 +207,7 @@ watch(
       opencodeError.value = null
       void loadQuota(false)
       void loadOpencodeQuota(false)
+      void loadAgyQuota(false)
       window.addEventListener('keydown', onKeydown)
     } else {
       quotaRequest += 1
@@ -340,6 +374,44 @@ onUnmounted(() => {
                   <pre class="mt-2 whitespace-pre-wrap break-words font-mono">{{ opencodeError.detail }}</pre>
                 </details>
               </div>
+            </section>
+
+            <section v-if="agyVisible" class="space-y-3 border-t border-desk-line pt-4" aria-label="Antigravity 账户额度" :aria-busy="agyLoading">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h3 class="text-xs font-semibold text-desk-ink">Antigravity 账户额度</h3>
+                <AppButton variant="compact" :disabled="agyLoading" @click="loadAgyQuota(true)">
+                  {{ agyLoading ? '读取中…' : '刷新额度' }}
+                </AppButton>
+              </div>
+              <p class="usage-note">本机 Antigravity CLI 账户额度，不是本会话用量。</p>
+              <p v-if="agyLoading" role="status" class="usage-note">正在读取账户额度…</p>
+              <template v-if="agyQuota !== null">
+                <p v-if="agyGroups.length === 0" class="usage-note">CLI 没有返回额度窗口。</p>
+                <div v-for="group in agyGroups" :key="group.name" class="space-y-2">
+                  <p class="text-xs font-medium text-desk-ink">{{ group.name }}</p>
+                  <div v-for="row in group.windows" :key="row.id" class="space-y-1.5">
+                    <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                      <span class="text-xs text-desk-muted">{{ row.label }}</span>
+                      <span class="usage-note">{{ row.reset }}</span>
+                    </div>
+                    <div class="usage-row">
+                      <span
+                        class="usage-bar"
+                        role="meter"
+                        :aria-label="`${group.name} ${row.label}剩余额度`"
+                        :aria-valuenow="row.remainingPercent"
+                        :aria-valuemin="0"
+                        :aria-valuemax="100"
+                      >
+                        <span class="usage-fill" :class="row.level" :style="{ width: `${row.remainingPercent}%` }"></span>
+                      </span>
+                      <span class="usage-value">剩余 {{ row.remainingPercent.toFixed(1) }}%</span>
+                    </div>
+                  </div>
+                </div>
+                <p class="usage-note">更新于 {{ agyUpdated }} · 缓存 60 秒</p>
+              </template>
+              <p v-else-if="agyError !== null" role="status" class="usage-note">{{ agyError }}</p>
             </section>
 
           </div>

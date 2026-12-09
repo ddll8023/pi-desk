@@ -342,6 +342,7 @@ function openCommandSettings(): void {
         :project-path="agyTab.projectPath"
         :initial-prompt="agyTab.initialPrompt"
         :initial-model-id="agyTab.initialModelId"
+        :initial-thinking-level="agyTab.initialThinkingLevel"
       />
     </div>
 

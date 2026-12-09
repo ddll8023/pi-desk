@@ -1168,10 +1168,11 @@ async function submit(steer = false): Promise<void> {
     }
     const text = draft.value
     const modelId = firstSelection.model.modelId
+    const thinkingLevel = firstSelection.agyThinkingLevel ?? antigravityStore.defaultThinkingLevel ?? null
     const selectionKey = workspaceTabsStore.firstPromptSelectionKey
     draft.value = ''
     if (selectionKey !== null) sessionViewStore.clearFirstSelection(selectionKey)
-    workspaceTabsStore.startAntigravityChat(projectPath, tabKey, text, modelId)
+    workspaceTabsStore.startAntigravityChat(projectPath, tabKey, text, modelId, thinkingLevel)
     return
   }
 

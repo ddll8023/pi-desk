@@ -46,6 +46,7 @@ interface FirstPromptSelection {
   readonly runtime?: 'pi' | 'antigravity'
   readonly model: ModelIdentity | null
   readonly thinkingLevel: ThinkingLevel | null
+  readonly agyThinkingLevel?: string | null
 }
 
 /** 点击发送时固定的本地提交、同步核对与恢复快照；不生成正式投影消息或历史身份。 */
@@ -356,7 +357,11 @@ export const useSessionViewStore = defineStore('session-view', () => {
     const modelChanged = patch.model !== undefined && (
       patch.model?.provider !== current.model?.provider || patch.model?.modelId !== current.model?.modelId
     )
-    const next: FirstPromptSelection = { ...current, ...(modelChanged ? { thinkingLevel: null } : {}), ...patch }
+    const next: FirstPromptSelection = {
+      ...current,
+      ...(modelChanged ? { thinkingLevel: null, agyThinkingLevel: null } : {}),
+      ...patch
+    }
     if (next.runtime !== 'antigravity' && next.model === null && next.thinkingLevel === null) firstSelections.delete(selectionKey)
     else firstSelections.set(selectionKey, next)
   }

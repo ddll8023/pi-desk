@@ -1,18 +1,29 @@
 <!-- 独立 ACP 会话面板，由正式入口按项目挂载，不写入 Pi 会话状态。 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import { AGY_PROMPT_LIMIT, type AgySessionCommand, type AgySessionEvent } from '../../../../shared/antigravity-session-api'
+import { storeToRefs } from 'pinia'
+import {
+  AGY_PROMPT_LIMIT,
+  type AgyModelSummary,
+  type AgySessionCommand,
+  type AgySessionEvent,
+  type AgyThinkingOption
+} from '../../../../shared/antigravity-session-api'
 import type { ProjectionMessage } from '../../../../shared/runtime-api'
+import { useAntigravityStore } from '../../providers/stores/antigravity'
 import AppButton from '../../ui/AppButton.vue'
+import AppSelect from '../../ui/AppSelect.vue'
 import MarkdownContent from '../../ui/MarkdownContent.vue'
 
 const props = withDefaults(defineProps<{
   readonly projectPath: string
   readonly initialPrompt?: string
   readonly initialModelId?: string | null
+  readonly initialThinkingLevel?: string | null
 }>(), {
   initialPrompt: '',
-  initialModelId: null
+  initialModelId: null,
+  initialThinkingLevel: null
 })
 const api = window.desktop
 const draft = ref('')
@@ -22,9 +33,53 @@ const sessionId = ref<string | null>(null)
 const state = ref<'draft' | 'opening' | 'idle' | 'running' | 'stopping' | 'closed'>('draft')
 const messages = shallowRef<readonly ProjectionMessage[]>([])
 const approvals = ref<Extract<AgySessionEvent, { kind: 'approval' }>[]>([])
-const busy = computed(() => state.value === 'opening' || state.value === 'running' || state.value === 'stopping')
+const models = shallowRef<readonly AgyModelSummary[]>([])
+const thinkingLevels = shallowRef<readonly AgyThinkingOption[]>([])
+const currentModelId = ref<string | null>(props.initialModelId ?? null)
+const currentThinkingLevel = ref<string | null>(props.initialThinkingLevel ?? null)
+const switching = ref<'model' | 'thinking' | null>(null)
+const busy = computed(() =>
+  state.value === 'opening' || state.value === 'running' || state.value === 'stopping' || switching.value !== null
+)
 const responding = ref(false)
 const activeApproval = computed(() => approvals.value[0] ?? null)
+const modelGroups = computed(() => [{
+  label: 'Antigravity',
+  options: models.value.map(item => ({
+    value: item.id,
+    label: item.name,
+    badge: 'A',
+    description: item.description
+  }))
+}])
+const thinkingGroups = computed(() => [{
+  options: thinkingLevels.value.map(item => ({
+    value: item.value,
+    label: item.name
+  }))
+}])
+const currentModelLabel = computed(() => {
+  if (!currentModelId.value) return '默认模型'
+  return models.value.find(item => item.id === currentModelId.value)?.name ?? currentModelId.value
+})
+const currentThinkingLabel = computed(() => {
+  if (!currentThinkingLevel.value) return '默认'
+  return thinkingLevels.value.find(item => item.value === currentThinkingLevel.value)?.name ?? currentThinkingLevel.value
+})
+const antigravityStore = useAntigravityStore()
+const { usage: agyUsage, usageLoading: agyUsageLoading } = storeToRefs(antigravityStore)
+const usageSummary = computed(() => {
+  const groups = agyUsage.value?.groups ?? []
+  if (groups.length === 0) return ''
+  const multiGroup = groups.length > 1
+  return groups
+    .flatMap(group => group.windows.map(item => {
+      const label = item.window === '5h' ? '5h' : item.window === 'weekly' ? '周' : item.name
+      const prefix = multiGroup ? `${group.name} ` : ''
+      return `${prefix}${label} ${Math.round(item.remainingPercent)}%`
+    }))
+    .join(' · ')
+})
 let disposed = false
 let unsubscribe: (() => void) | undefined
 const closedWhileOpening = new Set<string>()
@@ -36,6 +91,13 @@ onMounted(() => {
       return
     }
     switch (event.kind) {
+      case 'config': {
+        models.value = event.models
+        thinkingLevels.value = event.thinkingLevels
+        currentModelId.value = event.modelId
+        currentThinkingLevel.value = event.thinkingLevel
+        break
+      }
       case 'message': {
         const index = messages.value.findIndex(item => item.id === event.message.id)
         messages.value = index < 0 ? [...messages.value, event.message]
@@ -53,6 +115,7 @@ onMounted(() => {
       case 'closed': state.value = 'closed'; approvals.value = []; break
     }
   })
+  void antigravityStore.refreshUsage(false)
   if (props.initialPrompt.trim()) {
     draft.value = props.initialPrompt
     void submit()
@@ -81,7 +144,8 @@ async function submit(): Promise<void> {
     const result = await invoke({
       kind: 'open',
       projectPath: props.projectPath,
-      ...(props.initialModelId ? { modelId: props.initialModelId } : {})
+      ...(props.initialModelId ? { modelId: props.initialModelId } : {}),
+      ...(props.initialThinkingLevel ? { thinkingLevel: props.initialThinkingLevel } : {})
     })
     if (disposed) {
       if (result.ok) void invoke({ kind: 'close', sessionId: result.sessionId })
@@ -122,6 +186,26 @@ async function respond(approvalId: string, allow: boolean): Promise<void> {
   responding.value = false
   if (!result.ok) error.value = result.message
 }
+
+async function changeModel(modelId: string): Promise<void> {
+  if (!sessionId.value || state.value !== 'idle' || switching.value !== null || modelId === currentModelId.value) return
+  switching.value = 'model'
+  error.value = ''
+  const result = await invoke({ kind: 'set-model', sessionId: sessionId.value, modelId })
+  if (disposed) return
+  switching.value = null
+  if (!result.ok) error.value = result.message
+}
+
+async function changeThinking(thinkingLevel: string): Promise<void> {
+  if (!sessionId.value || state.value !== 'idle' || switching.value !== null || thinkingLevel === currentThinkingLevel.value) return
+  switching.value = 'thinking'
+  error.value = ''
+  const result = await invoke({ kind: 'set-thinking', sessionId: sessionId.value, thinkingLevel })
+  if (disposed) return
+  switching.value = null
+  if (!result.ok) error.value = result.message
+}
 </script>
 
 <template>
@@ -158,6 +242,42 @@ async function respond(approvalId: string, allow: boolean): Promise<void> {
         消息
         <textarea v-model="draft" class="text-control block w-full" :maxlength="AGY_PROMPT_LIMIT" :readonly="busy || state === 'closed'" />
       </label>
+      <div v-if="state !== 'closed' && (models.length > 0 || thinkingLevels.length > 0)" class="mb-2 flex flex-wrap items-center gap-2">
+        <AppSelect
+          v-if="models.length > 0"
+          id="agy-session-model-select"
+          label="Antigravity 会话模型"
+          :groups="modelGroups"
+          :model-value="currentModelId ?? ''"
+          :empty-label="currentModelLabel"
+          selected-meta="antigravity"
+          selected-badge="A"
+          :disabled="state !== 'idle' || switching !== null || models.length <= 1"
+          aria-label="Antigravity 会话模型"
+          @update:model-value="changeModel"
+        />
+        <AppSelect
+          v-if="thinkingLevels.length > 0"
+          id="agy-session-thinking-select"
+          label="Antigravity 思考程度"
+          :groups="thinkingGroups"
+          :model-value="currentThinkingLevel ?? ''"
+          :empty-label="currentThinkingLabel"
+          selected-meta="思考"
+          :disabled="state !== 'idle' || switching !== null || thinkingLevels.length <= 1"
+          aria-label="Antigravity 思考程度"
+          @update:model-value="changeThinking"
+        />
+        <div v-if="usageSummary" class="ml-auto flex items-center gap-1.5 text-xs text-desk-muted">
+          <span>额度 {{ usageSummary }}</span>
+          <AppButton
+            variant="compact"
+            :disabled="agyUsageLoading"
+            aria-label="刷新 Antigravity 额度"
+            @click="antigravityStore.refreshUsage(true)"
+          >{{ agyUsageLoading ? '刷新中…' : '刷新' }}</AppButton>
+        </div>
+      </div>
       <AppButton v-if="state === 'running' || state === 'stopping'" type="button" :disabled="state === 'stopping'" @click="stop">停止</AppButton>
       <AppButton v-else-if="state !== 'closed'" type="submit" variant="primary" :disabled="busy || !draft.trim()">发送</AppButton>
     </form>

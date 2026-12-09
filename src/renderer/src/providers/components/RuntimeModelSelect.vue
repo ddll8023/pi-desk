@@ -300,9 +300,11 @@ const progress = computed(() => {
 const canRetry = computed(() => ready.value && capabilitiesError.value !== null
   && modelSwitchView.value.phase !== 'switching')
 const refreshDisabled = computed(() => props.resetting || sessionChanging.value
+  || (props.newConversation && agyLoading.value)
   || modelPreviewView.value.phase === 'loading'
   || piDefaultModelView.value.phase === 'loading' || piDefaultModelView.value.phase === 'saving')
-const busy = computed(() => props.resetting || (ready.value && modelSwitchView.value.phase === 'switching')
+const busy = computed(() => props.resetting || (props.newConversation && agyLoading.value)
+  || (ready.value && modelSwitchView.value.phase === 'switching')
   || piDefaultModelView.value.phase === 'loading' || piDefaultModelView.value.phase === 'saving'
   || (canPrepare.value && modelPreviewView.value.phase === 'loading'))
 
@@ -317,16 +319,20 @@ async function chooseModel(value: string): Promise<void> {
   if (disabledReason.value !== null) return
   if (value === AGY_LOADING_VALUE) return
   if (props.newConversation && value === AGY_STATUS_VALUE) {
-    sessionViewStore.updateFirstSelection({ runtime: 'antigravity', model: null, thinkingLevel: null })
+    sessionViewStore.updateFirstSelection({ runtime: 'antigravity', model: null, thinkingLevel: null, agyThinkingLevel: null })
     return
   }
   if (props.newConversation && agyEnabled.value) {
     const agyModel = agyModels.value.find(candidate => modelKey('antigravity', candidate.id) === value)
     if (agyModel !== undefined) {
+      const currentThinking = sessionViewStore.currentFirstSelection?.agyThinkingLevel ?? null
+      const keepThinking = currentThinking !== null
+        && antigravityStore.thinkingLevels.some(item => item.value === currentThinking)
       sessionViewStore.updateFirstSelection({
         runtime: 'antigravity',
         model: { provider: 'antigravity', modelId: agyModel.id },
-        thinkingLevel: null
+        thinkingLevel: null,
+        agyThinkingLevel: keepThinking ? currentThinking : null
       })
       return
     }
