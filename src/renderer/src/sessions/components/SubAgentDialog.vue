@@ -1,8 +1,10 @@
-<!-- 子代理对话弹窗：把一次委派内的执行过程按发生顺序当对话读。
+<!-- 子代理对话弹窗：把一次委派读成「按轮次组织的执行报告」。
      内容全部取自 SubAgentView 快照；执行中随宿主推送刷新，关闭弹窗不中断执行。
-     历史记录没有对话时间线时降级为工具活动列表，不猜测缺失的叙述。
-     视觉上头部只承载身份与状态（标题、状态药丸、耗时、用量），任务目标单独作引言块，
-     时间线用一条竖轨串起节点与叙述；运行中复用主对话同一枚光点边框，进场只做一次轻编排。 -->
+     结构固定为 头部身份 / 批次条 / 主体 / 底栏 四段，只有主体滚动；面板顶部锚定并锁定高度，
+     运行中追加内容不会带动外框上下移动。
+     主体顺序是过程优先：任务目标、执行过程、结论、错误、未解决、写入。
+     过程按轮次分组——每轮是一条助手叙述加它发起的工具调用；轮头给意图与规模，轮内叙述是正文、
+     工具调用是从属行。历史快照没有对话时间线时降级为工具活动列表，不猜测缺失的叙述。 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import type {
@@ -12,6 +14,7 @@ import type {
 } from '../../../../shared/sub-agent-view'
 import { formatDuration } from '../clock'
 import { formatTokens } from '../usage-format'
+import { getToolOperation } from '../tool-summary'
 import { useRuntimeStore } from '../stores/runtime'
 import TaskRunningBorder from './TaskRunningBorder.vue'
 import { useDialogFocus } from '../../ui/use-dialog-focus'
@@ -53,18 +56,14 @@ const TASK_LABELS: Readonly<Record<SubAgentView['taskType'], string>> = {
   document: '文档编写'
 }
 
-const ACTIVITY_MARKS: Readonly<Record<SubAgentActivity['phase'], string>> = {
-  running: '…',
-  done: '✓',
-  error: '!'
-}
-
 const titleId = useId()
 const runtime = useRuntimeStore()
 /** 打开前的焦点位置、Tab 循环与背景隔离统一由弹窗焦点底座维护。 */
 const panel = ref<HTMLElement | null>(null)
 const activeTaskId = ref<string | null>(null)
 const stoppingTask = ref<string | null>(null)
+/** 展开的轮次键；新出现的轮次默认展开，用户收起后不再自动重开。 */
+const openTurns = ref<ReadonlySet<string>>(new Set())
 
 useDialogFocus(() => props.open, panel)
 
@@ -106,6 +105,112 @@ function droppedActivities(view: SubAgentView): number {
   return Math.max(0, view.activityTotal - view.activities.length)
 }
 
+/** 轮内单次工具调用：只保留展示所需字段。 */
+interface TurnTool {
+  readonly tool: string
+  readonly target: string | null
+  readonly durationMs: number | null
+}
+
+/** 一轮 = 一条助手叙述 + 它发起的工具调用；没有叙述的开头归为「准备工作」。 */
+interface SubAgentTurn {
+  readonly key: string
+  /** 轮头意图：叙述首行截断；无叙述时为 null。 */
+  readonly intent: string | null
+  /** 轮内正文：叙述未被截断时与意图相同，不再重复展示。 */
+  readonly text: string | null
+  readonly tools: readonly TurnTool[]
+  /** 工具耗时之和；一个都没报时为 null，不写成 0。 */
+  readonly durationMs: number | null
+  readonly live: boolean
+}
+
+/** 轮头最多显示的长度：超出的部分留在展开后的正文里。 */
+const TURN_INTENT_LIMIT = 60
+
+function firstLine(text: string): string {
+  const line = text.split('\n').find(item => item.trim() !== '') ?? text
+  return line.length > TURN_INTENT_LIMIT ? `${line.slice(0, TURN_INTENT_LIMIT)}…` : line
+}
+
+const turns = computed<readonly SubAgentTurn[]>(() => {
+  const view = activeView.value
+  if (view === null) return []
+  const groups: { key: string; intent: string | null; text: string | null; tools: TurnTool[] }[] = []
+  for (const item of view.transcript) {
+    if (item.kind === 'assistant') {
+      groups.push({ key: `turn-${groups.length}`, intent: firstLine(item.text), text: item.text, tools: [] })
+      continue
+    }
+    const tool: TurnTool = { tool: item.tool, target: item.target, durationMs: item.durationMs }
+    const current = groups[groups.length - 1]
+    if (current === undefined) {
+      groups.push({ key: 'turn-0', intent: null, text: null, tools: [tool] })
+    } else {
+      current.tools.push(tool)
+    }
+  }
+  const lastKey = groups[groups.length - 1]?.key ?? null
+  const live = isLive(view)
+  return groups.map(group => ({
+    key: group.key,
+    intent: group.intent,
+    text: group.text !== null && group.text !== group.intent ? group.text : null,
+    tools: group.tools,
+    durationMs: group.tools.reduce<number | null>(
+      (sum, tool) => tool.durationMs === null ? sum : (sum ?? 0) + tool.durationMs,
+      null
+    ),
+    live: live && group.key === lastKey
+  }))
+})
+
+/** 过程规模：调用数、轮数、耗时三段拼一行；未知段直接省略。 */
+const processSummary = computed(() => {
+  const view = activeView.value
+  if (view === null) return ''
+  const parts = [`${view.activityTotal} 次调用`]
+  if (turns.value.length > 0) parts.push(`${turns.value.length} 轮`)
+  const elapsed = viewElapsed(view)
+  if (elapsed !== null) parts.push(elapsed)
+  return parts.join(' · ')
+})
+
+function turnMeta(turn: SubAgentTurn): string {
+  if (turn.durationMs === null) return `${turn.tools.length} 次`
+  return `${turn.tools.length} 次 · ${formatDuration(turn.durationMs)}`
+}
+
+function operationLabel(tool: string): string {
+  return getToolOperation(tool).label
+}
+
+function operationTone(tool: string): string {
+  return getToolOperation(tool).tone
+}
+
+/** 目标缺失时退回工具原名：中文类别已占一列，不能把这次调用显示成空。 */
+function toolTarget(tool: string, target: string | null): string {
+  return target ?? tool
+}
+
+function isTurnOpen(key: string): boolean {
+  return openTurns.value.has(key)
+}
+
+function toggleTurn(key: string): void {
+  const next = new Set(openTurns.value)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  openTurns.value = next
+}
+
+/** 只展开当前轮：新轮出现说明上一轮已经结束，不必继续占屏。 */
+function focusLatestTurn(): void {
+  const last = turns.value[turns.value.length - 1]
+  openTurns.value = last === undefined ? new Set<string>() : new Set([last.key])
+}
+
 function activityText(activity: SubAgentActivity): string {
   return activity.target === null ? activity.tool : `${activity.tool} · ${activity.target}`
 }
@@ -134,6 +239,7 @@ watch(() => props.open, open => {
   }
   activeTaskId.value = props.initialTaskId ?? props.views[0]?.taskId ?? null
   window.addEventListener('keydown', onKeydown)
+  focusLatestTurn()
 })
 
 // 批次内任务被整体替换（新一次委派复用同一弹窗）时，回到第一项可看的内容。
@@ -142,6 +248,13 @@ watch(() => props.views, views => {
   if (activeTaskId.value === null || !views.some(view => view.taskId === activeTaskId.value)) {
     activeTaskId.value = views[0]?.taskId ?? null
   }
+})
+
+// 切换任务时重置展开状态；同一任务内新出现轮次时只展开最新的那一轮。
+watch(() => activeView.value?.taskId ?? null, focusLatestTurn)
+watch(() => turns.value.map(turn => turn.key).join('|'), (next, previous) => {
+  if (!props.open || next === previous) return
+  focusLatestTurn()
 })
 
 onBeforeUnmount(detach)
@@ -168,7 +281,7 @@ async function stopActive(): Promise<void> {
 <template>
   <Teleport to="body">
     <Transition name="dialog-fade">
-      <div v-if="open" class="dialog-overlay" @click.self="emit('close')">
+      <div v-if="open" class="dialog-overlay subagent-overlay" @click.self="emit('close')">
         <Transition name="dialog-panel-motion" appear>
           <div
             ref="panel"
@@ -176,101 +289,138 @@ async function stopActive(): Promise<void> {
             aria-modal="true"
             :aria-labelledby="titleId"
             tabindex="-1"
-            class="dialog-panel subagent-panel max-w-2xl"
+            class="dialog-panel subagent-panel"
           >
-            <div class="dialog-header subagent-header">
-              <h2 :id="titleId" class="dialog-title">子代理执行</h2>
-              <div v-if="activeView !== null" class="subagent-header-meta">
+            <header class="dialog-header subagent-header">
+              <div class="subagent-identity">
+                <h2 :id="titleId" class="dialog-title">子代理执行</h2>
+                <span v-if="activeView !== null" class="subagent-type">{{ TASK_LABELS[activeView.taskType] }}</span>
+              </div>
+              <div v-if="activeView !== null" class="subagent-meta">
                 <span class="subagent-phase" :class="`is-${activeView.phase}`">{{ PHASE_LABELS[activeView.phase] }}</span>
-                <span v-if="viewElapsed(activeView) !== null" class="subagent-header-elapsed">{{ viewElapsed(activeView) }}</span>
-                <span v-if="viewUsage(activeView) !== null" class="subagent-header-usage">{{ viewUsage(activeView) }}</span>
+                <span v-if="viewElapsed(activeView) !== null" class="subagent-metric">{{ viewElapsed(activeView) }}</span>
+                <span v-if="viewUsage(activeView) !== null" class="subagent-metric">{{ viewUsage(activeView) }}</span>
               </div>
               <button type="button" class="dialog-close-button" aria-label="关闭" @click="emit('close')"></button>
+            </header>
+
+            <!-- 批次切换固定在主体之上：长列表滚到底也还能换任务。 -->
+            <div v-if="isBatch" class="subagent-tabs" role="group" aria-label="切换子任务">
+              <button
+                v-for="view in views"
+                :key="view.taskId"
+                type="button"
+                :aria-pressed="view.taskId === activeView?.taskId"
+                :aria-label="tabLabel(view)"
+                class="subagent-tab"
+                :class="view.taskId === activeView?.taskId ? 'subagent-tab-active' : ''"
+                @click="activeTaskId = view.taskId"
+              >
+                <span class="subagent-tab-mark" :class="`is-${view.phase}`" aria-hidden="true">{{ PHASE_MARKS[view.phase] }}</span>
+                {{ TASK_LABELS[view.taskType] }}
+              </button>
             </div>
 
-            <div class="dialog-body">
-              <div v-if="isBatch" class="subagent-tabs" role="group" aria-label="切换子任务">
-                <button
-                  v-for="view in views"
-                  :key="view.taskId"
-                  type="button"
-                  :aria-pressed="view.taskId === activeView?.taskId"
-                  :aria-label="tabLabel(view)"
-                  class="subagent-tab"
-                  :class="view.taskId === activeView?.taskId ? 'subagent-tab-active' : ''"
-                  @click="activeTaskId = view.taskId"
-                >
-                  <span aria-hidden="true">{{ PHASE_MARKS[view.phase] }}</span>
-                  {{ TASK_LABELS[view.taskType] }}
-                </button>
-              </div>
-
+            <div class="dialog-body subagent-body">
               <template v-if="activeView !== null">
-                <section class="subagent-lead" aria-label="任务目标">
-                  <span class="subagent-lead-type">{{ TASK_LABELS[activeView.taskType] }}</span>
-                  <p class="subagent-lead-text">{{ activeView.objective }}</p>
-                </section>
+                <p class="subagent-objective">
+                  <span class="subagent-objective-label">任务</span>
+                  <span>{{ activeView.objective }}</span>
+                </p>
 
-                <section class="subagent-flow space-y-2" aria-label="执行对话" :aria-busy="isLive(activeView)">
-                  <ol v-if="activeView.transcript.length > 0" class="subagent-transcript">
+                <section class="subagent-section" aria-label="执行过程" :aria-busy="isLive(activeView)">
+                  <div class="subagent-section-head">
+                    <h3 class="subagent-section-title">执行过程</h3>
+                    <span class="subagent-section-meta">{{ processSummary }}</span>
+                  </div>
+
+                  <ol v-if="turns.length > 0" class="subagent-turns">
                     <li
-                      v-for="(item, index) in activeView.transcript"
-                      :key="`${item.kind}-${index}`"
-                      :class="item.kind === 'assistant' ? 'subagent-said' : 'subagent-call'"
+                      v-for="(turn, index) in turns"
+                      :key="turn.key"
+                      class="subagent-turn"
+                      :class="turn.live ? 'is-live' : ''"
                     >
-                      <template v-if="item.kind === 'assistant'">
-                        <div class="subagent-said-body">
-                          <span class="subagent-speaker">子代理</span>
-                          <p class="subagent-text">{{ item.text }}</p>
-                        </div>
-                      </template>
-                      <template v-else>
-                        <span class="subagent-node" :class="`is-${item.phase}`" aria-hidden="true">{{ ACTIVITY_MARKS[item.phase] }}</span>
-                        <span class="subagent-call-text">{{ item.target === null ? item.tool : `${item.tool} · ${item.target}` }}</span>
-                        <span v-if="item.durationMs !== null" class="subagent-call-time">{{ formatDuration(item.durationMs) }}</span>
-                      </template>
+                      <button
+                        type="button"
+                        class="subagent-turn-head"
+                        :aria-expanded="isTurnOpen(turn.key)"
+                        @click="toggleTurn(turn.key)"
+                      >
+                        <span class="subagent-turn-index" aria-hidden="true">{{ index + 1 }}</span>
+                        <span class="subagent-turn-intent">{{ turn.intent ?? '准备工作' }}</span>
+                        <span class="subagent-turn-meta">{{ turnMeta(turn) }}</span>
+                        <span class="subagent-turn-chev" :class="isTurnOpen(turn.key) ? 'is-open' : ''" aria-hidden="true"></span>
+                      </button>
+                      <div v-if="isTurnOpen(turn.key)" class="subagent-turn-body">
+                        <p v-if="turn.text !== null" class="subagent-turn-text">{{ turn.text }}</p>
+                        <ul v-if="turn.tools.length > 0" class="subagent-tools">
+                          <li
+                            v-for="(item, toolIndex) in turn.tools"
+                            :key="`${turn.key}-${toolIndex}`"
+                            class="subagent-tool-row"
+                            :data-tone="operationTone(item.tool)"
+                          >
+                            <span class="subagent-tool-op">{{ operationLabel(item.tool) }}</span>
+                            <span class="subagent-tool-target">{{ toolTarget(item.tool, item.target) }}</span>
+                            <span v-if="item.durationMs !== null" class="subagent-tool-duration">{{ formatDuration(item.durationMs) }}</span>
+                          </li>
+                        </ul>
+                      </div>
                     </li>
                   </ol>
 
                   <!-- 历史记录只有工具活动，没有对话时间线：按活动列表降级展示。 -->
-                  <template v-else-if="activeView.activities.length > 0">
-                    <ol class="subagent-transcript">
-                      <li v-for="(activity, index) in activeView.activities" :key="`${activity.tool}-${index}`" class="subagent-call">
-                        <span class="subagent-node" :class="`is-${activity.phase}`" aria-hidden="true">{{ ACTIVITY_MARKS[activity.phase] }}</span>
-                        <span class="subagent-call-text">{{ activityText(activity) }}</span>
-                        <span v-if="activityDuration(activity) !== null" class="subagent-call-time">{{ activityDuration(activity) }}</span>
-                      </li>
-                    </ol>
-                    <p v-if="droppedActivities(activeView) > 0" class="subagent-note">
-                      另有 {{ droppedActivities(activeView) }} 次工具调用未保留
-                    </p>
-                  </template>
+                  <ul v-else-if="activeView.activities.length > 0" class="subagent-tools is-flat">
+                    <li
+                      v-for="(activity, index) in activeView.activities"
+                      :key="`${activity.tool}-${index}`"
+                      class="subagent-tool-row"
+                      :data-tone="operationTone(activity.tool)"
+                      :data-phase="activity.phase"
+                    >
+                      <span class="subagent-tool-op">{{ operationLabel(activity.tool) }}</span>
+                      <span class="subagent-tool-target">{{ activityText(activity) }}</span>
+                      <span v-if="activityDuration(activity) !== null" class="subagent-tool-duration">{{ activityDuration(activity) }}</span>
+                    </li>
+                  </ul>
                   <p v-else class="subagent-note">暂无执行记录</p>
 
                   <p v-if="droppedTranscript(activeView) > 0" class="subagent-note">
-                    另有 {{ droppedTranscript(activeView) }} 条早期对话未保留
+                    另有 {{ droppedTranscript(activeView) }} 条早期记录未保留
+                  </p>
+                  <p v-if="activeView.transcript.length === 0 && droppedActivities(activeView) > 0" class="subagent-note">
+                    另有 {{ droppedActivities(activeView) }} 次工具调用未保留
                   </p>
                 </section>
 
-                <section v-if="activeView.summary !== null" class="space-y-1" aria-label="结论">
-                  <h3 class="subagent-section-title">结论</h3>
-                  <p class="text-xs leading-5 break-words text-desk-ink">{{ activeView.summary }}</p>
+                <section v-if="activeView.summary !== null" class="subagent-section" aria-label="结论">
+                  <div class="subagent-section-head">
+                    <h3 class="subagent-section-title">结论</h3>
+                  </div>
+                  <p class="subagent-summary">{{ activeView.summary }}</p>
                 </section>
 
                 <p v-if="activeView.errorCode !== null" class="subagent-error">
                   错误：{{ activeView.errorCode }}<template v-if="activeView.errorMessage !== null">，{{ activeView.errorMessage }}</template>
                 </p>
 
-                <section v-if="activeView.pending.length > 0" class="space-y-1" aria-label="未解决事项">
-                  <h3 class="subagent-section-title">未解决事项</h3>
+                <section v-if="activeView.pending.length > 0" class="subagent-section" aria-label="未解决事项">
+                  <div class="subagent-section-head">
+                    <h3 class="subagent-section-title">未解决</h3>
+                    <span class="subagent-count">{{ activeView.pending.length }}</span>
+                  </div>
                   <ul class="subagent-list">
                     <li v-for="(item, index) in activeView.pending" :key="index">{{ item }}</li>
                   </ul>
                 </section>
 
-                <section v-if="activeView.writes.length > 0" class="space-y-1" aria-label="写入文件">
-                  <h3 class="subagent-section-title">写入文件</h3>
-                  <ul class="subagent-list font-mono">
+                <section v-if="activeView.writes.length > 0" class="subagent-section" aria-label="写入文件">
+                  <div class="subagent-section-head">
+                    <h3 class="subagent-section-title">写入文件</h3>
+                    <span class="subagent-count">{{ activeView.writes.length }}</span>
+                  </div>
+                  <ul class="subagent-list is-mono">
                     <li v-for="file in activeView.writes" :key="file">{{ file }}</li>
                   </ul>
                 </section>
@@ -278,16 +428,16 @@ async function stopActive(): Promise<void> {
               <p v-else class="subagent-note">这次委派没有可展示的子任务</p>
             </div>
 
-            <div class="dialog-footer">
+            <footer class="dialog-footer subagent-footer">
               <button
                 v-if="activeView !== null && isLive(activeView)"
                 type="button"
-                class="subagent-stop"
+                class="control-button subagent-stop"
                 :disabled="stoppingTask === activeView?.taskId"
                 @click="stopActive()"
               >{{ stoppingTask === activeView?.taskId ? '正在停止…' : '停止此任务' }}</button>
-              <button type="button" class="subagent-close" @click="emit('close')">关闭</button>
-            </div>
+              <button type="button" class="control-button-primary" @click="emit('close')">关闭</button>
+            </footer>
 
             <!-- 运行中的光点边框与主对话的「进行中」用同一资产；放在内容之后，描边才绘制在头尾底色之上。 -->
             <TaskRunningBorder v-if="activeView !== null" :active="isLive(activeView)" :radius="12" />
@@ -299,218 +449,376 @@ async function stopActive(): Promise<void> {
 </template>
 
 <style scoped>
-/* 面板需要相对定位承载运行边框；圆角由 .dialog-panel 的 rounded-desk-lg 提供，边框层用 inherit 继承。 */
-.subagent-panel {
-  position: relative;
+/* 顶部锚定：运行中内容持续追加，居中会让上下边缘同时移动。 */
+.dialog-overlay.subagent-overlay {
+  align-items: flex-start;
+  padding-top: max(6vh, 28px);
 }
-/* 头部：状态药丸与耗时、用量收到标题右侧，关闭按钮仍是最右一格。
-   药丸的文字本身承载状态，圆点只做同色强调，不是唯一通道。 */
+/* 固定高度：外框不随事件流增长而改变，滚动只发生在主体。 */
+.dialog-panel.subagent-panel {
+  position: relative;
+  width: min(880px, calc(100vw - 48px));
+  height: min(84dvh, 820px);
+  overflow: hidden;
+}
+/* 头部：身份在左，状态与读数靠右；关闭按钮仍是最右一格。 */
 .subagent-header {
   align-items: center;
-  gap: 0.75rem;
-  animation: subagent-entry-in var(--motion-duration-slow) var(--motion-ease-entrance) both;
+  gap: 12px;
+  padding: 13px 20px;
 }
-.subagent-header-meta {
+.subagent-identity {
   display: flex;
-  flex-wrap: wrap;
+  min-width: 0;
   align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  margin-left: auto;
+  gap: 8px;
 }
-.subagent-phase {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3125rem;
-  padding: 0.0625rem 0.4375rem;
+.subagent-type {
+  padding: 0 6px;
   border: 1px solid var(--color-desk-line);
-  border-radius: 999px;
+  border-radius: var(--radius-desk-sm);
   background: var(--color-desk-surface);
   color: var(--color-desk-muted);
   font-size: var(--text-2xs);
-  line-height: 1.5;
+  line-height: 1.7;
   white-space: nowrap;
-  transition: border-color var(--default-transition-duration) ease, color var(--default-transition-duration) ease;
+}
+.subagent-meta {
+  display: flex;
+  margin-left: auto;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  color: var(--color-desk-muted);
+}
+/* 状态只用圆点与文字：描边药丸在头部会被读成按钮。 */
+.subagent-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  white-space: nowrap;
 }
 .subagent-phase::before {
   content: "";
-  width: 0.375rem;
-  height: 0.375rem;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: currentColor;
 }
 .subagent-phase.is-running,
 .subagent-phase.is-cancelling {
-  border-color: color-mix(in srgb, var(--color-desk-accent) 45%, var(--color-desk-line));
   color: var(--color-desk-accent);
 }
+.subagent-phase.is-running::before {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-desk-accent) 18%, transparent);
+}
 .subagent-phase.is-succeeded {
-  border-color: color-mix(in srgb, var(--color-desk-success) 40%, var(--color-desk-line));
   color: var(--color-desk-success);
 }
 .subagent-phase.is-failed,
 .subagent-phase.is-aborted {
-  border-color: color-mix(in srgb, var(--color-desk-danger) 40%, var(--color-desk-line));
   color: var(--color-desk-danger);
 }
-.subagent-header-elapsed,
-.subagent-header-usage {
+.subagent-metric {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 批次条：沉陷槽里的分段按钮，滚动时钉在主体上方。 */
+.subagent-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 6px 20px;
+  border-bottom: 1px solid var(--color-desk-line);
+}
+.subagent-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-desk-sm);
+  background: transparent;
+  color: var(--color-desk-muted);
+  font-size: var(--text-xs);
+  cursor: pointer;
+  transition: background-color var(--default-transition-duration) ease, color var(--default-transition-duration) ease;
+}
+.subagent-tab:hover {
+  background: color-mix(in srgb, var(--color-desk-surface-subtle) 70%, transparent);
+  color: var(--color-desk-ink);
+}
+.subagent-tab-active {
+  border-color: var(--color-desk-line-strong);
+  background: var(--color-desk-surface);
+  color: var(--color-desk-ink);
+  box-shadow: var(--shadow-desk-raise);
+}
+.subagent-tab-mark {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+}
+.subagent-tab-mark.is-succeeded {
+  color: var(--color-desk-success);
+}
+.subagent-tab-mark.is-running,
+.subagent-tab-mark.is-cancelling {
+  color: var(--color-desk-accent);
+}
+.subagent-tab-mark.is-failed,
+.subagent-tab-mark.is-aborted {
+  color: var(--color-desk-danger);
+}
+.subagent-body {
+  padding: 16px 20px 20px;
+}
+/* 任务目标：一行交代这是哪项工作，不再占一块通栏底色。 */
+.subagent-objective {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--color-desk-line);
+  color: var(--color-desk-ink);
+  font-size: var(--text-sm);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.subagent-objective-label {
+  flex-shrink: 0;
+  padding-top: 3px;
+  color: var(--color-desk-muted);
+  font-size: var(--text-2xs);
+}
+.subagent-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.subagent-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.subagent-section-title {
+  margin: 0;
+  color: var(--color-desk-muted);
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+.subagent-section-meta {
+  margin-left: auto;
   color: var(--color-desk-muted);
   font-family: var(--font-mono);
   font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-/* 任务目标作为阅读起点：左侧强调条给出归属，底色比正文区略深一档。 */
-.subagent-lead {
-  display: grid;
-  gap: 0.375rem;
-  padding: 0.625rem 0.75rem;
-  border-left: 2px solid color-mix(in srgb, var(--color-desk-accent) 42%, transparent);
-  border-radius: 0 var(--radius-desk-sm) var(--radius-desk-sm) 0;
-  background: color-mix(in srgb, var(--color-desk-accent-soft) 55%, var(--color-desk-surface));
-  animation: subagent-entry-in var(--motion-duration-slow) var(--motion-ease-entrance) both;
-  animation-delay: 50ms;
-}
-.subagent-lead-type {
-  justify-self: start;
-  padding: 0 0.375rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
+.subagent-count {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-desk-canvas-sunken);
   color: var(--color-desk-muted);
+  font-family: var(--font-mono);
   font-size: var(--text-2xs);
-  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
 }
-.subagent-lead-text {
-  margin: 0;
-  color: var(--color-desk-ink);
-  font-size: var(--text-md);
-  line-height: 1.7;
-  overflow-wrap: anywhere;
-}
-/* 对话区最后一档入场：面板与头部先落位，内容随后淡入，避免整块同时出现。 */
-.subagent-flow {
-  animation: subagent-entry-in var(--motion-duration-slow) var(--motion-ease-entrance) both;
-  animation-delay: 100ms;
-}
-/* 时间线：左侧一条竖轨串起全部条目，工具调用是轨上的节点；
-   叙述不占节点，用浅底块自己成一块，两者不再共用同一条左边线。 */
-.subagent-transcript {
-  position: relative;
-  display: grid;
-  gap: 0.5rem;
+/* 轮次卡：轮头是这一轮的意图与规模，轮内才铺叙述与工具调用。 */
+.subagent-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.subagent-transcript::before {
-  content: "";
-  position: absolute;
-  top: 0.5rem;
-  bottom: 0.5rem;
-  left: calc(0.5rem - 0.5px);
-  width: 1px;
-  background: linear-gradient(
-    to bottom,
-    color-mix(in srgb, var(--color-desk-accent) 45%, transparent),
-    var(--color-desk-line) 28%,
-    transparent
-  );
+.subagent-turn {
+  border: 1px solid var(--color-desk-line);
+  border-radius: var(--radius-desk-md);
+  background: var(--color-desk-surface);
+  transition: border-color var(--default-transition-duration) ease;
 }
-/* 新条目随推送自然淡入：挂载即播放一次，已存在的条目不会重播。 */
-.subagent-transcript > li {
-  animation: subagent-line-in var(--motion-duration-base) var(--motion-ease-entrance) both;
+.subagent-turn.is-live {
+  border-color: color-mix(in srgb, var(--color-desk-accent) 40%, var(--color-desk-line));
 }
-.subagent-said {
-  display: grid;
-  grid-template-columns: 1rem 1fr;
-  column-gap: 0.5rem;
+.subagent-turn-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font-size: var(--text-xs);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--default-transition-duration) ease;
 }
-.subagent-said-body {
-  grid-column: 2;
-  display: grid;
-  gap: 0.125rem;
-  padding: 0.3125rem 0.5rem;
-  border-radius: var(--radius-desk-sm);
+.subagent-turn-head:hover {
   background: var(--color-desk-surface-subtle);
 }
-.subagent-speaker {
-  color: var(--color-desk-muted);
-  font-size: var(--text-2xs);
-}
-.subagent-text {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-size: 0.75rem;
-  line-height: 1.6;
-  color: var(--color-desk-ink);
-}
-.subagent-call {
-  display: grid;
-  grid-template-columns: 1rem 1fr auto;
-  column-gap: 0.5rem;
-  align-items: center;
-  font-size: var(--text-2xs);
-}
-/* 节点：圆形徽记，字符是颜色之外的第二通道；已完成压低对比，运行中与错误才着色。 */
-.subagent-node {
-  display: flex;
+.subagent-turn-index {
+  display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  width: 1rem;
-  height: 1rem;
-  border: 1px solid var(--color-desk-line-strong);
+  width: 18px;
+  height: 18px;
   border-radius: 999px;
-  background: var(--color-desk-surface);
+  background: var(--color-desk-canvas-sunken);
   color: var(--color-desk-muted);
   font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-  line-height: 1;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
 }
-.subagent-node.is-running {
-  border-color: color-mix(in srgb, var(--color-desk-accent) 55%, var(--color-desk-line));
+.subagent-turn.is-live .subagent-turn-index {
+  background: var(--color-desk-accent-soft);
   color: var(--color-desk-accent);
 }
-.subagent-node.is-done {
-  border-color: transparent;
-  background: var(--color-desk-canvas-sunken);
-}
-.subagent-node.is-error {
-  border-color: color-mix(in srgb, var(--color-desk-danger) 45%, var(--color-desk-line));
-  background: var(--color-desk-danger-soft);
-  color: var(--color-desk-danger);
-}
-.subagent-call-text {
+.subagent-turn-intent {
+  flex: 1;
   min-width: 0;
+  overflow: hidden;
+  color: var(--color-desk-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagent-turn-meta {
+  flex-shrink: 0;
+  color: var(--color-desk-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 折叠指示用一条 CSS 直角，不引入图标库；展开时转 90 度。 */
+.subagent-turn-chev {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid var(--color-desk-muted);
+  border-bottom: 1.5px solid var(--color-desk-muted);
+  transform: rotate(-45deg);
+  transition: transform var(--default-transition-duration) ease;
+}
+.subagent-turn-chev.is-open {
+  transform: rotate(45deg);
+}
+.subagent-turn-body {
+  padding: 0 10px 10px 36px;
+}
+.subagent-turn-text {
+  margin: 0 0 6px;
+  color: var(--color-desk-ink);
+  font-size: var(--text-xs);
+  line-height: 1.7;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
 }
-.subagent-call-time {
-  color: var(--color-desk-muted);
-  font-family: var(--font-mono);
-  font-size: var(--text-2xs);
-}
-/* 小节标题自成一行：上方的细线把它与时间线切开，字号压到元信息档。 */
-.subagent-section-title {
+/* 工具调用是轮内的从属行：类别、目标、耗时三列对齐，右端等宽数字。 */
+.subagent-tools {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex-direction: column;
+  gap: 1px;
   margin: 0;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--color-desk-line);
+  padding: 0;
+  list-style: none;
+}
+.subagent-tools.is-flat {
+  gap: 2px;
+}
+.subagent-tool-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  column-gap: 8px;
+  padding: 3px 4px;
+  border-radius: var(--radius-desk-sm);
+}
+.subagent-tool-row:hover {
+  background: var(--color-desk-surface-subtle);
+}
+.subagent-tool-row::before {
+  content: "";
+  position: absolute;
+  top: 9px;
+  left: -20px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-desk-line-strong);
+  background: var(--color-desk-surface);
+}
+.subagent-tool-row[data-tone="search"]::before {
+  border-color: var(--color-desk-chart-1);
+}
+.subagent-tool-row[data-tone="write"]::before,
+.subagent-tool-row[data-tone="edit"]::before {
+  border-color: var(--color-desk-warning);
+}
+.subagent-tool-row[data-tone="terminal"]::before {
+  border-color: var(--color-desk-chart-3);
+}
+.subagent-tool-row[data-phase="error"]::before {
+  border-color: var(--color-desk-danger);
+  background: var(--color-desk-danger);
+}
+/* 历史降级列表没有轮次卡托底，缩进让出节点位置。 */
+.subagent-tools.is-flat .subagent-tool-row {
+  padding-left: 12px;
+}
+.subagent-tools.is-flat .subagent-tool-row::before {
+  left: -8px;
+}
+.subagent-tool-op {
   color: var(--color-desk-muted);
   font-size: var(--text-2xs);
-  font-weight: 500;
-  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.subagent-tool-target {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-desk-ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subagent-tool-duration {
+  color: var(--color-desk-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 结论是这次委派最该被读的一段，字号比工具行高一档。 */
+.subagent-summary {
+  margin: 0;
+  color: var(--color-desk-ink);
+  font-size: var(--text-sm);
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .subagent-list {
   margin: 0;
-  padding-left: 1rem;
+  padding-left: 14px;
   color: var(--color-desk-ink);
-  font-size: var(--text-2xs);
-  line-height: 1.6;
+  font-size: var(--text-xs);
+  line-height: 1.7;
+}
+.subagent-list.is-mono {
+  padding-left: 0;
+  list-style: none;
+  font-family: var(--font-mono);
 }
 .subagent-list li {
   overflow-wrap: anywhere;
@@ -520,102 +828,35 @@ async function stopActive(): Promise<void> {
   color: var(--color-desk-muted);
   font-size: var(--text-2xs);
 }
-/* 错误块：语义底色加左条，与时间线里的错误节点同一套色。 */
+/* 错误块：语义底色加左条，与失败状态同一套色。 */
 .subagent-error {
   margin: 0;
-  padding: 0.5rem 0.625rem;
+  padding: 9px 11px;
   border-left: 2px solid var(--color-desk-danger);
   border-radius: 0 var(--radius-desk-sm) var(--radius-desk-sm) 0;
   background: var(--color-desk-danger-soft);
   color: var(--color-desk-danger);
-  font-size: 0.75rem;
-  line-height: 1.6;
+  font-size: var(--text-xs);
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
-/* 批次切换做成沉陷槽里的分段按钮：选中项用面板底色浮起，未选中项静止时完全安静。 */
-.subagent-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.125rem;
-  padding: 0.1875rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-md);
-  background: var(--color-desk-canvas-sunken);
+.subagent-footer {
+  padding: 11px 20px;
 }
-.subagent-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.125rem 0.5rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-desk-sm);
-  background: transparent;
-  color: var(--color-desk-muted);
-  font-size: var(--text-2xs);
-  cursor: pointer;
-  transition:
-    background-color var(--default-transition-duration) ease,
-    border-color var(--default-transition-duration) ease,
-    color var(--default-transition-duration) ease;
+/* 停止是次要操作：只换描边与文字色，几何仍走共享按钮契约。 */
+.subagent-stop {
+  border-color: color-mix(in srgb, var(--color-desk-danger) 40%, var(--color-desk-line-strong));
+  color: var(--color-desk-danger);
 }
-.subagent-tab:hover {
-  color: var(--color-desk-ink);
-  background: color-mix(in srgb, var(--color-desk-surface) 70%, transparent);
-}
-.subagent-tab-active {
-  border-color: var(--color-desk-line-strong);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
-  box-shadow: var(--shadow-desk-raise);
-}
-.subagent-stop,
-.subagent-close {
-  padding: 0.25rem 0.75rem;
-  border: 1px solid var(--color-desk-line);
-  border-radius: var(--radius-desk-sm);
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
-  font-size: 0.75rem;
-  cursor: pointer;
-}
-.subagent-stop:hover:not(:disabled),
-.subagent-close:hover {
-  border-color: color-mix(in srgb, var(--color-desk-accent) 45%, var(--color-desk-line));
-}
-.subagent-stop:disabled {
-  cursor: default;
-  opacity: 0.6;
-}
-/* 入场位移只有 3–4px：面板本身已在落位，内容再做大位移会显得晃动。 */
-@keyframes subagent-entry-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes subagent-line-in {
-  from {
-    opacity: 0;
-    transform: translateY(3px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
+.subagent-stop:not(:disabled):hover {
+  border-color: var(--color-desk-danger);
+  background: var(--color-desk-danger-soft);
 }
 @media (prefers-reduced-motion: reduce) {
-  .subagent-header,
-  .subagent-lead,
-  .subagent-flow,
-  .subagent-transcript > li {
-    animation: none;
-  }
+  .subagent-turn,
+  .subagent-turn-head,
   .subagent-tab,
-  .subagent-phase {
+  .subagent-turn-chev {
     transition: none;
   }
 }

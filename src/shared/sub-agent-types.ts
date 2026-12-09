@@ -381,8 +381,8 @@ export interface SubAgentMetadata {
   /** 执行耗时（毫秒） */
   elapsed_ms: number
   
-  /** 使用的 token 数 */
-  tokens_used: number
+  /** 本次运行累计使用的 token 数；供应商未上报时为 null。 */
+  tokens_used: number | null
   
   /** 缓存键（用于去重） */
   cache_key?: string

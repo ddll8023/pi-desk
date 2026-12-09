@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责设置页模型模块的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目、模型参数覆盖与对话页可见性；页面以供应商导航、完整模型目录和单模型检视组织操作，供应商连接与自定义定义在同一工作区的设置面板中管理。子代理的默认模型、默认思考程度及各任务类型的覆盖项也从模型页配置；实际写入由偏好模块持有，SDK 会话按授权目标使用策略。默认模型与压缩预算仍由 Pi 设置管理。另负责 Codex 账户额度与 OpenCode Go 订阅额度查询。入口为设置页“模型”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权与认证结果由独立认证流程承载。
+负责设置页模型模块的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目、模型参数覆盖与对话页可见性；页面以供应商导航、完整模型目录和单模型检视组织操作，供应商连接与自定义定义在同一工作区的设置面板中管理。子代理的默认模型与默认思考程度也从模型页配置；实际写入由偏好模块持有，SDK 会话按授权目标使用策略。默认模型与压缩预算仍由 Pi 设置管理。另负责 Codex 账户额度与 OpenCode Go 订阅额度查询。入口为设置页“模型”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权与认证结果由独立认证流程承载。
 
 凭据、供应商定义、模型参数覆盖、Pi 默认模型与压缩预算、对话页展示偏好及子代理模型策略分别由各自数据所有者读写；页面聚合入口不代表它们共享存储。SDK 会话执行及资源重载由会话模块处理，SDK 安装由更新模块处理。
 
@@ -40,7 +40,7 @@
 | `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑抽屉，保存期间禁止关闭，放弃未保存改动在抽屉内确认 |
 | `src/renderer/src/providers/components/ModelInspector.vue` | 单模型目录信息、本地运行参数、默认思考档位与对话页显示状态的检视入口；思考选项直接显示 Pi 英文档位标识 |
 | `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 供应商凭据、端点摘要、自定义定义入口与只读扩展状态 |
-| `src/renderer/src/providers/components/SubagentModelPolicySection.vue` | 子代理模型及思考程度的 Desktop 偏好设置，支持默认值和任务类型覆盖 |
+| `src/renderer/src/providers/components/SubagentModelPolicySection.vue` | 子代理模型及思考程度的 Desktop 偏好设置，只保存默认值 |
 | `src/renderer/src/providers/components/ProviderFirstModelPicker.vue` | 先选供应商再搜索模型的子代理模型选择器；扩展独有供应商显示为不可用 |
 | `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换、候选项独立设为默认，以及新会话草稿下的 Antigravity 入口与未就绪状态展示 |
 | `src/renderer/src/providers/stores/antigravity.ts` | 受插件停用快照与平台门控的 Antigravity ACP 就绪状态、模型与思考档位清单及账户额度状态管理 |
@@ -75,7 +75,7 @@
 | 逐模型默认思考档位 | 单模型检视栏「默认思考设置」→ model-tuning Store → pi-settings 服务 → IPC → PiSettingsManager | agent 目录 `settings.json` 的 `modelThinkingLevels`；按 `provider/modelId` 保存，不写当前会话档位或子代理策略 |
 | 当前模型 | 选择器 → Runtime 命令 → 主进程 → 已绑定 SDK 会话 | 当前会话状态，不等同于写默认模型 |
 | 显示／隐藏 | 模型目录行开关 → Runtime Store → preferences 服务／管理器 | Desktop 配置的隐藏模型列表 |
-| 子代理模型策略 | 模型页策略区 → preferences 服务／管理器；新建或重载会话时由 SessionManager 随 SDK 目标下发给委派扩展 | Desktop 配置分别保存模型和思考程度的默认值与任务覆盖；模型候选的可用档位来自模型目录 |
+| 子代理模型策略 | 模型页策略区 → preferences 服务／管理器；新建或重载会话时由 SessionManager 随 SDK 目标下发给委派扩展 | Desktop 配置分别保存模型和思考程度的默认值；模型候选的可用档位来自模型目录 |
 | 刷新模型目录 | 供应商设置抽屉 → auth Store／服务 → IPC → AuthManager → 辅助进程 → 官方 SDK | agent 目录 `models-store.json`；更新后清理主进程资源预读缓存 |
 
 ## 生命周期与安全边界

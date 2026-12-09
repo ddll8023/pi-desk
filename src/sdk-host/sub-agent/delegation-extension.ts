@@ -2,7 +2,7 @@
  * 子代理委派工具：把一次调查／调研／审查／文档修改交给独立 Pi 子进程执行，返回结构化结果。
  *
  * 隔离方式：独立进程 + `--tools` 白名单 + 不携带父会话历史；子进程只看得到传入的任务说明与项目文件。
- * 模型依次取任务覆盖、子代理默认模型和当前会话模型。思考程度独立取任务覆盖或子代理默认档位；有明确档位时通过 `--thinking` 传给子进程。
+ * 模型取子代理默认模型，未设置时用当前会话模型。思考程度独立取子代理默认档位；有明确档位时通过 `--thinking` 传给子进程。
  * 文档任务额外受限：写入范围由宿主注入的守卫扩展按绝对路径强制执行，越界写入被阻断。
  * 不下发 bash，子进程没有本工具因而不能再委派。
  * 工具边界由进程参数强制，不是提示词劝阻；但子进程仍能读取项目内文件，不构成文件系统隔离。
@@ -375,7 +375,16 @@ function readAssistantText(message: unknown): string | null {
   return parts.join('')
 }
 
-/** 供应商用量；未报告时返回 null，不把缺失当成 0。 */
+/** 未上报时的用量：三段都未知，展示层据此隐藏而不写 0。 */
+function emptyUsage(): TraceUsage {
+  return { inputTokens: null, outputTokens: null, totalTokens: null }
+}
+
+/**
+ * 供应商用量；未报告时返回 null，不把缺失当成 0。
+ * Pi 的 JSONL 事件里，流式助手消息在供应商尚未上报用量时 `usage` 三段全零
+ * （`totalTokens` 也是 0），那不是一次真实消耗，只能当未知。
+ */
 function readUsage(value: unknown): TraceUsage | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
@@ -383,7 +392,19 @@ function readUsage(value: unknown): TraceUsage | null {
   const output = typeof record.output === 'number' && isCount(record.output) ? record.output : null
   const total = typeof record.totalTokens === 'number' && isCount(record.totalTokens) ? record.totalTokens : null
   if (input === null && output === null && total === null) return null
+  if ((input ?? 0) === 0 && (output ?? 0) === 0 && (total ?? 0) === 0) return null
   return { inputTokens: input, outputTokens: output, totalTokens: total }
+}
+
+/** 多段用量求和：某段缺失时按另一段计，两侧都缺失才保持 null。 */
+function addUsage(base: TraceUsage, extra: TraceUsage): TraceUsage {
+  const sum = (left: number | null, right: number | null): number | null =>
+    left === null && right === null ? null : (left ?? 0) + (right ?? 0)
+  return {
+    inputTokens: sum(base.inputTokens, extra.inputTokens),
+    outputTokens: sum(base.outputTokens, extra.outputTokens),
+    totalTokens: sum(base.totalTokens, extra.totalTokens)
+  }
 }
 
 /**
@@ -400,7 +421,10 @@ class AgentTrace {
   private readonly transcriptTools = new Map<string, TraceTranscriptTool>()
   private transcriptTotal = 0
   private total = 0
-  private usage: TraceUsage = { inputTokens: null, outputTokens: null, totalTokens: null }
+  /** 已完成助手响应的用量累计：一次委派会跑多轮，只留最后一段会少算。 */
+  private settledUsage: TraceUsage = emptyUsage()
+  /** 当前轮的用量：供应商按轮报累计值，新一轮从零重新开始。 */
+  private liveUsage: TraceUsage = emptyUsage()
   private finalText: string | null = null
   private aborted = false
   /** 实际发生的写入目标（去重、有上限）；只记工具参数里的真实路径。 */
@@ -447,8 +471,9 @@ class AgentTrace {
       return
     }
     if (event.type === 'message_update') {
+      // 流式阶段的用量只覆盖当前轮；全零的占位值已在 readUsage 里被丢弃，不会覆盖已累计的量。
       const usage = readUsage(event.usage)
-      if (usage !== null) this.usage = usage
+      if (usage !== null) this.liveUsage = usage
       return
     }
     if (event.type === 'message_end') {
@@ -460,9 +485,16 @@ class AgentTrace {
           this.pushTranscript({ kind: 'assistant', text: text.trim().slice(0, TRANSCRIPT_TEXT_LIMIT) })
         }
       }
-      if (typeof event.message === 'object' && event.message !== null) {
-        const usage = readUsage((event.message as Record<string, unknown>).usage)
-        if (usage !== null) this.usage = usage
+      const message = event.message
+      if (typeof message === 'object' && message !== null && (message as Record<string, unknown>).role === 'assistant') {
+        // 一条助手消息就是一次模型调用：结束后并入累计。终态消息缺用量时退回该轮流式值，
+        // 避免把上一轮的值留到下一轮重复计入。
+        const reported = readUsage((message as Record<string, unknown>).usage)
+        const turnUsage = reported ?? this.liveUsage
+        if (turnUsage.inputTokens !== null || turnUsage.outputTokens !== null || turnUsage.totalTokens !== null) {
+          this.settledUsage = addUsage(this.settledUsage, turnUsage)
+        }
+        this.liveUsage = emptyUsage()
       }
       return
     }
@@ -484,8 +516,9 @@ class AgentTrace {
     return this.total
   }
 
+  /** 整个子代理运行的用量：已完成各轮之和加当前轮，未上报时三段仍为 null。 */
   get usageTotals(): TraceUsage {
-    return this.usage
+    return addUsage(this.settledUsage, this.liveUsage)
   }
 
   get wasAborted(): boolean {
@@ -527,7 +560,7 @@ class AgentTrace {
       activityTotal: this.total,
       transcript,
       transcriptTotal,
-      usage: this.usage,
+      usage: this.usageTotals,
       // 三项都截到契约上限：校验层超限就整份丢弃，不能指望它帮忙截断。
       summary: extra.summary === undefined || extra.summary === null ? null : extra.summary.slice(0, SUMMARY_LIMIT),
       errorCode: extra.errorCode === undefined || extra.errorCode === null ? null : extra.errorCode.slice(0, 64),
@@ -1044,8 +1077,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         const { spec, trace } = state
         const profile = TASK_PROFILES[spec.type]
         const taskStart = Date.now()
-        const taskOverride = config.modelPreference.taskOverrides[spec.type]
-        const selectedModel = taskOverride ?? config.modelPreference.defaultModel
+        const selectedModel = config.modelPreference.defaultModel
           ?? (ctx.model === undefined ? null : { provider: ctx.model.provider, modelId: ctx.model.id })
         if (selectedModel === null) {
           const message = '当前会话没有可继承的模型；请在模型设置中为子代理指定默认模型。'
@@ -1073,8 +1105,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         }
         const workerArgs = ['--mode', 'json', buildPrompt(skillBody, request), '--tools', profile.tools.join(','),
           '--provider', selectedModel.provider, '--model', selectedModel.modelId, ...ISOLATION_ARGS]
-        const thinkingLevel = config.modelPreference.taskThinkingOverrides[spec.type]
-          ?? config.modelPreference.defaultThinkingLevel
+        const thinkingLevel = config.modelPreference.defaultThinkingLevel
         if (thinkingLevel !== null) workerArgs.push('--thinking', thinkingLevel)
         // 调研的联网工具由产品 agent 目录中的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
         if (spec.type === 'research') {

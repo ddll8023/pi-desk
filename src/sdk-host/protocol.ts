@@ -20,11 +20,12 @@ import type {
 } from '../shared/runtime-api'
 
 /**
- * 版本 21 从会话目标移除了执行模式、专家与团队字段；协议字段有变更时同步递增版本。
+ * 版本 22 移除子代理策略里按任务类型的模型与思考覆盖；协议字段有变更时同步递增版本。
+ * 版本 21 从会话目标移除了执行模式、专家与团队字段。
  * 版本 20 把队列操作收敛到单一查询/重排帧；版本 19 增加运行中排队方式与队列读取帧；
  * 版本 18 在子代理策略中加入默认思考档位和任务覆盖；版本 17 引入子代理模型策略。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 21
+export const SDK_HOST_PROTOCOL_VERSION = 22
 /**
  * 队列撤回只回填文本：条数上限是产出端的宽松余量（宿主另按 QUEUE_DEPTH_MAX 收窄入队深度），
  * 单条上限与主进程 Prompt 字节上限同值，因此宿主产出的合法队列不会被这里判成越界帧。
@@ -65,7 +66,7 @@ export interface SdkSessionTarget {
   readonly sessionFile: string | null
   readonly fileStamp: string | null
   readonly trusted: boolean
-  /** 新建或重载本会话时固定的子代理模型、思考程度默认值及任务覆盖。 */
+  /** 新建或重载本会话时固定的子代理模型与思考程度默认值。 */
   readonly subAgentModelPreference: SubAgentModelPreference
   /** 主进程解析的任务执行根；仅为宿主内部启动参数，不接受页面直传。 */
   readonly worktreePath?: string | null

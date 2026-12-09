@@ -126,7 +126,7 @@ interface StoredConfig {
   readonly authDeviceId: string | null
   /** 对话页模型切换器里要隐藏的模型；缺失或非法时不做过滤。 */
   readonly hiddenModels: readonly ModelIdentity[]
-  /** 子代理模型和思考程度的默认值及任务覆盖；缺省时跟随当前会话模型，档位由 Pi 决定。 */
+  /** 子代理模型和思考程度的默认值；缺省时跟随当前会话模型，档位由 Pi 决定。 */
   readonly subAgentModelPreference: SubAgentModelPreference
   /** 快捷发送下拉里的短语；缺失、非法或规范化后为空时回落默认列表。 */
   readonly quickSendMessages: readonly string[]
@@ -178,25 +178,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 旧配置补齐思考策略后再校验，保留已保存的模型选择。 */
+/**
+ * 只挑当前契约里的两个字段再校验：旧配置里的按任务类型覆盖会被丢弃，
+ * 已保存的默认模型与档位仍然保留，不因多出未知字段整份回落默认。
+ */
 function sanitizeSubAgentModelPreference(value: unknown): SubAgentModelPreference {
   const candidate = isRecord(value) ? {
-    defaultThinkingLevel: DEFAULT_SUB_AGENT_MODEL_PREFERENCE.defaultThinkingLevel,
-    taskThinkingOverrides: DEFAULT_SUB_AGENT_MODEL_PREFERENCE.taskThinkingOverrides,
-    ...value
+    defaultModel: value.defaultModel ?? null,
+    defaultThinkingLevel: value.defaultThinkingLevel ?? null
   } : null
   const preference = isSubAgentModelPreference(candidate) ? candidate : DEFAULT_SUB_AGENT_MODEL_PREFERENCE
-  const { defaultModel, taskOverrides, defaultThinkingLevel, taskThinkingOverrides } = preference
   return {
-    defaultModel: defaultModel === null ? null : { ...defaultModel },
-    taskOverrides: {
-      query: taskOverrides.query === null ? null : { ...taskOverrides.query },
-      research: taskOverrides.research === null ? null : { ...taskOverrides.research },
-      review: taskOverrides.review === null ? null : { ...taskOverrides.review },
-      document: taskOverrides.document === null ? null : { ...taskOverrides.document }
-    },
-    defaultThinkingLevel,
-    taskThinkingOverrides: { ...taskThinkingOverrides }
+    defaultModel: preference.defaultModel === null ? null : { ...preference.defaultModel },
+    defaultThinkingLevel: preference.defaultThinkingLevel
   }
 }
 

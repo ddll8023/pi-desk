@@ -287,7 +287,7 @@ watch(() => props.document, doc => {
       </div>
     </div>
 
-    <aside v-if="selectedAnnotation && editorOpen && !preview && !listOpen" class="absolute z-20 overflow-auto rounded-lg border border-[var(--color-desk-border)] bg-[var(--color-desk-surface)] p-3 shadow-lg flex flex-col gap-2" :style="editorStyle" :aria-label="`编辑批注 ${selectedAnnotation.id}`" @keydown.esc.stop="editorOpen = false; stage?.focus()">
+    <aside v-if="selectedAnnotation && editorOpen && !preview && !listOpen" class="absolute z-20 overflow-auto browser-annotation-panel-scroll rounded-lg border border-[var(--color-desk-border)] bg-[var(--color-desk-surface)] p-3 shadow-lg flex flex-col gap-2" :style="editorStyle" :aria-label="`编辑批注 ${selectedAnnotation.id}`" @keydown.esc.stop="editorOpen = false; stage?.focus()">
       <div class="flex items-center justify-between gap-2">
         <label :for="`${controlId}-opinion`" class="text-xs font-medium">{{ selectedAnnotation.id }} · {{ selectedAnnotation.id === document.elementAnnotationId ? '网页元素' : selectedAnnotation.kind === 'point' ? '点标注' : '区域标注' }}</label>
         <AppButton :disabled="busy" aria-label="收起批注编辑框" @click="editorOpen = false; stage?.focus()">收起</AppButton>
@@ -299,7 +299,7 @@ watch(() => props.document, doc => {
       </div>
     </aside>
 
-    <aside v-if="listOpen && !preview" class="absolute z-20 right-3 top-16 w-80 max-w-[calc(100%_-_24px)] max-h-[calc(100%_-_80px)] overflow-auto rounded-lg border border-[var(--color-desk-border)] bg-[var(--color-desk-surface)] p-3 shadow-lg flex flex-col gap-2" aria-label="批注列表" @keydown.esc.stop="listOpen = false">
+    <aside v-if="listOpen && !preview" class="absolute z-20 right-3 top-16 w-80 max-w-[calc(100%_-_24px)] max-h-[calc(100%_-_80px)] overflow-auto browser-annotation-panel-scroll rounded-lg border border-[var(--color-desk-border)] bg-[var(--color-desk-surface)] p-3 shadow-lg flex flex-col gap-2" aria-label="批注列表" @keydown.esc.stop="listOpen = false">
       <div class="flex items-center justify-between"><h3 class="text-xs font-medium">批注列表</h3><AppButton @click="listOpen = false">收起</AppButton></div>
       <p v-if="document.annotations.length === 0" class="text-xs text-[var(--color-desk-ink-muted)]">点击画面或拖出区域，添加批注。</p>
       <AppButton v-for="item in document.annotations" :key="item.id" class="text-left" @click="selectAnnotation(item.id, true)"><span class="block truncate">{{ item.id }} · {{ item.text || '未填写意见' }}</span></AppButton>
@@ -311,7 +311,7 @@ watch(() => props.document, doc => {
       </details>
     </aside>
 
-    <aside v-if="preview" class="absolute z-30 right-3 top-16 w-96 max-w-[calc(100%_-_24px)] max-h-[calc(100%_-_80px)] overflow-auto rounded-lg border border-[var(--color-desk-border)] bg-[var(--color-desk-surface)] p-3 shadow-lg flex flex-col gap-3" aria-label="交付预览" @keydown.esc.stop="!busy && (preview = false)">
+    <aside v-if="preview" class="absolute z-30 right-3 top-16 w-96 max-w-[calc(100%_-_24px)] max-h-[calc(100%_-_80px)] overflow-auto browser-annotation-panel-scroll rounded-lg border border-[var(--color-desk-border)] bg-[var(--color-desk-surface)] p-3 shadow-lg flex flex-col gap-3" aria-label="交付预览" @keydown.esc.stop="!busy && (preview = false)">
       <div class="flex items-center justify-between"><h3 class="text-sm font-medium">交给对话</h3><AppButton :disabled="busy" @click="preview = false">返回编辑</AppButton></div>
       <p class="text-xs text-[var(--color-desk-ink-muted)]">将附带当前固定画面和以下意见，不会自动发送。</p>
       <ol class="text-xs flex flex-col gap-2"><li v-for="item in document.annotations" :key="item.id" class="whitespace-pre-wrap break-words">{{ item.id }} · {{ item.text }}</li></ol>

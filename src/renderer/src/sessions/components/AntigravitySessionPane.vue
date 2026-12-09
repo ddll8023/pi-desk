@@ -210,7 +210,7 @@ async function changeThinking(thinkingLevel: string): Promise<void> {
 
 <template>
   <section class="flex min-h-0 flex-1 flex-col" aria-label="Antigravity 会话">
-    <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+    <div class="antigravity-session-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
       <article v-for="message in messages" :key="message.id" class="chat-column mx-auto pb-4">
         <h3 class="field-label">{{ message.role === 'user' ? '你' : 'Antigravity' }}</h3>
         <div v-for="block in message.blocks" :key="block.contentIndex">

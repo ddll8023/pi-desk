@@ -115,14 +115,7 @@ export async function setSubAgentModel(preference: SubAgentModelPreference): Pro
         provider: preference.defaultModel.provider,
         modelId: preference.defaultModel.modelId
       },
-      defaultThinkingLevel: preference.defaultThinkingLevel,
-      taskThinkingOverrides: { ...preference.taskThinkingOverrides },
-      taskOverrides: {
-        query: preference.taskOverrides.query === null ? null : { ...preference.taskOverrides.query },
-        research: preference.taskOverrides.research === null ? null : { ...preference.taskOverrides.research },
-        review: preference.taskOverrides.review === null ? null : { ...preference.taskOverrides.review },
-        document: preference.taskOverrides.document === null ? null : { ...preference.taskOverrides.document }
-      }
+      defaultThinkingLevel: preference.defaultThinkingLevel
     })
   } catch (error) {
     return callFailed(error)

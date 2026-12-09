@@ -35,7 +35,10 @@ export type SubAgentTranscriptItem =
     readonly durationMs: number | null
   }
 
-/** 用量口径：供应商未报告时各字段为 null，不以 0 表示确定没有消耗。 */
+/**
+ * 用量口径：数值是本次子代理运行的多轮合计（已完成轮累计 + 进行中轮的最新值），
+ * 不是最后一次模型调用。供应商未报告时各字段为 null，不以 0 表示确定没有消耗。
+ */
 export interface SubAgentUsage {
   readonly inputTokens: number | null
   readonly outputTokens: number | null
@@ -62,7 +65,7 @@ export interface SubAgentView {
   /** 真实活动总数；必须给出，缺失时视为载荷不合规。 */
   readonly activityTotal: number
   /**
-   * 对话时间线：assistant 叙述与工具调用按发生顺序交错，供弹窗按对话阅读。
+   * 对话时间线：assistant 叙述与工具调用按发生顺序交错，供弹窗按轮次分组展示。
    * 历史记录早于本字段，缺失时归一为空数组而不是判为不合规——旧会话必须仍能展示。
    */
   readonly transcript: readonly SubAgentTranscriptItem[]

@@ -1,5 +1,5 @@
 <!-- 子任务入口行：委派工具在 details.subAgents 里交付的执行快照；单项与批次共用同一张入口。
-     行内只给任务类型、目标、状态、调用数与耗时，点击后在弹窗里按对话阅读执行过程。
+     行内只给任务类型、目标、状态、调用数与耗时，点击后在弹窗里按轮次查看执行过程。
      状态与耗时都来自事件流投影，不从模型文字推断完成度，也不显示缺乏依据的进度百分比。 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
@@ -122,7 +122,7 @@ const batchElapsed = computed(() => {
 </template>
 
 <style scoped>
-/* 入口行：整行是按钮，点击后在弹窗里按对话读执行过程；行内不再就地展开内容。 */
+/* 入口行：整行是按钮，点击后在弹窗里按轮次查看执行过程；行内不再就地展开内容。 */
 .subagent-stack {
   display: flex;
   flex-direction: column;

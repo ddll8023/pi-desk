@@ -668,13 +668,13 @@
     flex-direction: column;
     flex: none;
   }
-/* 滚动区：头部留在上面不随内容滑动，摘要与分组在这里滚动；滚动不会带动画布。 */
+/* 滚动区：头部留在上面不随内容滑动，摘要与分组在这里滚动；滚动不会带动画布。
+   滚动条视觉走 ui.css 的统一细滚动条规则；这里不能写 scrollbar-width，非 auto 的值会压掉 ::-webkit-scrollbar。 */
 .sa-body {
     min-height: 0;
     flex: 1;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
   }
 /* 面板头部：状态图标、状态文字与更新时间一行，收起按钮贴右；这里是会话级状态的唯一入口。 */
 .sa-head {
