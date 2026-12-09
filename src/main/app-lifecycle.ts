@@ -22,7 +22,9 @@ import {
   piAgentUpdater,
   preferencesManager,
   projectDirectoryWatcher,
+  projectManager,
   sdkRuntime,
+  trustManager,
   terminals,
   updateChecker,
   windowState,
@@ -48,6 +50,8 @@ import { registerSessionHandlers, registerSessionRunHandlers } from './sessions/
 import { cleanupLegacyExpertData } from './agent-home/legacy-expert-cleanup'
 import { registerExtensionUiHandlers } from './sessions/extension-ui-ipc'
 import { registerRuntimeHandlers } from './sessions/runtime-ipc'
+import { registerAgySessionHandlers, shutdownAgySessions } from './providers/antigravity/session-ipc'
+import { AgySessionRuntime } from './providers/antigravity/session-runtime'
 import { registerResourceHandlers } from './resources/ipc'
 import { registerTrustHandlers } from './trust/ipc'
 import { registerPreferencesHandlers } from './preferences/ipc'
@@ -164,6 +168,7 @@ export function registerLifecycle(): void {
     })
     // 退出意图立即阻止恢复，不等其他关闭链结束后才停止重建。
     sdkRuntime.beginShutdown()
+    const agyShutdown = shutdownAgySessions()
     // 全部宿主关闭与其他关闭链并行开始，不因其它链的失败而遗留仍受管的 SDK 进程。
     const sdkShutdown = sdkRuntime.shutdown().catch(() => {
       console.error('SDK 宿主未确认退出，应用按关闭预算退出。')
@@ -178,7 +183,7 @@ export function registerLifecycle(): void {
       await Promise.race([windowState.flush(), wait(WINDOW_STATE_FLUSH_MS)])
       // 认证辅助进程没有自己的业务状态，只按关闭链终止。
       await Promise.race([authManager.stop(), wait(QUIT_DEADLINE_MS)])
-      await Promise.race([Promise.all([sdkShutdown, lanShutdown]), wait(QUIT_DEADLINE_MS)])
+      await Promise.race([Promise.all([sdkShutdown, lanShutdown, agyShutdown]), wait(QUIT_DEADLINE_MS)])
       app.exit(0)
     })()
   })
@@ -195,6 +200,8 @@ export async function startApplication(): Promise<void> {
   registerAppInfoHandler(pageUrl)
   registerOpenExternalUrlHandler(pageUrl)
   registerRuntimeHandlers(pageUrl)
+  // 阶段 3 接入受信 CLI 路径来源；此前通道不能启动进程。
+  registerAgySessionHandlers(pageUrl, new AgySessionRuntime({ projects: projectManager, trust: trustManager }, () => undefined))
   registerResourceHandlers(pageUrl)
   registerExtensionUiHandlers(pageUrl)
   registerProjectHandlers(pageUrl)

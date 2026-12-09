@@ -67,12 +67,18 @@ export async function launchWindowsAgy(target: WindowsAgyTarget, signal?: AbortS
         signal?.removeEventListener('abort', stop)
         done(code)
       }))
-      child.on('error', () => resolve({ ok: false, reason: signal?.aborted ? 'cancelled' : 'start-failed' }))
+      child.on('error', () => {
+        void exited.then(() => resolve({ ok: false, reason: signal?.aborted ? 'cancelled' : 'start-failed' }))
+      })
       for (const stream of [stdin, stdout, stderr]) stream.on('error', stop)
       signal?.addEventListener('abort', stop, { once: true })
       if (signal?.aborted) stop()
       child.once('spawn', () => {
-        if (signal?.aborted) { stop(); resolve({ ok: false, reason: 'cancelled' }); return }
+        if (signal?.aborted) {
+          stop()
+          void exited.then(() => resolve({ ok: false, reason: 'cancelled' }))
+          return
+        }
         resolve({ ok: true, projectPath, stdin, stdout, stderr, exited, stop })
       })
     })

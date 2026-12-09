@@ -14,6 +14,8 @@
  * 不暴露 Electron、任意 channel 或系统能力；沙箱不能 require 拆分模块，构建侧保持单产物。
  */
 import { contextBridge } from 'electron'
+import type { AgySessionApi } from '../shared/antigravity-session-api'
+import { agySessionApi } from './antigravity-session'
 import type { DesktopApi } from '../shared/desktop-api'
 import type { BrowserCaptureApi } from '../shared/browser-api'
 import { browserApi } from './browser'
@@ -59,7 +61,7 @@ import { agentHomeApi } from './agent-home'
 import { pluginsApi } from './plugins'
 
 /** 合并后的桥接对象：各域键互不重叠，平铺后仍是页面看到的同一份 `DesktopApi` 契约。 */
-const desktop: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi = {
+const desktop: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & AgySessionApi = {
   ...desktopApi,
   ...browserApi,
   ...projectsApi,
@@ -78,7 +80,8 @@ const desktop: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & Projec
   ...memoryApi,
   ...usageStatsApi,
   ...agentHomeApi,
-  ...pluginsApi
+  ...pluginsApi,
+  ...agySessionApi
 }
 
 contextBridge.exposeInMainWorld('desktop', desktop)

@@ -12,6 +12,8 @@ interface Options {
   readonly signal?: AbortSignal
   readonly approveOnce?: (permission: Permission, signal: AbortSignal) => Promise<boolean>
   readonly onUpdate?: (update: Record<string, unknown>) => void
+  readonly onClose?: (reason: CloseReason) => void
+  readonly onChildExitPending?: (exited: Promise<number | null>) => void
 }
 type Packet = Record<string, unknown>
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: NodeJS.Timeout }
@@ -37,12 +39,14 @@ const text = (value: unknown): value is string => typeof value === 'string' && v
 
 /**
  * @param target 官方 CLI 路径、项目路径及宿主授权服务。
- * @param options 连接取消信号、单次审批和流式更新回调；中止信号会关闭进程连接。
+ * @param options 连接取消信号、单次审批和流式更新回调；中止信号会关闭连接。
+ * `onClose` 通知握手成功后的连接关闭，不代表进程已退出；`onChildExitPending` 在握手前提供子进程退出回执。
  * @returns 握手成功时返回连接；失败时返回原因，确认未登录时附固定指引。连接请求以错误码区分关闭原因。
  */
 export async function connectWindowsAgy(target: WindowsAgyTarget, options: Options = {}) {
   const child = await launchWindowsAgy(target, options.signal)
   if (!child.ok) return child
+  options.onChildExitPending?.(child.exited)
   const pending = new Map<number, Pending>()
   const approvals = new Map<string | number, AbortController>()
   let nextId = 0
@@ -68,6 +72,7 @@ export async function connectWindowsAgy(target: WindowsAgyTarget, options: Optio
     }
     pending.clear()
     child.stop()
+    if (initialized) options.onClose?.(reason)
   }
   function send(packet: Packet): void {
     if (state.closeReason) return

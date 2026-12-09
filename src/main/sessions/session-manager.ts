@@ -52,6 +52,7 @@ import {
   readAntigravitySession,
   readAntigravitySessionHistory
 } from '../providers/antigravity/session-store'
+import { isAgySessionActive } from '../providers/antigravity/session-ipc'
 
 /** SDK 目标授权失败只返回分类，底层路径与配置异常不作为宿主通信载荷。 */
 export class SdkTargetFailure extends Error {
@@ -290,7 +291,7 @@ export class SessionManager {
     }
     // 历史由独立的读取接口提供，不创建工作区绑定或运行实例。
     if (request.sessionId !== null && await readAntigravitySession(projectPath, request.sessionId) !== null) {
-      throw new SessionFailure('SESSION_HISTORY_ONLY', 'Antigravity 接入已移除，仅可查看历史记录。')
+      throw new SessionFailure('SESSION_HISTORY_ONLY', '此 Antigravity 会话仅可查看历史记录。')
     }
     const workspace = await this.options.workspaces.resolveForSession(projectPath, request.sessionId, request.workspaceId)
     if (selection !== null) {
@@ -384,7 +385,12 @@ export class SessionManager {
       // 先判断是否为 Antigravity 独立会话
       const isAntigravity = await readAntigravitySession(projectPath, request.sessionId) !== null
       if (isAntigravity) {
-        await deleteAntigravitySession(projectPath, request.sessionId)
+        if (isAgySessionActive(request.sessionId)) {
+          throw new SessionFailure('SESSION_SWITCH_BLOCKED', '请先关闭 Antigravity 会话再删除历史。')
+        }
+        if (!await deleteAntigravitySession(projectPath, request.sessionId)) {
+          throw new SessionFailure('SESSION_NOT_FOUND', '当前项目下找不到该 Antigravity 会话。')
+        }
         const refreshed = await this.list(projectPath, request.listLimit)
         if (!refreshed.ok) throw new SessionFailure(refreshed.error.code, refreshed.error.message)
         return { ok: true, data: refreshed.data }

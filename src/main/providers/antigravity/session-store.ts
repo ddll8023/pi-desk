@@ -1,10 +1,10 @@
 /**
- * 旧 Antigravity 会话历史：按项目从 `<userData>/antigravity/sessions/<projectHash>/` 列出并读取旧记录，
- * 不创建会话、不更新历史，也不访问 Pi 会话目录。用户手动删除时将文件移入系统废纸篓。
+ * Antigravity 会话历史：新 ACP 记录与旧记录分目录保存，共用只读列表和历史投影。
+ * 不访问 Pi 会话目录；用户手动删除时将文件移入系统废纸篓。
  */
-import { createHash } from 'node:crypto'
-import { readdir, readFile, stat } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, readdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { app, shell } from 'electron'
 import type {
   HistoryData,
@@ -60,11 +60,24 @@ export function getAntigravityProjectSessionDir(projectPath: string): string {
   return join(getSessionsRoot(), projectStorageKey(projectPath))
 }
 
-function getSessionFilePath(projectPath: string, sessionId: string): string {
+function getAcpSessionDir(projectPath: string): string {
+  return join(app.getPath('userData'), 'antigravity', 'acp-sessions', projectStorageKey(projectPath))
+}
+
+function getSessionFilePath(projectPath: string, sessionId: string, acp = false): string {
   if (!SESSION_ID_PATTERN.test(sessionId)) {
     throw new Error('非法的 Antigravity 会话标识。')
   }
-  return join(getAntigravityProjectSessionDir(projectPath), `${sessionId}.json`)
+  return join(acp ? getAcpSessionDir(projectPath) : getAntigravityProjectSessionDir(projectPath), `${sessionId}.json`)
+}
+
+/** 通过同目录的临时文件发布快照，历史读取不会看到写到一半的记录。 */
+export async function writeAntigravityAcpSession(record: AntigravitySessionRecord): Promise<void> {
+  const path = getSessionFilePath(record.projectPath, record.sessionId, true)
+  await mkdir(dirname(path), { recursive: true })
+  const pending = `${path}.${randomUUID()}.pending`
+  await writeFile(pending, JSON.stringify(record), { encoding: 'utf8', flag: 'wx' })
+  await rename(pending, path)
 }
 
 function extractPreview(record: AntigravitySessionRecord): string | null {
@@ -79,16 +92,64 @@ function extractPreview(record: AntigravitySessionRecord): string | null {
   return null
 }
 
+function object(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function nullableText(value: unknown): boolean {
+  return value == null || typeof value === 'string'
+}
+
+function nullableNumber(value: unknown): boolean {
+  return value == null || (typeof value === 'number' && Number.isFinite(value))
+}
+
+function isStoredBlock(value: unknown): boolean {
+  if (!object(value)) return false
+  const image = value.image
+  return typeof value.contentIndex === 'number' && Number.isSafeInteger(value.contentIndex) && value.contentIndex >= 0
+    && (value.kind === 'text' || value.kind === 'thinking' || value.kind === 'toolcall')
+    && typeof value.text === 'string'
+    && (value.truncated === undefined || typeof value.truncated === 'boolean')
+    && (value.notice === undefined || typeof value.notice === 'boolean')
+    && nullableText(value.toolCallId) && nullableText(value.toolName)
+    && (image == null || (object(image) && typeof image.dataUrl === 'string'
+      && typeof image.mimeType === 'string' && typeof image.bytes === 'number' && Number.isFinite(image.bytes)))
+}
+
+function isStoredMessage(value: unknown, role: 'user' | 'assistant'): boolean {
+  return object(value) && value.role === role && typeof value.id === 'string'
+    && nullableNumber(value.timestamp) && nullableText(value.errorMessage) && nullableText(value.stopReason)
+    && Array.isArray(value.blocks) && value.blocks.every(isStoredBlock)
+}
+
+function isStoredTool(value: unknown): boolean {
+  return object(value) && typeof value.toolCallId === 'string' && typeof value.toolName === 'string'
+    && (value.phase === 'running' || value.phase === 'succeeded' || value.phase === 'failed' || value.phase === 'unknown')
+    && nullableNumber(value.startedAt) && nullableNumber(value.endedAt)
+    && typeof value.text === 'string' && nullableText(value.argsText) && nullableText(value.outputPath)
+    && (value.nonTextParts === undefined || (Array.isArray(value.nonTextParts) && value.nonTextParts.every(part =>
+      object(part) && typeof part.type === 'string' && nullableText(part.mimeType) && nullableNumber(part.bytes))))
+    && (value.argsSummary == null || (Array.isArray(value.argsSummary) && value.argsSummary.every(entry =>
+      object(entry) && typeof entry.key === 'string' && object(entry.value))))
+    && (value.diff == null || (object(value.diff) && Array.isArray(value.diff.lines) && value.diff.lines.every(line =>
+      object(line) && typeof line.text === 'string' && nullableNumber(line.oldLine) && nullableNumber(line.newLine))))
+}
+
+function isStoredTurn(value: unknown): boolean {
+  return object(value) && typeof value.turnId === 'string' && isStoredMessage(value.userMessage, 'user')
+    && (value.assistantMessage === null || isStoredMessage(value.assistantMessage, 'assistant'))
+    && Array.isArray(value.tools) && value.tools.every(isStoredTool)
+}
+
 function isValidRecord(value: unknown): value is AntigravitySessionRecord {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
-  const record = value as Record<string, unknown>
-  return record.version === 1
-    && typeof record.sessionId === 'string'
-    && typeof record.projectPath === 'string'
-    && (record.acpSessionId === null || typeof record.acpSessionId === 'string')
-    && typeof record.createdAt === 'string'
-    && typeof record.updatedAt === 'number'
-    && Array.isArray(record.turns)
+  return object(value) && value.version === 1
+    && typeof value.sessionId === 'string' && SESSION_ID_PATTERN.test(value.sessionId)
+    && typeof value.projectPath === 'string'
+    && nullableText(value.acpSessionId)
+    && typeof value.createdAt === 'string'
+    && typeof value.updatedAt === 'number' && Number.isFinite(value.updatedAt)
+    && Array.isArray(value.turns) && value.turns.every(isStoredTurn)
 }
 
 export async function readAntigravitySession(
@@ -96,15 +157,16 @@ export async function readAntigravitySession(
   sessionId: string
 ): Promise<AntigravitySessionRecord | null> {
   if (!SESSION_ID_PATTERN.test(sessionId)) return null
-  const filePath = getSessionFilePath(projectPath, sessionId)
-  try {
-    const raw = await readFile(filePath, 'utf8')
-    const parsed: unknown = JSON.parse(raw)
-    if (!isValidRecord(parsed)) return null
-    return parsed
-  } catch {
-    return null
+  for (const acp of [true, false]) {
+    try {
+      const raw = await readFile(getSessionFilePath(projectPath, sessionId, acp), 'utf8')
+      const parsed: unknown = JSON.parse(raw)
+      if (isValidRecord(parsed) && parsed.sessionId === sessionId) return parsed
+    } catch {
+      // 新旧目录独立，任意一侧不存在都不阻止读取另一侧。
+    }
   }
+  return null
 }
 
 export async function listAntigravitySessions(
@@ -115,18 +177,15 @@ export async function listAntigravitySessions(
   readonly skipped: number
   readonly total: number
 }> {
-  const dir = getAntigravityProjectSessionDir(projectPath)
-  let entries: string[]
-  try {
-    entries = (await readdir(dir)).filter(name => name.endsWith('.json'))
-  } catch {
-    return { sessions: [], skipped: 0, total: 0 }
-  }
+  const dirs = [getAcpSessionDir(projectPath), getAntigravityProjectSessionDir(projectPath)]
+  const files = (await Promise.all(dirs.map(async dir => {
+    const names = await readdir(dir).catch(() => [])
+    return names.filter(name => name.endsWith('.json')).map(name => join(dir, name))
+  }))).flat()
 
   const statsList: { readonly filePath: string; readonly mtimeMs: number; readonly size: number }[] = []
   let skipped = 0
-  for (const name of entries) {
-    const filePath = join(dir, name)
+  for (const filePath of files) {
     try {
       const info = await stat(filePath)
       if (info.isFile()) {
@@ -167,14 +226,14 @@ export async function listAntigravitySessions(
 
 export async function deleteAntigravitySession(projectPath: string, sessionId: string): Promise<boolean> {
   if (!SESSION_ID_PATTERN.test(sessionId)) return false
-  const filePath = getSessionFilePath(projectPath, sessionId)
-  try {
-    await stat(filePath)
-  } catch {
-    return false
+  for (const acp of [true, false]) {
+    const filePath = getSessionFilePath(projectPath, sessionId, acp)
+    const info = await stat(filePath).catch(() => null)
+    if (!info?.isFile()) continue
+    await shell.trashItem(filePath)
+    return true
   }
-  await shell.trashItem(filePath)
-  return true
+  return false
 }
 
 export async function readAntigravitySessionHistory(

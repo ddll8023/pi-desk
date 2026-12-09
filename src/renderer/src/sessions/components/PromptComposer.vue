@@ -1768,7 +1768,7 @@ onMounted(() => {
 <template>
   <!-- 与画布同色（沉陷面由 .session-canvas 提供），输入坞靠描边与阴影浮起；不再用顶部分隔线切开两块。上下内距与消息列底部留白同节奏。 -->
   <p v-if="historyOnly" class="chat-column px-4 py-3 text-desk-muted" role="status">
-    Antigravity 接入已移除，仅可查看历史记录。
+    此 Antigravity 会话仅可查看历史记录。
   </p>
   <section v-else class="px-4 pt-3 pb-4 sm:px-6">
     <div class="chat-column mx-auto">
