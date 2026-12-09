@@ -14,7 +14,7 @@ type Connection = Extract<Awaited<ReturnType<typeof connectWindowsAgy>>, { ok: t
 type Owner = { readonly id: number; send(event: AgySessionEvent): void }
 type Approval = { answer(allow: boolean): void }
 type Session = {
-  id: string; owner: Owner; projectPath: string; createdAt: string; abort: AbortController
+  id: string; owner: Owner; projectPath: string; modelId: string | null; createdAt: string; abort: AbortController
   nativeId: string | null; connection?: Connection; turn?: Promise<AgySessionResult>
   active?: { id: string; answer: string; truncated: boolean; stopping: boolean }
   approvals: Map<string, Approval>; turns: AntigravityStoredTurn[]
@@ -32,13 +32,13 @@ export class AgySessionRuntime {
   private closing = false
 
   constructor(private readonly dependencies: Pick<WindowsAgyTarget, 'projects' | 'trust'>,
-    private readonly trustedCliPath: () => string | undefined) {}
+    private readonly trustedCliPath: () => Promise<string | undefined> | string | undefined) {}
 
   isActive(id: string): boolean { return this.sessions.has(id) }
 
   /** 路径只来自主进程注入；未接通来源时不尝试启动。 */
-  open(owner: Owner, projectPath: string): Promise<AgySessionResult> {
-    const opening = this.openSession(owner, projectPath)
+  open(owner: Owner, projectPath: string, modelId?: string): Promise<AgySessionResult> {
+    const opening = this.openSession(owner, projectPath, modelId)
     this.trackLifecycle(opening)
     return opening
   }
@@ -49,15 +49,16 @@ export class AgySessionRuntime {
     void operation.then(release, release)
   }
 
-  private async openSession(owner: Owner, projectPath: string): Promise<AgySessionResult> {
+  private async openSession(owner: Owner, projectPath: string, modelId?: string): Promise<AgySessionResult> {
     if (this.closing) return agyFailure('应用正在退出。')
     if (process.platform !== 'win32') return agyFailure('当前平台未接入 Antigravity ACP。')
-    const cliPath = this.trustedCliPath()
+    const cliPath = await this.trustedCliPath()
     if (!cliPath) return agyFailure('尚未接入受信的 Antigravity CLI 路径。')
     if ([...this.sessions.values()].some(session => session.owner.id === owner.id && !session.nativeId)) {
       return agyFailure('已有 Antigravity 会话正在创建。')
     }
-    const session: Session = { id: randomUUID(), owner, projectPath, createdAt: new Date().toISOString(),
+    const normalizedModelId = modelId && modelId !== 'default' ? modelId : null
+    const session: Session = { id: randomUUID(), owner, projectPath, modelId: normalizedModelId, createdAt: new Date().toISOString(),
       abort: new AbortController(), nativeId: null, approvals: new Map(), turns: [] }
     this.sessions.set(session.id, session)
     try {
@@ -77,6 +78,13 @@ export class AgySessionRuntime {
         return agyFailure('Antigravity 未建立有效会话。')
       }
       session.nativeId = created.sessionId
+      if (normalizedModelId) {
+        try {
+          await connection.request('session/set_model', { sessionId: created.sessionId, modelId: normalizedModelId })
+        } catch {
+          // 部分 CLI 版本仅在默认模型下工作或通过配置切换，不因 set_model 未实现而阻断新建。
+        }
+      }
       return ok(session.id)
     } catch (error) {
       return agyFailure(error instanceof Error && 'code' in error && error.code === 'authentication-required'
@@ -111,7 +119,7 @@ export class AgySessionRuntime {
       session.turns.push({ turnId: active.id, userMessage, assistantMessage, tools: [] })
       try {
         await writeAntigravityAcpSession({ version: 1, sessionId: id, projectPath: session.projectPath,
-          acpSessionId: null, createdAt: session.createdAt, updatedAt: Date.now(), modelId: null, thinkingLevel: null, turns: session.turns })
+          acpSessionId: null, createdAt: session.createdAt, updatedAt: Date.now(), modelId: session.modelId, thinkingLevel: null, turns: session.turns })
       } catch {
         return { ok: true, sessionId: id, historyWarning: '历史保存失败；当前会话仍显示已收到的内容。' }
       }

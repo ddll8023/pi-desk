@@ -42,9 +42,12 @@ const selectedLevel = computed(() => sessionViewStore.currentFirstSelection?.thi
 const currentLevel = computed(() => ready.value
   ? thinkingLevel.value
   : selectedLevel.value ?? runtimeStore.previewThinkingLevel(identity.value))
-/** 空草稿始终可见；首发档位失效后仍能在绑定态用实际可用档位更正。 */
-const visible = computed(() => props.newConversation || (ready.value
-  && (availableThinkingLevels.value.length > 1 || selectedLevel.value !== null)))
+/** 空草稿始终可见（选择 Antigravity 运行时除外）；首发档位失效后仍能在绑定态用实际可用档位更正。 */
+const visible = computed(() => {
+  if (props.newConversation && sessionViewStore.currentFirstSelection?.runtime === 'antigravity') return false
+  return props.newConversation || (ready.value
+    && (availableThinkingLevels.value.length > 1 || selectedLevel.value !== null))
+})
 const currentLabel = computed(() => {
   if (currentLevel.value !== null) return currentLevel.value
   if (!props.newConversation) return '思考'

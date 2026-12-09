@@ -1,8 +1,11 @@
 <!-- 输入坞内的模型胶囊：普通空标签与 `/new` 草稿使用模型目录预读，不把旧实例的模型用作新会话模型；未选项目时预读全局目录。
-     草稿选择只用于首发，绑定后仍可更正尚未发送的首发选择；通常切换只作用于当前会话，只有候选项里的「设为默认」才写 Pi 默认模型（settings.json）。候选项排除设置中隐藏的模型。 -->
+     草稿选择只用于首发，绑定后仍可更正尚未发送的首发选择；通常切换只作用于当前会话，只有候选项里的「设为默认」才写 Pi 默认模型（settings.json）。候选项排除设置中隐藏的模型。
+     新会话草稿在平台与插件可用时附加 Antigravity 分组，展示真实发现的模型或未就绪状态，不静默切回 Pi。 -->
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
+import type { AgyAvailabilityStatus } from '../../../../shared/antigravity-session-api'
+import { useAntigravityStore } from '../stores/antigravity'
 import { useProjectStore } from '../../projects/stores/project'
 import { useRuntimeStore } from '../../sessions/stores/runtime'
 import { runtimeStageText } from '../../sessions/runtime-stage-text'
@@ -19,6 +22,7 @@ const props = withDefaults(defineProps<{
 }>(), { newConversation: false, resetting: false })
 
 const runtimeStore = useRuntimeStore()
+const antigravityStore = useAntigravityStore()
 const sessionStore = useSessionStore()
 const sessionViewStore = useSessionViewStore()
 const projectStore = useProjectStore()
@@ -27,6 +31,35 @@ const {
   modelPreviewView, piDefaultModelView, piDefaultModelLoaded, piDefaultModel,
   availableModels, visibleModels: runtimeVisibleModels, hiddenModels
 } = storeToRefs(runtimeStore)
+const {
+  availability: agyAvailability,
+  enabled: agyEnabled,
+  loading: agyLoading,
+  models: agyModels,
+  ready: agyReady
+} = storeToRefs(antigravityStore)
+const agySelected = computed(() => props.newConversation && sessionViewStore.currentFirstSelection?.runtime === 'antigravity')
+const AGY_STATUS_VALUE = '__agy__:status'
+const AGY_LOADING_VALUE = '__agy__:loading'
+
+function agyStatusLabel(status: AgyAvailabilityStatus | undefined): string {
+  switch (status) {
+    case 'not-installed': return 'Antigravity 未安装'
+    case 'incompatible-version': return 'Antigravity 版本不兼容'
+    case 'authentication-required': return 'Antigravity 需要登录'
+    case 'probe-failed': return 'Antigravity 探测失败'
+    case 'unsupported-platform': return 'Antigravity 当前平台不支持'
+    case 'disabled': return 'Antigravity 已停用'
+    default: return 'Antigravity 未就绪'
+  }
+}
+
+onMounted(() => {
+  if (props.newConversation) void antigravityStore.refresh()
+})
+watch(() => props.newConversation, (isNew) => {
+  if (isNew) void antigravityStore.refresh()
+})
 const ready = computed(() => !props.newConversation && view.value.phase === 'ready')
 const canPrepare = computed(() => (
   props.newConversation || view.value.phase === 'idle' || view.value.phase === 'closed' || view.value.phase === 'failed'
@@ -79,6 +112,7 @@ const currentKey = computed(() => {
 })
 const firstModelSelection = computed(() => ready.value ? sessionViewStore.currentFirstSelection?.model ?? null : null)
 const optionKey = computed(() => {
+  if (agySelected.value && sessionViewStore.currentFirstSelection?.model === null) return AGY_STATUS_VALUE
   const selection = firstModelSelection.value
   return selection === null ? currentKey.value : modelKey(selection.provider, selection.modelId)
 })
@@ -87,6 +121,13 @@ const currentModel = computed(() => models.value.find(model => (
   model.provider === identity.value?.provider && model.id === identity.value?.modelId
 )) ?? null)
 const currentLabel = computed(() => {
+  if (agySelected.value) {
+    const selectedModel = sessionViewStore.currentFirstSelection?.model
+    if (selectedModel !== null && selectedModel !== undefined) {
+      return agyModels.value.find(model => model.id === selectedModel.modelId)?.name ?? selectedModel.modelId
+    }
+    return agyStatusLabel(agyAvailability.value?.status)
+  }
   if (!props.newConversation && view.value.phase === 'starting') {
     // 与状态胶囊、空态、输入坞同一份阶段映射。
     return runtimeStageText(view.value.startupStage).title
@@ -155,7 +196,35 @@ const groups = computed(() => {
     })
     providers.set(model.provider, options)
   }
-  return [...providers].map(([label, options]) => ({ label, options }))
+  const result = [...providers].map(([label, options]) => ({ label, options }))
+  if (props.newConversation && agyEnabled.value) {
+    const agyOptions: Option[] = []
+    if (agyLoading.value) {
+      agyOptions.push({
+        value: AGY_LOADING_VALUE,
+        label: '正在探测 Antigravity CLI…',
+        badge: 'A'
+      })
+    } else if (agyReady.value) {
+      for (const model of agyModels.value) {
+        agyOptions.push({
+          value: modelKey('antigravity', model.id),
+          label: model.name,
+          badge: 'A',
+          description: model.description
+        })
+      }
+    } else {
+      agyOptions.push({
+        value: AGY_STATUS_VALUE,
+        label: agyStatusLabel(agyAvailability.value?.status),
+        badge: 'A',
+        description: agyAvailability.value?.message ?? '请检查本机 Antigravity CLI 状态。'
+      })
+    }
+    result.push({ label: 'Antigravity', options: agyOptions })
+  }
+  return result
 })
 const capabilitiesError = computed(() => {
   if (capabilitiesView.value.phase === 'error') return capabilitiesView.value.error.message
@@ -169,6 +238,9 @@ const unavailableChoice = computed(() => canPrepare.value && preview.value !== n
   ))
   ? '设置的 Pi 默认模型当前不可用；请重新选择。' : null)
 const error = computed(() => {
+  if (agySelected.value && sessionViewStore.currentFirstSelection?.model === null) {
+    return agyAvailability.value?.message ?? 'Antigravity 当前未就绪。'
+  }
   if (ready.value) {
     if (modelSwitchView.value.phase === 'error') return modelSwitchView.value.error.message
     // 模型列表读不出来时优先报它；Pi 默认模型保存失败放在其后，避免被能力错误盖掉。
@@ -243,16 +315,32 @@ const busy = computed(() => props.resetting || (ready.value && modelSwitchView.v
  */
 async function chooseModel(value: string): Promise<void> {
   if (disabledReason.value !== null) return
+  if (value === AGY_LOADING_VALUE) return
+  if (props.newConversation && value === AGY_STATUS_VALUE) {
+    sessionViewStore.updateFirstSelection({ runtime: 'antigravity', model: null, thinkingLevel: null })
+    return
+  }
+  if (props.newConversation && agyEnabled.value) {
+    const agyModel = agyModels.value.find(candidate => modelKey('antigravity', candidate.id) === value)
+    if (agyModel !== undefined) {
+      sessionViewStore.updateFirstSelection({
+        runtime: 'antigravity',
+        model: { provider: 'antigravity', modelId: agyModel.id },
+        thinkingLevel: null
+      })
+      return
+    }
+  }
   const model = models.value.find(candidate => modelKey(candidate.provider, candidate.id) === value)
   if (model === undefined) return
   const selection = { provider: model.provider, modelId: model.id }
   if (ready.value) {
     // 首发失败后允许用户更正选择；不能让重试重新应用已被替换的模型。
-    if (sessionViewStore.currentFirstSelection !== null) sessionViewStore.updateFirstSelection({ model: selection })
+    if (sessionViewStore.currentFirstSelection !== null) sessionViewStore.updateFirstSelection({ runtime: 'pi', model: selection })
     void runtimeStore.switchModel(model.provider, model.id)
     return
   }
-  sessionViewStore.updateFirstSelection({ model: selection })
+  sessionViewStore.updateFirstSelection({ runtime: 'pi', model: selection })
 }
 
 /**
@@ -295,11 +383,15 @@ onUnmounted(() => {
   if (noticeTimer !== null) clearTimeout(noticeTimer)
 })
 
-/** 手动刷新绕过预读缓存，并重新读取 Pi 默认模型以解除读写失败状态。 */
+/** 手动刷新绕过预读缓存，并重新读取 Pi 默认模型与 Antigravity 就绪状态以解除读写失败状态。 */
 function refreshModels(): void {
   if (sessionChanging.value || refreshDisabled.value) return
   if (canPrepare.value) {
-    void Promise.all([runtimeStore.refreshModelPreview(true), runtimeStore.loadPiDefaultModel(true)])
+    void Promise.all([
+      runtimeStore.refreshModelPreview(true),
+      runtimeStore.loadPiDefaultModel(true),
+      props.newConversation ? antigravityStore.refresh(true) : Promise.resolve()
+    ])
   } else if (canRetry.value) void runtimeStore.refreshCapabilities()
 }
 </script>

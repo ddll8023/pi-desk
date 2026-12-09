@@ -50,8 +50,7 @@ import { registerSessionHandlers, registerSessionRunHandlers } from './sessions/
 import { cleanupLegacyExpertData } from './agent-home/legacy-expert-cleanup'
 import { registerExtensionUiHandlers } from './sessions/extension-ui-ipc'
 import { registerRuntimeHandlers } from './sessions/runtime-ipc'
-import { registerAgySessionHandlers, shutdownAgySessions } from './providers/antigravity/session-ipc'
-import { AgySessionRuntime } from './providers/antigravity/session-runtime'
+import { shutdownAgySessions } from './providers/antigravity/session-ipc'
 import { registerResourceHandlers } from './resources/ipc'
 import { registerTrustHandlers } from './trust/ipc'
 import { registerPreferencesHandlers } from './preferences/ipc'
@@ -200,8 +199,6 @@ export async function startApplication(): Promise<void> {
   registerAppInfoHandler(pageUrl)
   registerOpenExternalUrlHandler(pageUrl)
   registerRuntimeHandlers(pageUrl)
-  // 阶段 3 接入受信 CLI 路径来源；此前通道不能启动进程。
-  registerAgySessionHandlers(pageUrl, new AgySessionRuntime({ projects: projectManager, trust: trustManager }, () => undefined))
   registerResourceHandlers(pageUrl)
   registerExtensionUiHandlers(pageUrl)
   registerProjectHandlers(pageUrl)

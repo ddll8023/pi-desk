@@ -1,8 +1,15 @@
-/** 仅桥接 Antigravity 会话命令和定向事件，不暴露通用 IPC。 */
+/** 仅桥接 Antigravity 会话命令、探测和定向事件，不暴露通用 IPC。 */
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
-import { AGY_SESSION_COMMAND, AGY_SESSION_EVENT, type AgySessionApi, type AgySessionEvent } from '../shared/antigravity-session-api'
+import {
+  AGY_PROBE,
+  AGY_SESSION_COMMAND,
+  AGY_SESSION_EVENT,
+  type AgySessionApi,
+  type AgySessionEvent
+} from '../shared/antigravity-session-api'
 
 export const agySessionApi: AgySessionApi = {
+  agyProbe: (force = false) => ipcRenderer.invoke(AGY_PROBE, force === true),
   agySessionCommand: command => ipcRenderer.invoke(AGY_SESSION_COMMAND, command),
   onAgySessionEvent(listener) {
     const receive = (_event: IpcRendererEvent, payload: AgySessionEvent): void => listener(payload)

@@ -6,7 +6,14 @@ import type { ProjectionMessage } from '../../../../shared/runtime-api'
 import AppButton from '../../ui/AppButton.vue'
 import MarkdownContent from '../../ui/MarkdownContent.vue'
 
-const props = defineProps<{ readonly projectPath: string }>()
+const props = withDefaults(defineProps<{
+  readonly projectPath: string
+  readonly initialPrompt?: string
+  readonly initialModelId?: string | null
+}>(), {
+  initialPrompt: '',
+  initialModelId: null
+})
 const api = window.desktop
 const draft = ref('')
 const error = ref('')
@@ -46,6 +53,10 @@ onMounted(() => {
       case 'closed': state.value = 'closed'; approvals.value = []; break
     }
   })
+  if (props.initialPrompt.trim()) {
+    draft.value = props.initialPrompt
+    void submit()
+  }
 })
 
 async function invoke(command: AgySessionCommand) {
@@ -67,7 +78,11 @@ async function submit(): Promise<void> {
   error.value = ''
   if (!sessionId.value) {
     state.value = 'opening'
-    const result = await invoke({ kind: 'open', projectPath: props.projectPath })
+    const result = await invoke({
+      kind: 'open',
+      projectPath: props.projectPath,
+      ...(props.initialModelId ? { modelId: props.initialModelId } : {})
+    })
     if (disposed) {
       if (result.ok) void invoke({ kind: 'close', sessionId: result.sessionId })
       return

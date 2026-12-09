@@ -90,12 +90,25 @@ interface NewChatState {
   readonly runId: number | null
 }
 
+/** Antigravity 独立会话的标签挂载状态。 */
+export interface AntigravityChatTab {
+  readonly key: string
+  readonly projectPath: string
+  readonly initialPrompt: string
+  readonly initialModelId: string | null
+}
+
 /** 标签绑定实际会话与实例；是否空白单独记录，不用列表刷新进度充当身份。 */
 interface ChatTabRecord {
   readonly readOnly?: true
   readonly sessionId: string | null
   readonly runId: number | null
   readonly hasMessages: boolean
+  readonly agySession?: {
+    readonly projectPath: string
+    readonly initialPrompt: string
+    readonly initialModelId: string | null
+  }
 }
 
 /** 标签的展示模型：标题与提示都已解析，标签条只负责渲染与派发意图。 */
@@ -203,9 +216,30 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   const isUnboundChatDraft = computed(() => {
     const tabKey = activeTab.value
     const record = tabKey === null ? undefined : chatTabs.value[tabKey]
-    return record !== undefined && record.sessionId === null && record.runId === null && !record.hasMessages
+    return record !== undefined && record.sessionId === null && record.runId === null && !record.hasMessages && record.agySession === undefined
   })
   const isNewConversationDraft = computed(() => isChatNewDraft.value || isUnboundChatDraft.value)
+
+  /** 当前活动对话标签是否为 Antigravity 独立会话。 */
+  const isChatAntigravity = computed(() => {
+    const tabKey = activeTab.value
+    return tabKey !== null && isChatKey(tabKey) && chatTabs.value[tabKey]?.agySession !== undefined
+  })
+
+  /** 当前项目已激活的 Antigravity 独立会话标签列表；用于保活挂载、切换隐藏不中断连接。 */
+  const mountedAntigravityTabs = computed<readonly AntigravityChatTab[]>(() => {
+    const projectPath = currentProjectPath.value
+    if (projectPath === null) return []
+    const result: AntigravityChatTab[] = []
+    for (const key of projectKeys.value) {
+      if (!isChatKey(key)) continue
+      const agy = chatTabs.value[key]?.agySession
+      if (agy !== undefined && agy.projectPath === projectPath) {
+        result.push({ key, ...agy })
+      }
+    }
+    return result
+  })
 
   /** 首发选择键跨绑定保持稳定；已有正式消息或换了原位草稿后不再读取旧选择。 */
   const firstPromptSelectionKey = computed(() => {
@@ -239,7 +273,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   })
 
   const isChatReady = computed(() => {
-    if (isChatNewDraft.value || isChatHistoryOnly.value) return false
+    if (isChatNewDraft.value || isChatHistoryOnly.value || isChatAntigravity.value) return false
     const key = activeTab.value
     // 可见性不看 `projectStore.switching`：切换期间活动标签已指向目标项目，身份不匹配自然不显示，
     // 而拿切换状态当可见条件会让整块面板在切换途中被迫退回等待态。
@@ -773,6 +807,33 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     return true
   }
 
+  /** 将当前草稿标签转为 Antigravity 独立会话，不创建 Pi 运行实例。 */
+  function startAntigravityChat(
+    projectPath: string,
+    key: string,
+    initialPrompt: string,
+    initialModelId: string | null
+  ): boolean {
+    if (!hasChatTabKey(projectPath, key)) return false
+    const record = chatTabs.value[key]
+    if (record === undefined) return false
+    if (key in newChats.value) {
+      const rest = { ...newChats.value }
+      delete rest[key]
+      newChats.value = rest
+    }
+    chatTabs.value = {
+      ...chatTabs.value,
+      [key]: {
+        sessionId: null,
+        runId: null,
+        hasMessages: true,
+        agySession: { projectPath, initialPrompt, initialModelId }
+      }
+    }
+    return true
+  }
+
   /** 仅绑定打开请求事先固定的标签；过期响应保留原实例归属，但不抢占最新选择。 */
   function syncOpenTab(
     sessionId: string | null, projectPath: string, key: string, runId: number, activate: boolean
@@ -917,8 +978,10 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
       const record = chatTabs.value[key] ?? { sessionId: null, runId: null, hasMessages: false }
       const title = titleOfChat(projectPath, key, record)
       const newChat = newChats.value[key]
-      const detail = record.sessionId === null || newChat?.phase === 'closing' || newChat?.phase === 'draft' || newChat?.phase === 'binding'
-        ? '尚未落盘的新会话' : `会话 ${record.sessionId}`
+      const detail = record.agySession !== undefined
+        ? 'Antigravity 独立会话'
+        : record.sessionId === null || newChat?.phase === 'closing' || newChat?.phase === 'draft' || newChat?.phase === 'binding'
+          ? '尚未落盘的新会话' : `会话 ${record.sessionId}`
       return { id: key, kind: 'chat', title, tooltip: `${title}\n${detail}`, terminalStatus: null,
         unseenCompletion: unseenCompletions.value.has(key), dirty: false }
     }
@@ -1312,6 +1375,9 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     isChatReady,
     isChatLogPreview,
     isChatHistoryOnly,
+    isChatAntigravity,
+    mountedAntigravityTabs,
+    startAntigravityChat,
     isHistoryOnlyTab,
     markHistoryOnlyTab,
     isChatInteractive,

@@ -19,6 +19,10 @@ import { registerGitCleanupHandlers } from '../git/git-cleanup-ipc'
 import { registerLanRemoteHandlers } from '../lan-remote/ipc'
 import { registerMemoryHandlers } from '../memory/ipc'
 import { registerUsageStatsHandlers } from '../usage/ipc'
+import { projectManager, trustManager } from '../services'
+import { registerAgySessionHandlers } from '../providers/antigravity/session-ipc'
+import { AgySessionRuntime } from '../providers/antigravity/session-runtime'
+import { resolveTrustedWindowsAgyPath } from '../providers/antigravity/windows-discovery'
 import { markPluginAssembly, startupDisabledPlugins } from './plugin-gate'
 
 /**
@@ -94,6 +98,19 @@ export const BUILTIN_PLUGINS: readonly BuiltinPlugin[] = [
     summary: '输入坞 ＋ 菜单「常用消息」里的短语，点一下用该短语直接发送；短语随界面偏好保存。',
     dependencies: [],
     register: null
+  },
+  {
+    id: 'antigravity',
+    name: 'Antigravity (ACP)',
+    summary: '通过本机官方 agy CLI 接入 Antigravity 独立会话（当前仅支持 Windows）。停用后关闭新建入口，保留既有历史。',
+    dependencies: [],
+    register: (pageUrl) => {
+      if (process.platform !== 'win32') return
+      registerAgySessionHandlers(
+        pageUrl,
+        new AgySessionRuntime({ projects: projectManager, trust: trustManager }, () => resolveTrustedWindowsAgyPath())
+      )
+    }
   }
 ]
 
@@ -119,7 +136,9 @@ export function describeBuiltinPlugins(disabled: ReadonlySet<string>): PluginEnt
   return BUILTIN_PLUGINS.map((plugin) => {
     const enabled = !disabled.has(plugin.id)
     const missing = plugin.dependencies.find(dependency => disabled.has(dependency))
-    const activeNow = !startup.has(plugin.id) && !plugin.dependencies.some(dependency => startup.has(dependency))
+    const unsupportedPlatform = plugin.id === 'antigravity' && process.platform !== 'win32'
+    const activeNow = !unsupportedPlatform && !startup.has(plugin.id)
+      && !plugin.dependencies.some(dependency => startup.has(dependency))
     return {
       id: plugin.id,
       name: plugin.name,
@@ -131,7 +150,9 @@ export function describeBuiltinPlugins(disabled: ReadonlySet<string>): PluginEnt
       dependencies: [...plugin.dependencies],
       unavailableReason: enabled && missing !== undefined
         ? `依赖的「${nameOf(missing)}」已停用，重启后不会装配。`
-        : null
+        : enabled && unsupportedPlatform
+          ? '当前平台尚未接入 Antigravity ACP。'
+          : null
     }
   })
 }

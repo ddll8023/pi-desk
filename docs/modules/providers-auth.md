@@ -42,9 +42,10 @@
 | `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 供应商凭据、端点摘要、自定义定义入口与只读扩展状态 |
 | `src/renderer/src/providers/components/SubagentModelPolicySection.vue` | 子代理模型及思考程度的 Desktop 偏好设置，支持默认值和任务类型覆盖 |
 | `src/renderer/src/providers/components/ProviderFirstModelPicker.vue` | 先选供应商再搜索模型的子代理模型选择器；扩展独有供应商显示为不可用 |
-| `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换与候选项独立设为默认 |
+| `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换、候选项独立设为默认，以及新会话草稿下的 Antigravity 入口与未就绪状态展示 |
+| `src/renderer/src/providers/stores/antigravity.ts` | 受插件停用快照与平台门控的 Antigravity ACP 就绪状态与模型清单状态管理 |
 | `src/main/providers/antigravity/session-store.ts` | 新 ACP 记录与旧历史分目录保存，共用列表、只读回看与手动软删除；旧历史不写入 |
-| `src/main/providers/antigravity/` 下的 `windows-runtime.ts`、`windows-login.ts`、`acp-connection.ts` | Windows 在明确受信的已登记项目中启动官方 CLI，提供官方登录指引与 ACP 审批；工作目录不是沙箱。桌面桥接与正式入口状态见 [Antigravity ACP 接入设计](../Antigravity%20ACP%20接入设计.md) |
+| `src/main/providers/antigravity/` 下的 `windows-runtime.ts`、`windows-discovery.ts`、`windows-login.ts`、`acp-connection.ts`、`session-runtime.ts`、`session-ipc.ts` | Windows 在明确受信的已登记项目中启动官方 CLI，提供 `agy.exe` 路径发现与只读就绪探测、官方登录指引、ACP 审批及独立会话 IPC；工作目录不是沙箱。接入与边界见 [Antigravity ACP 接入设计](../Antigravity%20ACP%20接入设计.md) |
 
 认证 Store、模型页编排、服务及辅助入口已读；子组件和配置管理的关联按调用与契约定位。登录方法和供应商支持范围来自运行期 SDK，不在本文固定枚举。
 

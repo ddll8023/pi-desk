@@ -14,6 +14,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChatMessageList from '../../sessions/components/ChatMessageList.vue'
+import AntigravitySessionPane from '../../sessions/components/AntigravitySessionPane.vue'
 import SessionArtifactsRail from '../../sessions/components/SessionArtifactsRail.vue'
 import ExtensionNotificationBar from '../../sessions/components/ExtensionNotificationBar.vue'
 import FileEditorView from '../../editor/components/FileEditorView.vue'
@@ -102,8 +103,9 @@ const quickCommandError = computed(() => (
 
 /** 待发送输入也保持面板可见，不在首次启动的身份交接期间退回整页占位。 */
 const chatVisible = computed(() => (
-  workspaceTabsStore.isChatNewDraft || workspaceTabsStore.isChatReady || workspaceTabsStore.isChatLogPreview
-    || sessionViewStore.pendingPrompt !== null
+  !workspaceTabsStore.isChatAntigravity
+    && (workspaceTabsStore.isChatNewDraft || workspaceTabsStore.isChatReady || workspaceTabsStore.isChatLogPreview
+      || sessionViewStore.pendingPrompt !== null)
 ))
 /** 本地待发送内容可以先显示；原会话内容仍按身份或日志来源门禁。 */
 const chatContentHidden = computed(() => workspaceTabsStore.isChatNewDraft
@@ -312,7 +314,7 @@ function openCommandSettings(): void {
       <PromptComposer
         ref="composerRef"
         :focus-token="props.composerFocusToken"
-        :active="!settingsOpen && (workspaceTabsStore.isChatNewDraft || workspaceTabsStore.isChatReady)"
+        :active="!settingsOpen && !workspaceTabsStore.isChatAntigravity && (workspaceTabsStore.isChatNewDraft || workspaceTabsStore.isChatReady)"
       />
       <div v-for="widget in widgetsBelow" :key="widget.placement" class="px-4 py-2 sm:px-6">
         <pre class="chat-column mx-auto widget-block">{{ widget.lines.join('\n') }}</pre>
@@ -325,6 +327,22 @@ function openCommandSettings(): void {
           @toggle="preferencesStore.toggleArtifactsPanel(sessionViewStore.key)"
         />
       </div>
+    </div>
+
+    <!-- Antigravity 独立会话面板：按标签保活挂载，切换标签仅隐藏，不中断 ACP 连接。 -->
+    <div
+      v-for="agyTab in workspaceTabsStore.mountedAntigravityTabs"
+      :key="agyTab.key"
+      class="workspace-pane"
+      :class="{ 'is-hidden': workspaceTabsStore.activeTab !== agyTab.key }"
+      :inert="settingsOpen || workspaceTabsStore.activeTab !== agyTab.key"
+      :aria-hidden="settingsOpen || workspaceTabsStore.activeTab !== agyTab.key"
+    >
+      <AntigravitySessionPane
+        :project-path="agyTab.projectPath"
+        :initial-prompt="agyTab.initialPrompt"
+        :initial-model-id="agyTab.initialModelId"
+      />
     </div>
 
     <!-- 运行中终端跨项目保留视图；退出终端仅在查看时恢复画面，切走释放 xterm。 -->

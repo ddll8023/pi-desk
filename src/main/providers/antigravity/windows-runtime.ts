@@ -23,7 +23,7 @@ type WindowsAgyLaunch =
       readonly stdout: Readable; readonly stderr: Readable; readonly stop: () => void;
       readonly exited: Promise<number | null> }
 
-function isLocalAgyPath(path: string): boolean {
+export function isLocalAgyPath(path: string): boolean {
   return /^[a-z]:\\/i.test(path) && !/[\x00-\x1f\x7f:"]/u.test(path.slice(2)) &&
     win32.basename(path).toLowerCase() === 'agy.exe'
 }
