@@ -44,6 +44,7 @@
 | `src/renderer/src/providers/components/ProviderFirstModelPicker.vue` | 先选供应商再搜索模型的子代理模型选择器；扩展独有供应商显示为不可用 |
 | `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换与候选项独立设为默认 |
 | `src/main/providers/antigravity/session-store.ts` | `<userData>/antigravity/sessions/` 下旧 Antigravity 会话的列表、只读历史与手动软删除 |
+| `src/main/providers/antigravity/` 下的 `windows-runtime.ts`、`windows-login.ts`、`acp-connection.ts` | Windows 隔离启动、官方登录与 ACP 审批的宿主底座；尚未接入桌面会话或模型供应商入口，参见 [Antigravity ACP 接入设计](../Antigravity%20ACP%20接入设计.md) |
 
 认证 Store、模型页编排、服务及辅助入口已读；子组件和配置管理的关联按调用与契约定位。登录方法和供应商支持范围来自运行期 SDK，不在本文固定枚举。
 

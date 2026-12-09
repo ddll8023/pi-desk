@@ -150,7 +150,8 @@
 | `vite.sdk-host.config.ts` | SDK 宿主、CLI、版本检查、扩展更新、运行时安装五入口 → `out/sdk-host/` 下各自 ESM 产物 |
 | `vite.terminal-daemon.config.ts` | `src/terminal-daemon/index.ts` → `out/terminal-daemon/index.cjs`；原生 PTY 与终端依赖保留外部引用 |
 | `vite.lan-mobile.config.ts` | `src/lan-mobile/index.html` → `out/lan-mobile/`；手机网页产物，供手机访问的局域网 HTTP 服务读取 |
-| `electron-builder.yml` | 随包文件、图标、平台发行目标与输出目录；生产依赖随应用分发 |
+| `electron-builder.yml` | 随包文件、图标、平台发行目标与输出目录；生产依赖随应用分发，Antigravity 隔离启动器仅进入 Windows 包的资源目录 |
+| `scripts/build-antigravity-windows.cjs` | Windows 便携包构建前使用对应架构的 MSVC 与 Windows SDK 编译隔离启动器；不安装工具链，不分发 `agy` |
 | `scripts/start-dev.cmd` | 对应平台的开发启动包装 |
 | `scripts/start-dev.command` | macOS 开发启动包装，可在 Finder 双击运行 |
 | `scripts/package-win.cmd` | 对应平台的便携出包包装 |
