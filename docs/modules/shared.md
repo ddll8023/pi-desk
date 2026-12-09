@@ -159,7 +159,7 @@
 | `scripts/stage-agent-resources.mjs` | 将 `resources/agent/` 原样暂存到宿主产物旁并生成内容指纹清单 |
 | `scripts/sync-skill-setup.mjs` | 从维护电脑的全局规则生成 pi-skill-setup 的两份规则模板，并清理技能目录 `assets/` 名单外文件；`--check` 只比对不写 |
 | `scripts/fix-node-pty-permissions.mjs` | 修正 PTY 预编译助手执行权限，供开发与发行准备使用 |
-| `resources/agent/` | 门禁与子代理委派扩展、子代理规范文件的唯一维护源，构建时原样暂存进宿主产物（记忆是宿主内联实现，见 `src/sdk-host/memory/`） |
+| `resources/agent/` | 子代理委派扩展、子代理规范文件的唯一维护源，构建时原样暂存进宿主产物（记忆是宿主内联实现，见 `src/sdk-host/memory/`） |
 | `build/icon.svg` | 应用图标源 |
 | `build/icon.ico` | 预生成的发行图标资源 |
 | `licenses/emojibase-MIT.txt` | 对应第三方许可声明 |

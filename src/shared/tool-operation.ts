@@ -37,7 +37,6 @@ const DEFINITIONS: Readonly<Record<string, Definition>> = {
   bash: { kind: 'terminal', label: '执行命令' },
   shell: { kind: 'terminal', label: '执行命令' },
   terminal: { kind: 'terminal', label: '执行命令' },
-  skill_guard_select: { kind: 'control', label: '选择规范' },
   memory_status: { kind: 'control', label: '查询记忆状态' },
   memory_control: { kind: 'control', label: '控制记忆' },
   mcp_status: { kind: 'control', label: '查询 MCP 状态' },

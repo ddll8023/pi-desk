@@ -191,19 +191,6 @@ export function toolCallPreview(
   argsText: string | null
 ): string | null {
   const local = toolLocalName(toolName)
-  if (local === 'skill_guard_select' && argsText !== null) {
-    try {
-      const parsed: unknown = JSON.parse(argsText)
-      if (parsed && typeof parsed === 'object' && Array.isArray((parsed as Record<string, unknown>).skills)) {
-        const names = ((parsed as Record<string, unknown>).skills as readonly Record<string, unknown>[])
-          .map(s => String(s.name ?? ''))
-          .filter(Boolean)
-        if (names.length > 0) return clipPreview(`选择规范: ${names.join(', ')}`)
-      }
-    } catch {
-      // 忽略，走常规逻辑
-    }
-  }
 
   if (summary !== null && summary.length > 0) {
     const keys = Object.hasOwn(PREVIEW_ARG_KEYS, local) ? PREVIEW_ARG_KEYS[local] : undefined

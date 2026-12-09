@@ -798,7 +798,7 @@ export function isSessionActivity(value: unknown): value is SessionActivity {
       && typeof row.key === 'string' && typeof row.label === 'string' && isCount(row.reads) && isCount(row.writes)
       && optionalTurn(row.lastWriteTurn))
     && Array.isArray(value.skills) && value.skills.every(row => counted(row) && typeof row.name === 'string'
-      && ['command', 'file', 'host'].includes(String(row.source)) && (row.location === null || typeof row.location === 'string'))
+      && ['command'].includes(String(row.source)) && (row.location === null || typeof row.location === 'string'))
     && Array.isArray(value.mcp) && value.mcp.every(row => counted(row) && typeof row.server === 'string'
       && Array.isArray(row.tools) && row.tools.every(tool => counted(tool) && typeof tool.name === 'string'))
     && Array.isArray(value.plugins) && value.plugins.every(row => counted(row) && typeof row.toolName === 'string')

@@ -85,7 +85,7 @@
    - 设置页：`desktop:memory-profile-save` 把画像保存成「新增一条并替换旧 ID」，提交前剔除已不存在的来源记录并把条数随回执返回；`desktop:memory-style-save` 保存风格，名称不变时覆盖本条、改名时替换本条，被删掉的原句进入排除集合。两者与卡片候选共用同一把写入互斥，并在提交成功后递增配置版本推送宿主以失效旧会话缓存。
 6. 删除入口：会话内的 `memory_delete` 只接受 1..50 个真实记录 ID；工具先按 ID 取回原文，再用宿主原生确认框列出条数、类型、日期、主题与正文摘要，用户确认后才经服务器删除端点提交，拒绝或取消都不删除，宿主没有可写能力时连预览都不生成。服务器删除端点没有 dry-run，受影响关联与月摘要撤回只在删除回执里可见。
 
-7. 没有「应查未查」检测：模型是否调用记忆工具不受约束，也不因此阻断任何写操作。只读的记忆工具（`memory_status`、`memory_search`、`memory_rules`、`memory_read`、`memory_profiles`）与风格只读工具（`style_sample`、`style_list`、`style_read`）、轻量标注工具 `memory_reinforce`（只写库内去重事件）已加入门禁放行集合；写工具（`memory_save`、`memory_profile_save`、`style_save`）经写入闸门后直接提交，`memory_delete` 在闸门之后另有宿主确认。
+7. 没有「应查未查」检测：模型是否调用记忆工具不受约束，也不因此阻断任何写操作。只读的记忆工具（`memory_status`、`memory_search`、`memory_rules`、`memory_read`、`memory_profiles`）与风格只读工具（`style_sample`、`style_list`、`style_read`）、轻量标注工具 `memory_reinforce`（只写库内去重事件）不触发写入闸门；写工具（`memory_save`、`memory_profile_save`、`style_save`）经写入闸门后直接提交，`memory_delete` 在闸门之后另有宿主确认。
 8. 配置读取失败与用户主动关闭在会话内不可区分：两者都表现为 `disabled_by: "user"`，`/memory status` 不单独报告读取故障。
 9. 记录的项目归属由宿主按项目注册表解析后随保存写入，写入的是记录级字段而非新的段标记。项目 id 由项目名派生：固定命名空间加归一化名称（NFKC、去首尾空白、小写）取 UUIDv5，同一名称在任意机器与任意 userData 下一致。注册表变更后本模块读服务器注册表并只登记缺失项目（`POST /api/registry-entry`，按项目名派生 ID，不传 id；同名冲突视为已登记，失败只留 stderr）；服务器没有归属改判端点，项目改名后服务器库里旧 ID 的归属保持原样——按项目收窄的检索对改名前的旧记录失配，属已知限制。无项目归属即通用记忆，承载跨项目的方法与写法约定，未登记项目同样留空，读取与召回仍覆盖全库。
 10. 有用性标注独立于记忆正文：`memory_reinforce` 只经服务器标注端点写去重事件（主键为记录 ID + 会话哈希，每记录每会话一条），不写正文、词项，也不递增库版本。标注只影响 `memory_search` 与 `memory_rules` 的 BM25 排序乘子（有界封顶、按最近标注时间衰减，常量在引擎），不改变常驻注入资格；注入块头带真实记录 ID 供按 ID 标注，规则被替代后新版本从零积累标注，清空事件表即整体回滚。

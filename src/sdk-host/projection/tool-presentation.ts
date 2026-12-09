@@ -44,7 +44,6 @@ function fact(label: string, value: string): ToolPresentationFact {
 export function summarizeToolRequest(toolName: string, args: unknown): ToolRequestPresentation | null {
   if (!record(args)) return null
   const operation = getToolOperation(toolName)
-  const local = toolLocalName(toolName)
   const preferred = operation.kind.endsWith('-search') ? ['query', 'queries', 'pattern', 'claim', 'url', 'urls']
     : operation.kind === 'terminal' ? ['command']
       : ['path', 'file_path', 'findText', 'query', 'url', 'urls', 'ids', 'domain', 'action', 'name', 'ref', 'key']
@@ -62,11 +61,6 @@ export function summarizeToolRequest(toolName: string, args: unknown): ToolReque
         break
       }
     }
-  }
-  if (local === 'skill_guard_select' && Array.isArray(args.skills)) {
-    const names = args.skills.slice(0, LIMITS.items).flatMap(item => record(item) && typeof item.name === 'string' ? [item.name] : [])
-    subject = names.length > 0 ? names.join('、') : subject
-    truncated ||= args.skills.length > names.length
   }
   const facts: ToolPresentationFact[] = []
   const fields = [
@@ -284,7 +278,7 @@ export function summarizeToolResult(
   const local = toolLocalName(toolName)
   // 文件、网页正文与命令输出里的 JSON 不一定是工具协议，不能据其中的 ok/error 判定调用失败。
   const protocolText = operation.kind.endsWith('-search') || local.startsWith('memory_')
-    || ['skill_guard_select', 'mcp_status', 'mcp_connect', 'web_enable'].includes(local)
+    || ['mcp_status', 'mcp_connect', 'web_enable'].includes(local)
   const parsed = dataFromResult(result, text, protocolText)
   const envelope = record(parsed) ? parsed : null
   const value = envelope !== null && Object.hasOwn(envelope, 'data') ? envelope.data : parsed

@@ -38,13 +38,13 @@ function writeFile(root: string, name: string, text: string): void {
 }
 
 const BUNDLE_FILES: Readonly<Record<string, string>> = {
-  'extensions/skill-guard/index.ts': 'export const guard = 1\n',
+  'extensions/demo-extra/index.ts': 'export const extra = 1\n',
   'extensions/demo-extension/index.ts': 'export const demo = 1\n',
   'skills/demo-skill/SKILL.md': '# demo\n'
 }
 
 const BUNDLE_COMPONENTS = [
-  { id: 'skill-guard', entry: 'extensions/skill-guard/index.ts', files: ['extensions/skill-guard/index.ts'], requiredTools: ['skill_guard_select'] },
+  { id: 'demo-extra', entry: 'extensions/demo-extra/index.ts', files: ['extensions/demo-extra/index.ts'], requiredTools: ['demo_extra_tool'] },
   { id: 'demo-extension', entry: 'extensions/demo-extension/index.ts', files: ['extensions/demo-extension/index.ts'], requiredTools: ['demo_tool'] },
   { id: 'demo-skill', entry: 'skills/demo-skill/SKILL.md', files: ['skills/demo-skill/SKILL.md'] }
 ] as const
@@ -87,7 +87,7 @@ test('清单必须自带可复核的组件摘要', () => {
     assert.throws(() => readAgentResourceBundle(temp.dir), /组件摘要缺失/u)
 
     writeProductBundle(temp.dir, manifest => {
-      manifest.componentDigests = { 'skill-guard': 'a'.repeat(64), 'demo-extension': 'b'.repeat(64), 'demo-skill': 'c'.repeat(64) }
+      manifest.componentDigests = { 'demo-extra': 'a'.repeat(64), 'demo-extension': 'b'.repeat(64), 'demo-skill': 'c'.repeat(64) }
     })
     assert.throws(() => readAgentResourceBundle(temp.dir), /组件摘要与内容不一致/u)
 
@@ -95,7 +95,7 @@ test('清单必须自带可复核的组件摘要', () => {
     writeProductBundle(temp.dir, manifest => {
       const digests = manifest.componentDigests
       if (typeof digests === 'object' && digests !== null) {
-        manifest.componentDigests = { 'skill-guard': (digests as Record<string, string>)['skill-guard'] ?? '' }
+        manifest.componentDigests = { 'demo-extra': (digests as Record<string, string>)['demo-extra'] ?? '' }
       }
     })
     assert.throws(() => readAgentResourceBundle(temp.dir), /组件摘要与内容不一致/u)

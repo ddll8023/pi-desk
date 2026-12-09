@@ -1,18 +1,6 @@
 {
   "version": 1,
-  "extensions": [
-    {
-      "id": "skill-guard",
-      "entry": "extensions/skill-guard/index.ts",
-      "files": [
-        "extensions/skill-guard/index.ts",
-        "extensions/skill-guard/context.ts",
-        "extensions/skill-guard/references.ts",
-        "extensions/skill-guard/routing.ts"
-      ],
-      "requiredTools": ["skill_guard_select"]
-    }
-  ],
+  "extensions": [],
   "tools": [
     { "name": "read", "summary": "读取文件内容", "required": false },
     { "name": "write", "summary": "新建或覆盖文件", "required": false },
@@ -31,8 +19,7 @@
     { "name": "present_card", "summary": "提交会话内卡片（交付汇总、记忆候选）", "required": false },
     { "name": "todo_write", "summary": "提交本轮执行待办清单", "required": false },
     { "name": "codemode", "summary": "用脚本一次调用多个工具", "required": false },
-    { "name": "tool_search", "summary": "按意图搜索可用工具", "required": false },
-    { "name": "skill_guard_select", "summary": "登记本轮要遵循的技能与必读引用", "required": true }
+    { "name": "tool_search", "summary": "按意图搜索可用工具", "required": false }
   ],
   "skills": [
     {

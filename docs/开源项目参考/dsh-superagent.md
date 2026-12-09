@@ -110,7 +110,7 @@
 | --- | --- |
 | 受管终端面板与 PTY 守护 | 对方只有执行器内的 shell 工具与命令黑名单，没有用户终端；Shell 也不作为安全边界（官方称其为默认值而非边界） |
 | 记忆库与保存写入 | 对方有团队技能与提示词分段，但没有跨会话记忆库、检索引擎与写入闸门/提交回执通道（本项目见[记忆模块][p-memory]） |
-| 技能登记门禁 | 对方的技能只是随包提示与文件，没有“修改前校验收登正文”这类强制门禁（本项目见[技能门禁][p-skillguard]） |
+| 技能登记门禁 | 对方的技能只是随包提示与文件，没有“修改前校验收登正文”这类强制门禁（本项目该门禁已于 2026-12-09 移除） |
 | 桌面文件编辑器、Git 面板、局域网远程与手机端 | 对方不提供桌面外壳，界面只存在于 DSH Web 侧栏 |
 
 ### 对方独有
@@ -153,7 +153,7 @@
 
 ### 本项目事实出处
 
-- [会话模块][p-session]、[子代理模块][p-subagent]、[终端模块][p-terminal]、[项目与信任][p-trust]、[记忆模块][p-memory]、[技能门禁][p-skillguard]。
+- [会话模块][p-session]、[子代理模块][p-subagent]、[终端模块][p-terminal]、[项目与信任][p-trust]、[记忆模块][p-memory]。
 - [`src/sdk-host/session-runtime.ts`](../../src/sdk-host/session-runtime.ts)：`SdkSessionRuntime` 与扩展工厂装配。
 - [`src/sdk-host/sub-agent/delegation-extension.ts`](../../src/sdk-host/sub-agent/delegation-extension.ts)：`delegate_subagent` 的派发、白名单与批次并发。
 - [`src/main/trust/trust-manager.ts`](../../src/main/trust/trust-manager.ts)：`TrustManager` 的职责与沙箱排除边界。
@@ -181,4 +181,3 @@
 [p-terminal]: ../modules/terminal-commands.md
 [p-trust]: ../modules/projects-trust.md
 [p-memory]: ../modules/memory.md
-[p-skillguard]: ../modules/skill-guard.md

@@ -9,8 +9,8 @@
  *    摘要只给规模（路径超长）时回退到参数原文解析。失败的工具不计数——没读到、也没写成；
  *    累计器只收录成功完成的调用，不把进行中或未知结果冒充完成。
  *    写入事实另按轮归组（轮次取该轮用户消息的条目 ID），供回合头展示；只保留最近若干轮，每轮文件数也封顶。
- * 2. Skill：用户消息里 Pi 展开的 `/skill:<名称>` 块（显式调用），以及模型读取技能文件 `SKILL.md`
- *    的完整上下文证据，以及宿主注入的审计证据。三者分别标注，不把读取请求冒充加载。
+ * 2. Skill：只认用户消息里 Pi 展开的 `/skill:<名称>` 块（显式调用）；模型读取技能正文不算加载，
+ *    也不从工具调用或历史审计条目推断技能使用。
  * 3. MCP：`mcp__<服务器>__<工具>` 形式的工具名按服务器归并；三个 MCP 资源工具不属于任何具体服务器，
  *    单独归到一行，不猜测它们连的是哪个服务器。
  * 4. 插件：既不是内置工具、也不是 MCP 工具的工具名按扩展工具统计。投影里没有「工具属于哪个扩展文件」
@@ -76,7 +76,7 @@ const SOURCE_TOOL_KINDS: Readonly<Record<string, 'page' | 'search'>> = {
 }
 
 /** 活动折叠语义变化时递增；不与 SDK 版本或绑定代际混用。 */
-export const ACTIVITY_STATE_VERSION = 4
+export const ACTIVITY_STATE_VERSION = 5
 
 export interface ActivityCommandState {
   readonly id: string
@@ -110,8 +110,6 @@ export interface ActivityCheckpointState {
   readonly prefixHash: string
   readonly tools: readonly ActivityToolState[]
   readonly commands: readonly ActivityCommandState[]
-  readonly skills: readonly SessionSkillActivity[]
-  readonly evidence: readonly string[]
   readonly incomplete: boolean
   /** 已处理前缀末尾所在的轮次；恢复后继续追加条目时靠它把新调用归回正确轮次。 */
   readonly currentTurn: string | null
@@ -139,15 +137,14 @@ interface FileFact {
   readonly mode: 'read' | 'write'
 }
 
-/** 一条工具条目的贡献；`skill` 与文件事实并列，因为读 `SKILL.md` 同时是读文件与加载技能。 */
+/** 一条工具条目的贡献：文件、MCP 服务器与扩展工具各记一类，不推断技能加载。 */
 interface ToolFacts {
   readonly file: FileFact | null
-  readonly skill: { readonly name: string; readonly location: string | null } | null
   readonly mcp: { readonly server: string; readonly tool: string } | null
   readonly plugin: boolean
 }
 
-const NO_FACTS: ToolFacts = { file: null, skill: null, mcp: null, plugin: false }
+const NO_FACTS: ToolFacts = { file: null, mcp: null, plugin: false }
 
 interface FileBucket {
   readonly key: string
@@ -293,23 +290,17 @@ function factsOf(tool: ToolExecution): ToolFacts {
     const path = filePathOf(tool)
     if (path === null) return NO_FACTS
     const mode = READ_TOOLS.has(name) ? 'read' : 'write'
-    return {
-      file: { path, mode },
-      // 读取请求不证明正文完整加载；加载事实只由后面的有效上下文审计补入。
-      skill: null,
-      mcp: null,
-      plugin: false
-    }
+    return { file: { path, mode }, mcp: null, plugin: false }
   }
 
   const mcp = parseMcpToolName(name)
-  if (mcp !== null) return { file: null, skill: null, mcp, plugin: false }
+  if (mcp !== null) return { file: null, mcp, plugin: false }
   if (MCP_RESOURCE_TOOLS.has(name)) {
-    return { file: null, skill: null, mcp: { server: MCP_RESOURCE_LABEL, tool: name }, plugin: false }
+    return { file: null, mcp: { server: MCP_RESOURCE_LABEL, tool: name }, plugin: false }
   }
   if (BUILTIN_TOOLS.has(name)) return NO_FACTS
   // 既非内置也非 MCP：按扩展（插件）工具统计，只报工具名。
-  return { file: null, skill: null, mcp: null, plugin: true }
+  return { file: null, mcp: null, plugin: true }
 }
 
 /** 按次数与名称排序，次数相同按名称排，保证同一份投影每次给出相同顺序。 */
@@ -336,19 +327,19 @@ export function createSessionActivityCache(): SessionActivityCache {
       const sources: SessionSourceRef[] = []
       const sourceKeys = new Set<string>()
 
-      const addSkill = (name: string, source: SkillActivitySource, location: string | null): void => {
+      /** 当前只有命令来源：同一技能的重复显式调用累加次数。 */
+      const addSkill = (name: string, location: string | null): void => {
         if (name === '') return
-        const key = `${source}:${name}`
-        const existing = skills.get(key)
+        const existing = skills.get(name)
         if (existing === undefined) {
-          skills.set(key, { name, source, location, count: 1 })
+          skills.set(name, { name, source: 'command', location, count: 1 })
           return
         }
         existing.count += 1
       }
 
       // 命令事实只在原始用户条目进入分支时提取，不再反复构造并解析合成消息。
-      for (const command of commands) addSkill(command.name, 'command', command.location)
+      for (const command of commands) addSkill(command.name, command.location)
 
       const keptTools = new Map<string, { readonly source: ToolExecution; readonly facts: ToolFacts }>()
       for (const tool of tools) {
@@ -394,7 +385,6 @@ export function createSessionActivityCache(): SessionActivityCache {
             })
           }
         }
-        if (facts.skill !== null) addSkill(facts.skill.name, 'file', facts.skill.location)
         if (facts.mcp !== null) {
           const bucket = servers.get(facts.mcp.server) ?? { server: facts.mcp.server, tools: new Map(), count: 0 }
           bucket.count += 1
@@ -524,12 +514,10 @@ export class ActivityProjection {
   private currentTurn: string | null = null
   private liveTools = new Map<string, ToolExecution>()
   private commands: ActivityCommandState[] = []
-  private skills = new Map<string, SessionSkillActivity>()
   /** 会话级计划：跨轮保留，只由最近一次 `todo_write` 结果替换。 */
   private plan: SessionPlanList | null = null
   /** 工具调用 ID → 来源参数；与工具条目分存，不扩大工具展示对象。 */
   private sourceByTool = new Map<string, ActivitySourceArg>()
-  private evidence = new Set<string>()
   private cache = createSessionActivityCache()
   private incomplete = false
   private dirty = true
@@ -547,11 +535,9 @@ export class ActivityProjection {
       }
       this.currentTurn = state.currentTurn ?? null
       this.commands = state.commands.map(command => ({ ...command }))
-      this.skills = new Map(state.skills.map(skill => [`${skill.source}:${skill.name}:${skill.location}`, { ...skill }]))
       this.plan = state.plan ?? null
       this.sourceByTool = new Map(state.tools.flatMap(tool => (tool.sourceArg === undefined || tool.sourceArg === null
         ? [] : [[tool.toolCallId, tool.sourceArg] as const])))
-      this.evidence = new Set(state.evidence)
       this.incomplete = state.incomplete
       this.savedState = state
     } catch {
@@ -606,7 +592,6 @@ export class ActivityProjection {
     this.sessionId = sessionId
     for (const entry of branch.slice(this.prefixLength)) {
       if (entry.type === 'message') this.message(entry.id, entry.message)
-      if (entry.type === 'custom' && entry.customType === 'skill-guard') this.audit(entry.data)
       // 成员轮次是宿主观测事实：与工具结果同源同重建，不足以重建时丢弃而不是猜测。
       this.prefixHash = advanceActivityPrefix(this.prefixHash, entry)
       this.prefixLength += 1
@@ -624,7 +609,7 @@ export class ActivityProjection {
     const derived = this.cache.derive(this.commands, [...tools.values()].filter(tool => tool.phase === 'succeeded'),
       projectPath, toolCallId => this.turnByTool.get(toolCallId) ?? null,
       toolCallId => this.sourceByTool.get(toolCallId) ?? null)
-    const skills = [...derived.skills, ...this.skills.values()].sort(byCountThenName(item => item.name))
+    const skills = derived.skills
     this.view = { ...derived, skills, skillCount: skills.length,
       plan: this.plan,
       incomplete: this.incomplete,
@@ -646,8 +631,7 @@ export class ActivityProjection {
         turnEntryId: this.turnByTool.get(tool.toolCallId) ?? null,
         sourceArg: this.sourceByTool.get(tool.toolCallId) ?? null })),
       commands: this.commands.map(command => ({ ...command })),
-      skills: [...this.skills.values()].map(skill => ({ ...skill })),
-      evidence: [...this.evidence], incomplete: this.incomplete,
+      incomplete: this.incomplete,
       currentTurn: this.currentTurn,
       plan: this.plan
     }
@@ -659,9 +643,8 @@ export class ActivityProjection {
     this.prefixLength = 0
     this.prefixHash = EMPTY_ACTIVITY_PREFIX
     this.lastEntry = null
-    this.tools.clear(); this.liveTools.clear(); this.commands = []; this.skills.clear()
+    this.tools.clear(); this.liveTools.clear(); this.commands = []
     this.turnByTool.clear(); this.sourceByTool.clear(); this.currentTurn = null
-    this.evidence.clear()
     this.plan = null
     this.cache = createSessionActivityCache()
     this.incomplete = false
@@ -725,23 +708,5 @@ export class ActivityProjection {
     if (turn !== undefined && this.currentTurn !== null && turn !== this.currentTurn) return
     this.plan = { items: parsed.items, turnEntryId: turn ?? this.currentTurn }
     this.dirty = true
-  }
-
-  private audit(data: unknown): void {
-    if (!isRecord(data) || data.event !== 'context-loaded' || !Array.isArray(data.loaded)) return
-    for (const item of data.loaded) {
-      if (!isRecord(item) || item.kind === 'reference' || typeof item.name !== 'string' || typeof item.path !== 'string'
-        || typeof item.sha256 !== 'string' || !Array.isArray(item.via)) continue
-      if (item.source !== 'model-read' && item.source !== 'host-injected') continue
-      const source: SkillActivitySource = item.source === 'model-read' ? 'file' : 'host'
-      // 同一证据反复出现在context审计中只算一次；宿主注入按该轮运行去重。
-      const proof = JSON.stringify([source, item.path, item.sha256, source === 'host' ? data.runId : item.via])
-      if (this.evidence.has(proof)) continue
-      this.evidence.add(proof)
-      this.dirty = true
-      const key = `${source}:${item.name}:${item.path}`
-      const previous = this.skills.get(key)
-      this.skills.set(key, { name: item.name, source, location: item.path, count: (previous?.count ?? 0) + 1 })
-    }
   }
 }

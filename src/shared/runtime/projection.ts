@@ -336,8 +336,9 @@ export type ProjectionResult =
   | { readonly ok: true; readonly data: ProjectionSnapshot }
   | { readonly ok: false; readonly error: RuntimeError }
 
-/** 轻量会话活动契约；共享层不依赖宿主、SDK或渲染实现。 */
-export type SkillActivitySource = 'command' | 'file' | 'host'
+/** 轻量会话活动契约；共享层不依赖宿主、SDK或渲染实现。
+ * 技能活动来源只认用户显式调用的 `/skill:` 命令，不从文件读取或宿主审计推断。 */
+export type SkillActivitySource = 'command'
 export interface SessionFileActivity {
   readonly key: string
   readonly label: string

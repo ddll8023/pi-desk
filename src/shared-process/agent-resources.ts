@@ -20,7 +20,7 @@ export interface AgentToolDeclaration {
   readonly name: string
   /** 一句话用途；出现在能力候选列表里。 */
   readonly summary: string
-  /** 必需工具：任何范围都不得排除它，排除会造成技能门禁断裂。 */
+  /** 必需工具：任何范围都不得排除它，排除会让依赖它的扩展缺少注册工具。 */
   readonly required: boolean
 }
 
@@ -85,7 +85,7 @@ function fingerprint(path: string): string {
   return createHash('sha256').update(text).digest('hex')
 }
 
-/** 工具名允许下划线（`tool_search`、`skill_guard_select`），与组件 id 的连字符规则不同。 */
+/** 工具名允许下划线（`tool_search`、`delegate_subagent`），与组件 id 的连字符规则不同。 */
 const TOOL_NAME = /^[a-z][a-z0-9_]*$/
 /** 用途说明的上限：设置页一行候选放不下更长的文本，也避免清单变成文档。 */
 const MAX_TOOL_SUMMARY = 120
@@ -151,9 +151,9 @@ export function readAgentResourceBundle(directory: string): AgentResourceBundle 
     }
   }
   // 必要能力只覆盖随包扩展：记忆由产品内联实现随「记忆」插件装配，不是随包资源。
-  if (new Set(ids).size !== ids.length || extensions.some(item => item.requiredTools.length === 0)
-    || !extensions.some(item => item.id === 'skill-guard')) {
-    throw new Error('产品必要能力缺失或身份重复')
+  // 随包扩展可以为零；声明了扩展就必须声明它的必需工具，否则「必需」与加载校验会变成两套口径。
+  if (new Set(ids).size !== ids.length || extensions.some(item => item.requiredTools.length === 0)) {
+    throw new Error('产品资源身份重复或扩展未声明必需工具')
   }
   const fingerprints: Record<string, string> = {}
   const entries = Object.entries(raw.fingerprints)

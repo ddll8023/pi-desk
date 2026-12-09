@@ -30,3 +30,10 @@ test('名字里含同一串字符的其他包不误伤', () => {
   assert.equal(isRetiredExtension('npm:pi-agy-acp-extra'), false)
   assert.equal(isRetiredExtension('npm:pi-agy'), false)
 })
+
+test('已移除的 skill-guard 旧副本按路径退役，同串名不误伤', () => {
+  assert.equal(isRetiredExtension('/home/user/.pi/extensions/skill-guard'), true)
+  assert.equal(isRetiredExtension('C:\\Users\\me\\agent\\extensions\\skill-guard\\index.ts'), true)
+  assert.equal(isRetiredExtension('npm:my-skill-guard'), false)
+  assert.equal(isRetiredExtension('npm:skill-guard-extra'), false)
+})
