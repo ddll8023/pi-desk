@@ -11,9 +11,12 @@
  * 同一原因不重复报告。只有脚本自身崩溃才以非零退出码结束，由主进程转换为页面可见的失败。
  *
  * 参数：argv[2] 是当前项目路径（可为空）；argv[3] 是要更新的包声明原文（可为空，空表示全部）。
+ * 已退役的扩展包（见 `shared/retired-extensions.ts`）一律跳过：整批更新时不进目标列表，
+ * 显式指定时按失败返回，避免把已退役的接入重新装回磁盘。
  */
 import { DefaultPackageManager, SettingsManager, getAgentDir } from '@earendil-works/pi-coding-agent'
 import { PACKAGE_UPDATE_LINE_PREFIX } from '../../shared/updates-api'
+import { isRetiredExtension } from '../../shared/retired-extensions'
 import type {
   PackageUpdateFailure,
   PackageUpdateFailureReason,
@@ -76,6 +79,22 @@ async function main(): Promise<void> {
   const failed: PackageUpdateFailure[] = []
   /** 同一来源的同一原因只记一次：SDK 在批次失败时可能既发事件又抛出同一个原因。 */
   const recorded = new Set<string>()
+  /** 记一条失败；同一来源同一原因只留一条，返回值表示是否是新的一条。 */
+  const recordFailure = (target: string, message: string): boolean => {
+    const key = `${target}\u0000${message}`
+    if (recorded.has(key)) return false
+    recorded.add(key)
+    failed.push({ source: target, reason: classifyFailure(message), message })
+    return true
+  }
+
+  // 已退役的扩展包不再参与更新：整批更新时跳过，显式指定时直接拒绝，
+  // 避免更新动作把退役接入重新装回磁盘。判定与版本检查共用一份名单。
+  if (source !== '' && isRetiredExtension(source)) {
+    recordFailure(source, '该扩展已退役，桌面端不再更新。')
+    writeResult({ offline: false, updated: [], failed, error: null })
+    return
+  }
 
   try {
     const settingsManager = SettingsManager.create(cwd, agentDir)
@@ -91,14 +110,23 @@ async function main(): Promise<void> {
       writeLine({ kind: 'progress', ...progress })
       if (event.type === 'complete') updated.add(event.source)
       if (event.type !== 'error') return
-      const text = message ?? '更新失败，依赖命令没有给出原因。'
-      const key = `${event.source}\u0000${text}`
-      if (recorded.has(key)) return
-      recorded.add(key)
-      failed.push({ source: event.source, reason: classifyFailure(text), message: text })
+      recordFailure(event.source, message ?? '更新失败，依赖命令没有给出原因。')
     })
 
-    await packageManager.update(source === '' ? undefined : source)
+    // 整批更新时按来源逐个执行，以便跳过退役包；显式来源只跑那一条。
+    // 单条失败不中断其余来源，失败按来源逐条记进结论。
+    const targets = source === ''
+      ? packageManager.listConfiguredPackages()
+        .filter((entry) => !isRetiredExtension(entry.source, entry.installedPath))
+        .map((entry) => entry.source)
+      : [source]
+    for (const target of targets) {
+      try {
+        await packageManager.update(target)
+      } catch (error) {
+        recordFailure(target, describeError(error))
+      }
+    }
     writeResult({ offline: false, updated: [...updated], failed, error: null })
   } catch (error) {
     const message = describeError(error)

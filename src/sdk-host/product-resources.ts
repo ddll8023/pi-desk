@@ -20,6 +20,7 @@ import type {
 } from '@earendil-works/pi-coding-agent'
 import { RESOURCE_ISSUE_LIMIT, isResourceIssue } from '../shared/runtime-api'
 import type { ResourceIssue } from '../shared/runtime-api'
+import { isRetiredExtension } from '../shared/retired-extensions'
 // 快速模式剔除名单与设置页解释同源，避免两处各写一份技能名。
 import { FAST_MODE_BLOCKED_SKILLS } from '../shared/execution-mode-skills'
 import { collectSkillSources, isUnderSkillDirectory } from '../shared-process/skill-sources'
@@ -167,8 +168,8 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
   )
   for (const resource of resolved.extensions) {
     if (!resource.enabled) continue
-    // 阻止存量配置重新加载已退役的 Antigravity 扩展；不改写用户配置。
-    if (/(?:^|[\\/])pi-agy-acp(?:[\\/]|$)/i.test(resource.path)) {
+    // 阻止存量配置重新加载已退役的 Antigravity 扩展；判定与版本检查共用一份名单，不改写用户配置。
+    if (isRetiredExtension(resource.path)) {
       continue
     }
     // 产品件与内联例子不在发现结果里；其余都是用户自装的扩展与包，按原样显式加载。

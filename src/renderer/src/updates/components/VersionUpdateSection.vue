@@ -491,7 +491,7 @@ function toggleAutoUpdate(enabled: boolean): void {
         </p>
         <div id="settings-extensions-list" v-show="extensionsOpen">
           <p v-if="snapshot.extensions.length === 0" class="mt-2 text-2xs text-desk-muted">
-            {{ checkedAt === null ? '还没有检查结果；点「检查更新」读取。' : 'Pi 的 settings.json 里没有声明包。' }}
+            {{ checkedAt === null ? '还没有检查结果；点「检查更新」读取。' : '没有需要检查的 Pi 包。' }}
           </p>
           <ul v-else class="mt-2 space-y-1.5">
             <li v-for="entry in snapshot.extensions" :key="`${entry.scope}-${entry.source}`" class="list-card">

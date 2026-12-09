@@ -13,7 +13,8 @@
  * - `piAgent.version` 是 pi-desk 实际加载的那个 Pi agent SDK 版本（由应用自带的版本或运行时目录提供，
  *   取决于运行时指针）；`piAgent.runtimeVersion` 是指针指向的版本。两者只作信息展示，
  *   不作为用户待办、不参与启动弹窗。
- * - 扩展条目只统计 Pi 的包声明（settings.json 的 `packages`）；npm 源用版本号，git 源用提交短哈希，
+ * - 扩展条目只统计 Pi 的包声明（settings.json 的 `packages`），已退役的包（见 `retired-extensions.ts`）
+ *   除外：桌面端不加载它们，也不给出更新入口；npm 源用版本号，git 源用提交短哈希，
  *   local 源没有可比版本，只如实标注来源。
  */
 import type { DesktopErrorCode } from './desktop-api'

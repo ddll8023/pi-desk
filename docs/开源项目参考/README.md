@@ -40,6 +40,7 @@
 | ZCode | [zai-org/ZCode](https://github.com/zai-org/ZCode) | Z.ai 官方开源 coding agent harness（Apache-2.0），桌面/Web/CLI/TUI 四形态，GLM-5.3 官方宿主 | 会话、子代理、记忆、技能、MCP、用量、手机远程与模型接入实质重合；内置浏览器、文件树、Git、执行模式、编辑历史与 AGENTS.md 注入部分重合；专家体系、技能门禁、任务工作区隔离为本项目独有；Goal、Wiki、定时与空闲任务、Bot、插件市场、Hooks、远程开发、编辑历史与多形态分列为对方独有 | [zcode.md](zcode.md) |
 | Qoder | 闭源 / 无公开仓库（[qoder.com](https://qoder.com/)，文档 [docs.qoder.com](https://docs.qoder.com/)） | 面向真实软件开发的 agentic coding 产品族，含桌面任务工作区、IDE、JetBrains 插件、CLI、Agent SDK、Cloud Agents、QoderWake 与企业档 | 会话、终端、文件与预览、内置浏览器、技能、MCP、记忆、Agent 与 Agent Team、子代理、用量实质重合；手机访问、隔离执行环境、轮次回滚、模型接入与执行模式部分重合；Plan 与 Goal、Automations、Cloud Agents、Agent SDK、QoderWake、企业治理、Repo Wiki 与知识层、Canvas、Computer Use 为对方独有；技能门禁、会话内卡片、记忆写入闸门与局域网直连为本项目独有 | [qoder.md](qoder.md) |
 | Better Harness | [QoderAI/better-harness](https://github.com/QoderAI/better-harness) | 跑在编码 Agent 宿主内的证据驱动审查工具（MIT），按五维 Agent Work Loop 评估并产出带证据边界的改进报告 | 技能供给、子代理取证与会话证据读取部分重合；五维评估与证据状态机、报告与 Harness Inspector、宿主适配矩阵、Harness as Code 与插件生命周期只读检查为本项目独有能力的反面（本项目无对应）；桌面宿主、编码工具面、专家团账本、全局记忆库与门禁为本项目独有 | [better-harness.md](better-harness.md) |
+| T3 Code | [pingdotgg/t3code](https://github.com/pingdotgg/t3code) | 编码智能体的开源控制面（MIT）：驱动本机已安装并登录的 agent CLI（Claude Code、Codex、Pi 等十类），桌面/Web/手机共用一台 server | 会话执行、终端、本地 Git、worktree 隔离、内置浏览器批注、子代理委派、用量统计实质重合；模型供应商接入、MCP、技能、手机远程、权限档位、回退检查点、文件编辑、主题部分重合；专家与专家团、技能门禁、服务端记忆、会话内卡片、执行模式、图片标注、扫码免确认直连为本项目独有；账号级多机编排、原生移动端、托管平台 PR/Issue 闭环、Workflows、Devices/语音/SnapShots、外部 agent MCP、企业治理为对方独有 | [t3code.md](t3code.md) |
 
 ## 专题对照
 

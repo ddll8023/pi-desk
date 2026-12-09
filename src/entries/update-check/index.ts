@@ -3,6 +3,8 @@
  * 向 stdout 输出一行 JSON（形状见 `shared/updates-api.ts` 的 `UpdateCheckReport`）。
  *
  * 边界：只读。不写 Pi 的任何配置文件、不安装也不更新任何东西、不建立会话。
+ * 已退役的扩展包（见 `shared/retired-extensions.ts`）不进入报告：桌面端既不加载它们，
+ * 也不在这里提供版本或更新入口。
  * 只有两类访问：读磁盘上的 package.json 与 git 提交，以及查询 npm registry、pi.dev 与 git 远端。
  * `PI_OFFLINE` 生效时完全不发起远端请求，只报告已安装版本。
  * 包声明与安装路径一律交给 SDK 的 `DefaultPackageManager` 判定，不在这里重建 Pi 的目录约定；
@@ -20,6 +22,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { compareVersions } from '../../shared/version-compare'
+import { isRetiredExtension } from '../../shared/retired-extensions'
 import { loadSdkModule, majorVersion, readBundledSdkVersion, readCurrentVersion } from '../../shared-process/runtime'
 import type { SdkModule } from '../../shared-process/runtime'
 import type { ExtensionUpdateInfo, PiAgentUpdateInfo, PiAgentUpdateStatus, UpdateCheckReport } from '../../shared/updates-api'
@@ -325,14 +328,18 @@ async function main(): Promise<void> {
     const settingsManager = sdk.SettingsManager.create(cwd, agentDir)
     const packageManager = new sdk.DefaultPackageManager({ cwd, agentDir, settingsManager })
     const configured = packageManager.listConfiguredPackages()
-    extensions = await Promise.all(configured.map((entry) => {
-      const target = { source: entry.source, scope: entry.scope, installedPath: entry.installedPath }
-      switch (sourceType(entry.source)) {
-        case 'npm': return checkNpmEntry(target, offline, sdk.VERSION)
-        case 'git': return checkGitEntry(target, offline)
-        default: return Promise.resolve(localEntry(target))
-      }
-    }))
+    // 已退役的包不进检查报告：设置页列表里不出现，也无法从这里发起更新或触发启动自动更新。
+    // 只过滤报告，不改写用户的包声明。
+    extensions = await Promise.all(configured
+      .filter((entry) => !isRetiredExtension(entry.source, entry.installedPath))
+      .map((entry) => {
+        const target = { source: entry.source, scope: entry.scope, installedPath: entry.installedPath }
+        switch (sourceType(entry.source)) {
+          case 'npm': return checkNpmEntry(target, offline, sdk.VERSION)
+          case 'git': return checkGitEntry(target, offline)
+          default: return Promise.resolve(localEntry(target))
+        }
+      }))
   } catch (caught) {
     error = `读取 Pi 包声明失败：${describeError(caught)}`
   }
