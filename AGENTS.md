@@ -4,7 +4,7 @@
    - 优先使用项目虚拟环境：macOS/Linux 为 `.venv/bin/python`，Windows 为 `.venv/Scripts/python.exe`；
    - 存在环境变量 `PYTHON` 或 `PI_PYTHON` 时按指定路径使用；
    - 不存在项目虚拟环境时使用系统 PATH 中的 `python3` 或 `python`。
-2. pi-desk 前端基于 Vue 3 + TypeScript，采用 `vue-ts-spec`。
+2. pi-desk 是 Vue 3 + TypeScript 工程，采用 `vue-ts-spec`。适用范围按仓库技术栈判定，不按改动文件所在目录：`src/renderer` 适用该技能全部条目；`src/main`、`src/preload`、`src/sdk-host`、`src/shared`、`src/shared-process` 等非渲染层的 TypeScript 改动同样适用其通用 TS 条目（中文文件说明与 JSDoc、类型边界、异步与错误处理、最小修改、运行须独立授权），仅不适用 SFC、Composable、Pinia Store、Vue Router、Tailwind 等渲染层专属条目。不得因改动不在渲染层就不加载该技能。
    - pi-desk 基于 Pi Agent SDK 开发。新增或调整功能前，先核对本项目实际使用版本的 Pi SDK 源码、文档和配置契约。Pi 已提供且满足需求的能力，直接复用其接口、配置与行为；桌面端只补界面和必要的跨进程适配，不另建并行实现、配置或状态源。只有现有能力明确不能满足需求时，才补齐缺口，并在方案中说明缺口和职责边界。
 3. 修改全局 `~/.agents/AGENTS.md` 或产品内置提示前，按 `docs/代理指令分层.md` 判定归属；pi-desk 专有规则不得写入全局文件。
 4. pi-setup（`/skill:pi-skill-setup`）只部署全局用户规则 `AGENTS.md` 与用户级技能目录，不部署扩展或记忆组件：
