@@ -144,12 +144,12 @@ function deleteSummary(rows: readonly JsonObject[]): string {
 
 /**
  * 已收录样本：库内风格的样本与用户删除过的原句（排除集合）合并成「会话 ID + 逐字原句」键集合。
- * 读库失败不阻断取样：按无已收录样本继续，并在结果里说明来源不可用；
- * 排除集合单独失败时只少一道去重，不影响取样本身。
+ * 库内样本和排除集合独立读取；一项失败时仍使用另一项可用的结果去重，不阻断本地取样。
  */
 async function usedStyleSamples(runtime: MemoryRuntime, signal: AbortSignal | undefined):
 Promise<{ usedKeys: Set<string>; usedSource: string }> {
   const usedKeys = new Set<string>()
+  let storeError: string | undefined
   try {
     const data = await runtime.engine.styles(signal)
     for (const value of array(data.styles)) {
@@ -162,9 +162,11 @@ Promise<{ usedKeys: Set<string>; usedSource: string }> {
       }
     }
   } catch (error) {
-    return { usedKeys, usedSource: `unavailable：${errorText(error)}` }
+    storeError = errorText(error)
   }
-  let usedSource = usedKeys.size > 0 ? 'store' : 'empty'
+  let usedSource = storeError === undefined
+    ? (usedKeys.size > 0 ? 'store' : 'empty')
+    : `unavailable：${storeError}`
   try {
     const data = await runtime.engine.styleExclusions(signal)
     for (const value of array(data.exclusions)) {
@@ -173,7 +175,8 @@ Promise<{ usedKeys: Set<string>; usedSource: string }> {
       usedKeys.add(sampleKey(item.source_session, item.quote))
     }
     // 用户删掉的原句不该在下次蒸馏时又被取回来，因此排除集合与库内样本同属「已收录」。
-    if (usedKeys.size > 0) usedSource = 'store+exclusions'
+    if (storeError !== undefined) usedSource = `exclusions；store unavailable：${storeError}`
+    else if (usedKeys.size > 0) usedSource = 'store+exclusions'
   } catch { /* 排除集合不可用时仍按库内样本去重。 */ }
   return { usedKeys, usedSource }
 }
@@ -187,7 +190,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
     lease.assert()
     return result(data)
   }
-  /** 控制与状态在停用、全局关闭或受管环境不可用时仍可读，以便说明真实原因。 */
+  /** 控制与状态在停用、全局关闭或服务器连接不可用时仍可读，以便说明真实原因。 */
   const controlRead = async (ctx: ExtensionToolContext, signal: AbortSignal | undefined,
     work: (lease: Lease) => Promise<JsonObject>) => {
     const lease = runtime.lease(ctx, signal, true)
@@ -202,46 +205,33 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
     const lease = runtime.lease(ctx, signal)
     const finishSave = runtime.beginSave(lease)
     try {
-      const input = await prepare(lease)
-      lease.assert()
       const leaf = ctx.sessionManager.getLeafId()
+      const input = await prepare(lease)
       const stillCurrent = (): void => {
         lease.assert()
-        if (ctx.sessionManager.getLeafId() !== leaf) throw new Error('生成计划期间当前分支已改变，未提交')
+        if (ctx.sessionManager.getLeafId() !== leaf) throw new Error('准备保存期间当前分支已改变，未提交')
         assertWritableHost(ctx)
       }
-      if (runtime.config.api !== null) {
-        // 远程模式：服务端执行 plan→commit，客户端只转发候选；提交开始后不可撤销，取消与分支变化仍使本次写入失效。
-        stillCurrent()
-        if (lease.signal.aborted) throw new Error('保存已取消，未提交权威记忆')
-        const write = operation === 'save' ? runtime.engine.saveViaApi
-          : operation === 'style' ? runtime.engine.styleSaveViaApi : runtime.engine.profileSaveViaApi
-        if (write === undefined) throw new Error('远程引擎缺少写入端点实现')
-        const data = await write.call(runtime.engine, input, lease.signal)
-        const preview = object(data.preview, '保存预览')
-        const committed = object(data.committed ?? {}, '提交回执')
-        // 提交期间换代也返回真实结果而不是宣称撤销；committed 的记录/风格/状态 ID 照常带出，供卡片修订按 ID 引用。
-        return result({ ...committed, committed: true,
-          plan_id: typeof preview.plan_id === 'string' ? preview.plan_id : null,
-          receipt: receipt(operation, preview),
-          source_pi_session_id: lease.state.sessionId, source_cwd: lease.state.cwd,
-          note: '已在服务器提交；没有其他文件沙箱或跨域事务保证' })
-      }
-      const plan = await runtime.engine.plan(operation, input, lease.signal)
+      // 准备前记录分支，发请求前复核；提交开始后不撤销，以服务端回执为准。
       stillCurrent()
-      // 写入已由 memory Skill 判定为值得保存，计划生成后直接提交；取消与分支变化仍使本次写入失效。
       if (lease.signal.aborted) throw new Error('保存已取消，未提交权威记忆')
-      const data = await runtime.engine.commit(plan, stillCurrent)
-      // commit 一旦开始不强杀；如在提交期间换代，返回真实结果而不是宣称撤销。
-      return result({ ...data, committed: true, plan_id: plan.id, receipt: receipt(operation, plan.preview),
+      const write = operation === 'save' ? runtime.engine.saveViaApi
+        : operation === 'style' ? runtime.engine.styleSaveViaApi : runtime.engine.profileSaveViaApi
+      const data = await write.call(runtime.engine, input, lease.signal)
+      const preview = object(data.preview, '保存预览')
+      const committed = object(data.committed ?? {}, '提交回执')
+      // 提交期间换代也返回真实结果而不是宣称撤销；committed 的记录/风格/状态 ID 照常带出，供卡片修订按 ID 引用。
+      return result({ ...committed, committed: true,
+        plan_id: typeof preview.plan_id === 'string' ? preview.plan_id : null,
+        receipt: receipt(operation, preview),
         source_pi_session_id: lease.state.sessionId, source_cwd: lease.state.cwd,
-        note: '仅此具体计划已提交；没有其他文件沙箱或跨域事务保证' })
+        note: '已在服务器提交；没有其他文件沙箱或跨域事务保证' })
     } finally { finishSave() }
   }
 
   pi.registerTool({
     name: 'memory_status', label: '读取记忆库状态',
-    description: '读取用户级全局记忆库、受管运行时、启停与可用状态；不初始化、不重建词项或迁移。运行环境不可用时也返回真实原因。',
+    description: '读取用户级全局记忆库的连接、启停与可用状态；不可用时返回原因，不初始化、重建词项或迁移。',
     parameters: Type.Object({}), outputSchema: Output, annotations: ReadHints,
     async execute(_id, _params, signal, _onUpdate, ctx) {
       return controlRead(ctx, signal, async lease => {
@@ -306,18 +296,12 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
       })
     }
   })
-  const isRemote = runtime.config.api !== null
-  const searchModes = isRemote
-    ? Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('records'), Type.Literal('recent'), Type.Literal('historical')]))
-    : Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('records'), Type.Literal('recent'), Type.Literal('historical'), Type.Literal('month')]))
+  const searchModes = Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('records'), Type.Literal('recent'), Type.Literal('historical')]))
   pi.registerTool({
     name: 'memory_search', label: '按任务检索全局记忆',
-    description: isRemote
-      ? '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层且只检索当前生效/替代记录（current），include_closed=true 时一并包含 archived/resolved 历史记录；近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical 查询月摘要。支持分页；摘要需 memory_read 读取全文，不自动重建词项或扩大明确时间范围。'
-      : '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层：近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical/month 查询月摘要。支持分页；摘要需 memory_read 读取全文，不自动重建词项或扩大明确时间范围。',
+    description: '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层且只检索当前生效/替代记录（current），include_closed=true 时一并包含 archived/resolved 历史记录；近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical 查询月摘要。支持分页；日记用 memory_read 按记录 ID 读原文，月摘要可通过 source_record_ids 回查来源日记。不自动重建词项或扩大明确时间范围。',
     parameters: Type.Object({ query: Type.String({ minLength: 1 }),
       mode: searchModes,
-      ...(isRemote ? {} : { month: Type.Optional(Type.String({ pattern: '^\\d{4}-(0[1-9]|1[0-2])$' })) }),
       include_closed: Type.Optional(Type.Boolean()),
       offset: Offset, limit: Limit,
       scope: Scope, project: ProjectArg }, { additionalProperties: false }),
@@ -326,13 +310,12 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
       return globalRead(ctx, signal, async lease => {
         const [offset, limit] = boundedPage(params.offset, params.limit)
         const mode = params.mode ?? 'auto'
-        const month = 'month' in params && typeof params.month === 'string' ? params.month : undefined
         const includeClosed = params.include_closed === true
         const target = projectScope(runtime, lease.state.cwd, params.scope, params.project)
-        const data = await runtime.engine.search(params.query, mode, month, offset, limit, target?.id ?? null, lease.signal, includeClosed)
+        const data = await runtime.engine.search(params.query, mode, offset, limit, target?.id ?? null, lease.signal, includeClosed)
         if (data.memory_scope !== 'global' || data.mode !== mode) throw new Error('搜索返回的范围不一致，未展示')
         assertScoped(data, target)
-        const summaryOnly = mode === 'historical' || mode === 'month'
+        const summaryOnly = mode === 'historical'
         const matches = array(data.matches).map(value => {
           const row = object(value)
           const isSummary = row.kind === 'summary'
@@ -343,7 +326,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
             ...(isSummary ? { month: row.month, source_record_ids: row.source_record_ids } : { id: row.id, date: row.date }) } }
         })
         return { ...data, matches,
-          requested_scope: { memory_scope: 'global', mode, month: month ?? null, include_closed: includeClosed, query: params.query,
+          requested_scope: { memory_scope: 'global', mode, month: null, include_closed: includeClosed, query: params.query,
             scope: params.scope ?? 'all', project: target },
           reinforce_hint: REINFORCE_HINT,
           has_more_matches: data.has_more === true }
@@ -435,7 +418,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
         if (records.length === 0 && statusUpdates.length === 0) {
           throw new Error('records 与 status_updates 不能同时为空')
         }
-        // 归属由宿主按项目注册表解析；未登记项目或独立 CLI 留空，不根据目录名推测。
+        // 归属由宿主按项目注册表解析；未登记项目时留空，不根据目录名推测。
         const project = runtime.projectId(lease.state.cwd)
         return { agent: ctx.mode === 'tui' ? 'pi' : 'pi-desk',
           session_id: diarySessionId(ctx.sessionManager.getSessionId()), records, status_updates: statusUpdates,
@@ -481,7 +464,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
     async execute(_id, params, signal, _onUpdate, ctx) {
       return globalRead(ctx, signal, async lease => {
         const root = runtime.config.sessions
-        if (root === null) throw new Error('宿主未提供会话目录，无法取样；独立 CLI 不支持风格取样')
+        if (root === null) throw new Error('宿主未提供会话目录，无法取样')
         const scope = params.scope ?? 'current-project'
         const projectId = scope === 'current-project' ? runtime.projectId(lease.state.cwd) : null
         if (scope === 'current-project' && projectId === null) {
@@ -576,15 +559,13 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
   // ---- 删除：只由用户明确要求触发；宿主确认是唯一放行条件，模型不能自带批准标志 ----
   pi.registerTool({
     name: 'memory_delete', label: '删除记忆记录', exposure: 'model-only', executionMode: 'sequential',
-    description: '仅在用户明确要求忘记、删除或纠正某条记忆时使用，并先按真实 ID 读回原文核对。工具会取原文并弹出宿主确认框（条数、类型、日期、主题与正文摘要），用户确认后才经服务器删除；取消或拒绝不删除，确认后提交的删除不可撤销。服务器删除端点没有 dry-run，受影响的替代链、画像来源、标注事件与月摘要撤回只在回执里可见。独立 CLI 不支持该工具，删除仍用引擎 plan delete。',
+    description: '仅在用户明确要求忘记、删除或纠正某条记忆时使用，并先按真实 ID 读回原文核对。工具会取原文并弹出宿主确认框（条数、类型、日期、主题与正文摘要），用户确认后才经服务器删除；取消或拒绝不删除，确认后提交的删除不可撤销。服务器删除端点没有 dry-run，受影响的替代链、画像来源、标注事件与月摘要撤回只在回执里可见。',
     parameters: Type.Object({ ids: Ids }, { additionalProperties: false }),
     outputSchema: Output, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     async execute(_id, params, signal, _onUpdate, ctx) {
       assertWritableHost(ctx)
       const ids = [...new Set(params.ids)]
       if (!ids.length) throw new Error('删除必须指定 1..50 个真实日记 ID')
-      const write = runtime.engine.deleteViaApi
-      if (write === undefined) throw new Error('当前引擎没有删除端点；独立 CLI 请用引擎 plan delete 删除')
       const lease = runtime.lease(ctx, signal)
       // 确认要等用户操作，写入互斥只覆盖提交阶段，避开这段时间拦住其他保存。
       const data = await runtime.engine.read(ids, lease.signal)
@@ -601,7 +582,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
       assertWritableHost(ctx)
       const finishSave = runtime.beginSave(lease)
       try {
-        const deleted = await write.call(runtime.engine, ids, lease.signal)
+        const deleted = await runtime.engine.deleteViaApi(ids, lease.signal)
         // 已删记录不再需要标注：清掉待标注提醒，免得模型按已删 ID 标注失败。
         runtime.markReinforced(lease.state, ids)
         return result({ deleted: true, ids, preview: deleted.preview ?? null, committed: deleted.committed ?? null,

@@ -1,22 +1,19 @@
-/** 用户级全局记忆的系统提示背景与分支控制；提供适用偏好、用户本人的表达风格、常驻约定与当前项目近况；约定与近况合并为一份按日期统一结算的共享预算（桌面模式取服务器 resident 端点的结算结果，本地引擎路径在本文件结算），风格段另有独立 20,000 字符预算；按工作目录匹配项目归属、按名称解析检索范围，不把背景正文作为对话消息写入会话；装配只留下不含正文的审计元数据。 */
+/** 用户级全局记忆的系统提示背景与分支控制；提供适用偏好、用户本人的表达风格、常驻约定与当前项目近况；约定与近况合并为一份按日期统一结算的共享预算（取服务器 resident 端点的结算结果），风格段另有独立 20,000 字符预算；按工作目录匹配项目归属、按名称解析检索范围，不把背景正文作为对话消息写入会话；装配只留下不含正文的审计元数据。 */
 import { appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent'
 import { array, domain, errorText, object, text } from './engine'
-import type { Domain, JsonObject, MemoryConfig, MemoryEngineLike, ProfileSignature } from './engine'
+import type { Domain, JsonObject, MemoryConfig, ProfileSignature } from './engine'
 import { createMemoryEngine } from './remote-engine'
+import type { RemoteMemoryEngine } from './remote-engine'
 
 export const CONTROL_TYPE = 'pi-memory.control.v1'
 /** 注入审计条目：只记段状态与记录身份，正文不进会话。 */
 export const INJECTION_TYPE = 'pi-memory.injection.v1'
 /** 常驻背景总预算：约定与近况共用一份，按日期统一结算，装不下即停。 */
 const RESIDENT_BUDGET = 10_000
-const RESIDENT_MAX_RULE_CHARS = 2_000
 const RESIDENT_INDEX_ROWS = 20
-/** 近况条数与单条上限：这段只回答「这个项目最近在做什么」，不做词法筛选。 */
-const RESIDENT_NOTES_LIMIT = 3
-const RESIDENT_NOTE_MAX_CHARS = 1_200
 /** 语气风格段预算：20,000 字符，独立于约定/近况的 10,000；全量注入要点与全部原句。 */
 const STYLE_BUDGET = 20_000
 /** 单条风格要点上限：超出时在该条内截断，并明写“要点已截断，用 style_read 读全文”。 */
@@ -25,7 +22,7 @@ const STYLE_POINTS_MAX = 2_000
 const STYLE_NOTE_RESERVE = 96
 /** 审计条目里每条注入记录的摘要长度：只够辨认，全文按需读取。 */
 const AUDIT_EXCERPT_CHARS = 240
-/** 规则列表与近况互不依赖，两者并行读取后共用一份会话内超时预算，约定全文随后按 ID 补读。 */
+/** 常驻背景 API 的请求超时。 */
 const RESIDENT_TIMEOUT = 3_000
 interface State {
   cwd: string
@@ -124,35 +121,6 @@ export function resolveProjectId(projects: readonly { id: string; name: string; 
   return matched === null ? null : matched.id
 }
 
-/** 来源项目：无项目归属的通用约定返回空串，不把 null 当成解析错误。 */
-function sourceProject(row: JsonObject): string {
-  return typeof row.source_project === 'string' ? row.source_project : ''
-}
-
-/** 收敛键带归属：不同项目的同名键各自保留，避免被其他项目的记录顶掉。 */
-function familyKey(row: JsonObject): string {
-  return `${sourceProject(row)}\u0000${typeof row.rule_key === 'string' ? row.rule_key : ''}`
-}
-
-/** 排序对象：收敛键与命中的记录；预算顺序与输出顺序作用在同一批条目上。 */
-interface RankedItem { key: string; row: JsonObject }
-
-/**
- * 同一项目、同一 `rule_key` 只保留最新一条。
- * 版本更替已由替代机制标记为 superseded，这里只做防御性去重；
- * 不同 `rule_key` 即使首段相同也不合并，否则会静默挤掉同主题的其他决定。
- */
-function newestByKey(rows: JsonObject[]): RankedItem[] {
-  const newest = new Map<string, JsonObject>()
-  for (const row of rows) {
-    const key = familyKey(row)
-    const previous = newest.get(key)
-    if (previous === undefined || text(row.date) > text(previous.date)
-      || (text(row.date) === text(previous.date) && text(row.id) > text(previous.id))) newest.set(key, row)
-  }
-  return [...newest.values()].map(row => ({ key: familyKey(row), row }))
-}
-
 /**
  * 会话内指定的检索范围：按 UUID 或项目名称精确匹配注册表，不做前缀、模糊或目录名推测。
  * 名称比较在不区分大小写的平台折叠大小写；重名与未登记都返回 null，由调用方报错并列出可选项目。
@@ -168,54 +136,6 @@ export function resolveProjectTarget(
   const matches = projects.filter(project => fold(project.name) === fold(wanted))
   const only = matches[0]
   return matches.length === 1 && only !== undefined ? { id: only.id, name: only.name } : null
-}
-
-/** 归属优先级：0 当前项目、1 通用（无项目归属的跨项目约定）、2 其他项目；未识别当前项目时全部同级。 */
-function projectRank(row: JsonObject, projectId: string | null): number {
-  if (projectId === null) return 1
-  const source = sourceProject(row)
-  if (source === projectId) return 0
-  return source === '' ? 1 : 2
-}
-
-/** 约束先于决定：同一预算下优先保住约束类约定。 */
-function residentRank(row: JsonObject): number {
-  return text(row.type) === 'constraint' ? 0 : 1
-}
-
-/** 约定块块头带完整记录 ID，供模型在实际影响任务时标注；超出单条上限或没有全文时指向 memory_read。 */
-function residentBlock(row: JsonObject, full: string | undefined): string {
-  const key = typeof row.rule_key === 'string' && row.rule_key ? `${row.rule_key} ` : ''
-  const head = `■ ${text(row.id)} ${text(row.date)} ${text(row.type) === 'constraint' ? '约束' : '决定'} ${key}${text(row.topic)}`
-  const body = (full ?? text(row.content)).replace(/\r/g, '').trim().slice(0, RESIDENT_MAX_RULE_CHARS)
-  const cut = full === undefined || full.length > RESIDENT_MAX_RULE_CHARS
-  return `${head}\n${body}${cut ? `\n…（余下按 memory_read 读全文）` : ''}`
-}
-
-/** 未展开正文的条目只留一行索引（同样带记录 ID），让缺口可见而不是静默丢弃。 */
-function residentIndex(row: JsonObject): string {
-  const key = typeof row.rule_key === 'string' && row.rule_key ? `${row.rule_key} ` : ''
-  return `· ${text(row.id)} ${key}${text(row.topic)}`
-}
-
-/** 近况标签：先给类型，再给正文，避免把历史进展读成必须遵守的约定。 */
-const NOTE_LABELS: Record<string, string> = { progress: '进展', issue: '问题', fact: '事实', preference_evidence: '偏好证据' }
-
-/** 近况块块头带完整记录 ID，只保留类型、日期、主题与有限正文；超出时指向 memory_read。 */
-function noteBlock(row: JsonObject): string {
-  const label = NOTE_LABELS[text(row.type)] ?? '记录'
-  const body = text(row.content).replace(/\r/g, '').trim()
-  const cut = body.length > RESIDENT_NOTE_MAX_CHARS
-  return `■ ${text(row.id)} ${text(row.date)} ${label} ${text(row.topic)}\n${body.slice(0, RESIDENT_NOTE_MAX_CHARS)}${cut ? `\n…（余下按 memory_read 读全文）` : ''}`
-}
-
-/** 审计与状态用的条目身份：身份字段供核对，摘要供卡片展示，正文只留前若干字。 */
-function recordEntry(row: JsonObject, body: string): JsonObject {
-  const content = body.replace(/\r/g, '').trim()
-  return { id: text(row.id), rule_key: typeof row.rule_key === 'string' ? row.rule_key : '',
-    title: typeof row.title === 'string' ? row.title : '', type: text(row.type), date: text(row.date),
-    topic: typeof row.topic === 'string' ? row.topic : '',
-    excerpt: content.slice(0, AUDIT_EXCERPT_CHARS), truncated: content.length > AUDIT_EXCERPT_CHARS }
 }
 
 /** 服务器常驻响应的条目 → 审计条目：块首行是 `■ <ID> …` 头，正文从第二行起截摘要。 */
@@ -256,11 +176,11 @@ function idFields(entries: readonly JsonObject[]): { ids: string[]; ids_total: n
 
 export class MemoryRuntime {
   private readonly states = new WeakMap<ExtensionContext['sessionManager'], State>()
-  /** 同一实例不并发保存；跨宿主并发由服务器引擎串行与本地写事务协调。 */
+  /** 同一实例不并发保存；跨宿主并发由服务器协调。 */
   private saving = false
   config: MemoryConfig
-  engine: MemoryEngineLike
-  constructor(config: MemoryConfig, engine: MemoryEngineLike) { this.config = config; this.engine = engine }
+  engine: RemoteMemoryEngine
+  constructor(config: MemoryConfig, engine: RemoteMemoryEngine) { this.config = config; this.engine = engine }
 
   /** 当前会话的项目归属；保存时写入记录，也用于 `scope=current-project` 的范围解析。 */
   projectId(cwd: string): string | null { return resolveProjectId(this.config.projects, cwd) }
@@ -273,7 +193,7 @@ export class MemoryRuntime {
 
   /**
    * 采纳桌面推送的新配置。
-   * 只替换配置与引擎（按服务器连接重新选择实现）；已进入执行的操作不被强杀，其租约因版本变化在下一次 assert 失效。
+   * 只替换配置与引擎（更新服务器连接）；已进入执行的操作不被强杀，其租约因版本变化在下一次 assert 失效。
    */
   updateHost(config: MemoryConfig): void {
     this.config = config
@@ -382,12 +302,7 @@ export class MemoryRuntime {
       session_enabled: state.sessionEnabled,
       memory_scope: 'global', session_id: state.sessionId,
       store: this.engine.store,
-      engine: this.config.api !== null ? `服务器记忆 API（${this.config.api.url}）` : this.config.engine,
-      python: this.config.api !== null ? '服务器引擎' : this.config.python,
-      managed: this.config.managed, available: this.config.available,
-      unavailable_reason: this.config.unavailableReason, tzdata: this.config.tzdata,
-      python_version: this.config.api !== null ? null : this.config.pythonVersion,
-      timezone_version: this.config.api !== null ? null : this.config.timezoneVersion,
+      available: this.config.available, unavailable_reason: this.config.unavailableReason,
       config_revision: this.config.revision, projects_unavailable: this.config.projectsUnavailable,
       projects: this.config.projects.map(project => ({ id: project.id, name: project.name })),
       current_project: this.currentProject(state.cwd),
@@ -400,122 +315,11 @@ export class MemoryRuntime {
       commands: '/memory status | off | on | refresh', maintenance: '不自动初始化、保存、重建词项或迁移' }
   }
 
-  /** 近期日期窗口：常驻背景（约定与近况）只取最近七天，更早的结论仍可手动检索。 */
-  private residentWindow(): string {
-    const date = new Date(Date.now() - 7 * 86_400_000)
-    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 10)
-  }
-
-  /**
-   * 常驻背景：约定与近况合并为一份候选，按日期统一结算，共用一份预算。
-   * 约定：近七天、`rule_key` 非空、只收当前项目与通用两类归属，每族取最新一条；
-   * 近况：近七天、当前项目归属、非规则类，按段内名额先裁到最多 3 条。
-   * 结算顺序：日期降序 → 同日 constraint 先于 decision → 规则先于近况 → id 降序；装不下即停。
-   * 两段共用一份缓存：任一读取失败整份不缓存，下一请求整份重算。
-   */
-  private async residentPool(lease: Lease): Promise<{ resident: string; notes: string }> {
-    // 远程模式：服务器已按唯一权威口径结算常驻（预算、排除、索引行），pi-desk 只消费结果，不复制装配口径。
-    if (this.config.api !== null) return this.residentPoolRemote(lease)
-    const state = lease.state
-    if (state.pool !== undefined) return state.pool
-    if ((state.poolAttempts ?? 0) >= 2) return { resident: '', notes: '' }
-    state.poolAttempts = (state.poolAttempts ?? 0) + 1
-    const window = this.residentWindow()
-    const projectId = this.projectId(state.cwd)
-    const controller = new AbortController()
-    const signal = AbortSignal.any([lease.signal, controller.signal])
-    const timer = setTimeout(() => controller.abort(), RESIDENT_TIMEOUT)
-    try {
-      const [rules, notesData] = await Promise.all([
-        this.engine.rules('', 0, 200, null, signal),
-        projectId === null ? null : this.engine.recentNotes(projectId, window, RESIDENT_NOTES_LIMIT, signal)
-      ])
-      lease.assert()
-      // 空 rule_key 的约定不进常驻：键是共同身份，缺失时只能主动检索。
-      const rows = array(rules.rules).map(value => object(value))
-        .filter(row => (text(row.type) === 'decision' || text(row.type) === 'constraint')
-          && text(row.date) >= window && text(row.rule_key) !== '')
-      // 只收当前项目与通用两类归属：其他项目的约定不进常驻，也不占预算。
-      const all = newestByKey(rows)
-      const excludedKeys = new Set(all.filter(item => projectRank(item.row, projectId) === 2)
-        .map(item => familyKey(item.row)))
-      const families = all.filter(item => !excludedKeys.has(familyKey(item.row)))
-      const excludedFamilies = excludedKeys.size
-      // 按被排除的键统计行数：同键旧版本不算被项目排除，否则 omitted 会偏小。
-      const excludedRecords = rows.filter(row => excludedKeys.has(familyKey(row))).length
-      const bodies = await this.residentBodies(families.map(item => text(item.row.id)), signal)
-      lease.assert()
-      // 近况名额是段内约束：先裁到最多 3 条，再进合并序列参与日期排序。
-      const noteRows = notesData === null ? []
-        : array(notesData.records).map(value => object(value))
-          .filter(row => NOTE_LABELS[text(row.type)] !== undefined).slice(0, RESIDENT_NOTES_LIMIT)
-      /** 合并候选：规则带全文或摘要，近况只有正文；两类共用一个结算序列。 */
-      const candidates: { kind: 'resident' | 'notes'; row: JsonObject; block: string }[] = [
-        ...families.map(item => ({ kind: 'resident' as const, row: item.row,
-          block: residentBlock(item.row, bodies.get(text(item.row.id))) })),
-        ...noteRows.map(row => ({ kind: 'notes' as const, row, block: noteBlock(row) }))
-      ]
-      /** 结算顺序：日期降序 → 同日 constraint 先于 decision → 规则先于近况 → id 降序。 */
-      const order = (left: typeof candidates[number], right: typeof candidates[number]): number =>
-        text(right.row.date).localeCompare(text(left.row.date))
-        || residentRank(left.row) - residentRank(right.row)
-        || (left.kind === 'resident' ? 0 : 1) - (right.kind === 'resident' ? 0 : 1)
-        || text(right.row.id).localeCompare(text(left.row.id))
-      candidates.sort(order)
-      // 装不下即停：缺口落在最老的一端，不回头补齐更早的条目。
-      const picked: typeof candidates = []
-      let used = 0
-      let cutoff = ''
-      for (const item of candidates) {
-        if (used + item.block.length + 1 > RESIDENT_BUDGET) break
-        picked.push(item); used += item.block.length + 1; cutoff = text(item.row.date)
-      }
-      const dropped = candidates.length - picked.length
-      const residentPicked = picked.filter(item => item.kind === 'resident')
-      const notesPicked = picked.filter(item => item.kind === 'notes')
-      const entries = {
-        resident: residentPicked.map(item => recordEntry(item.row,
-          bodies.get(text(item.row.id)) ?? text(item.row.content))),
-        notes: notesPicked.map(item => recordEntry(item.row, text(item.row.content)))
-      }
-      state.poolEntries = entries
-      const lines: string[] = residentPicked.map(item => item.block)
-      const indexed = families.filter(item => !residentPicked.some(pick => text(pick.row.id) === text(item.row.id)))
-      for (const item of indexed.slice(0, RESIDENT_INDEX_ROWS)) lines.push(residentIndex(item.row))
-      if (indexed.length > 0) {
-        const covered = cutoff ? `（本次覆盖至 ${cutoff}）` : ''
-        lines.push(`另有 ${indexed.length} 条约定未展开正文${covered}：memory_rules 取摘要，memory_read 取全文。`)
-      }
-      if (excludedFamilies > 0) lines.push(`其他项目另有 ${excludedFamilies} 条约定未进入常驻；需要时用 memory_rules 或 memory_search 检索。`)
-      const resident = residentPicked.length > 0 ? ['以下「决定 / 约束」是约定，须遵守。', ...lines].join('\n') : lines.join('\n')
-      const notes = notesPicked.map(item => item.block).join('\n')
-      state.pool = { resident, notes }
-      state.poolStats = { status: 'provided', budget: RESIDENT_BUDGET, used,
-        remaining: Math.max(0, RESIDENT_BUDGET - used), cutoff: cutoff || null, dropped,
-        candidates: candidates.length,
-        resident: { status: 'provided', families: families.length, injected: residentPicked.length,
-          indexed: indexed.length, omitted: rows.length - excludedRecords - residentPicked.length,
-          excluded: excludedFamilies, excluded_records: excludedRecords, ...idFields(entries.resident) },
-        notes: projectId === null ? { status: 'no_project' }
-          : { status: 'provided', project: projectId, candidates: noteRows.length,
-            injected: notesPicked.length, dropped: noteRows.length - notesPicked.length, ...idFields(entries.notes) } }
-      return state.pool
-    } catch (error) {
-      lease.assert()
-      // 失败整份不缓存：下一次请求整份重算一次，仍失败才不再尝试。
-      state.pool = undefined
-      state.poolEntries = undefined
-      state.poolStats = { status: 'unavailable', reason: errorText(error),
-        resident: { status: 'unavailable' }, notes: { status: 'unavailable' } }
-      return { resident: '', notes: '' }
-    } finally { clearTimeout(timer) }
-  }
-
   /**
    * 远程常驻装配：直接消费 `/api/memory/resident` 的结算结果——约定块、索引行、近况与全套统计。
-   * 条目身份取服务器响应，摘要从块正文剥离块头后截取；失败口径与本地装配一致（整份不缓存，下一请求重算一次）。
+   * 条目身份取服务器响应，摘要从块正文剥离块头后截取；失败时整份不缓存，下一请求重算一次。
    */
-  private async residentPoolRemote(lease: Lease): Promise<{ resident: string; notes: string }> {
+  private async residentPool(lease: Lease): Promise<{ resident: string; notes: string }> {
     const state = lease.state
     if (state.pool !== undefined) return state.pool
     if ((state.poolAttempts ?? 0) >= 2) return { resident: '', notes: '' }
@@ -525,7 +329,7 @@ export class MemoryRuntime {
     const signal = AbortSignal.any([lease.signal, controller.signal])
     const timer = setTimeout(() => controller.abort(), RESIDENT_TIMEOUT)
     try {
-      const data = await this.engine.resident!(projectId, signal)
+      const data = await this.engine.resident(projectId, signal)
       lease.assert()
       const expanded = array(data.expanded).map(value => object(value))
       const indexLines = array(data.index_lines).map(value => object(value))
@@ -560,27 +364,13 @@ export class MemoryRuntime {
       return state.pool
     } catch (error) {
       lease.assert()
-      // 与本地装配同口径：失败整份不缓存，下一次请求整份重算一次，仍失败才不再尝试。
+      // 失败整份不缓存，下一次请求整份重算一次，仍失败才不再尝试。
       state.pool = undefined
       state.poolEntries = undefined
       state.poolStats = { status: 'unavailable', reason: errorText(error),
         resident: { status: 'unavailable' }, notes: { status: 'unavailable' } }
       return { resident: '', notes: '' }
     } finally { clearTimeout(timer) }
-  }
-
-  /** 约定全文按 ID 读取；取不到时退回摘要并在块内指向 memory_read，不放大为整体失败。 */
-  private async residentBodies(ids: string[], signal: AbortSignal): Promise<Map<string, string>> {
-    const bodies = new Map<string, string>()
-    if (!ids.length) return bodies
-    try {
-      const data = await this.engine.read(ids, signal)
-      for (const value of array(data.records)) {
-        const row = object(value)
-        bodies.set(text(row.id), text(row.content))
-      }
-    } catch { /* 全文不可用时仍保留索引与按 ID 读取的指引。 */ }
-    return bodies
   }
 
   /** 段级失败只在所属段内给出稳定说明，避免动态报错文本跨请求改写系统提示前缀；明细留存 stats。 */
@@ -595,9 +385,8 @@ export class MemoryRuntime {
   }
 
   /**
-   * 本次装配的库变更序号与缓存键。画像与风格两段并发取用同一份 Promise，省下一次引擎调用；
+   * 画像与风格两段共用本轮缓存签名；
    * 任一段失败只降级本段，Promise 在背景装配开始时已重置，下一请求重新取。
-   * 版本号随缓存键一起返回，各段用它校验自己刚读到的内容，无需再额外读一次库。
    */
   private signatureOf(lease: Lease): Promise<ProfileSignature> {
     const state = lease.state
@@ -619,7 +408,6 @@ export class MemoryRuntime {
       // 远程模式没有变更序号，缓存以会话为界，保存与刷新后整体失效。
       const domains = await Promise.all(this.config.profileDomains.map(async selected => {
         const data = await this.engine.profiles(selected, lease.signal)
-        if (this.config.api === null && data.store_version !== signature.version) throw new Error('画像读取期间发生变化')
         return applicableProfiles(data, selected, this.config.profileDomains)
       }))
       const sections: string[] = []
@@ -666,7 +454,6 @@ export class MemoryRuntime {
       lease.assert()
       // 风格响应自带库变更序号：与本轮序号不一致说明读取期间有写入，旧内容不能挂在新序号下缓存整个会话；
       // 远程模式没有变更序号，缓存以会话为界，保存与刷新后整体失效。
-      if (this.config.api === null && data.store_version !== signature.version) throw new Error('风格读取期间发生变化')
       const rows = array(data.styles).map(value => object(value)).sort((left, right) => {
         // 合并会更新 saved_at 而保留 date；按保存时间倒序才能让刚完善的条目优先入背景。
         const leftAt = String(object(left.session ?? {}).saved_at ?? left.date ?? '')
@@ -759,15 +546,12 @@ export class MemoryRuntime {
   async background(ctx: ExtensionContext): Promise<string | null> {
     const lease = this.lease(ctx, undefined, true)
     lease.state.injection = undefined
-    // 库变更序号只在本轮装配内共用；每轮重置，保存或刷新后的旧序号不会带进下一轮。
+    // 每轮重置共用的签名 Promise，避免沿用上一轮的结果。
     lease.state.signature = undefined
     if (!this.config.available) {
       const reason = this.config.unavailableReason ?? '资源缺失'
       this.recordSkip(lease.state, 'unavailable', reason)
-      // 远程模式下不可用即连接未配置；本地路径（独立 CLI）才涉及受管 Python 与回退语义。
-      return this.config.api !== null
-        ? `记忆背景本次未注入：${reason}。`
-        : `受管记忆运行环境不可用：${reason}。未回退系统 Python。`
+      return `记忆背景本次未注入：${reason}。`
     }
     // 停用也留一行说明与一条审计：模型与用户都要能区分「没有相关记忆」与「记忆被关掉」。
     if (!lease.state.enabled) {
@@ -775,10 +559,6 @@ export class MemoryRuntime {
       return `记忆背景本次未注入：${this.disabledReason()}。`
     }
     try {
-      if (!await this.engine.hasStore()) {
-        this.recordSkip(lease.state, 'unavailable', '用户级全局记忆库尚未初始化')
-        return `用户级全局记忆库尚未初始化：${this.engine.store}；独立 CLI 请用引擎的 init 命令创建后再使用。`
-      }
       // 三段互不依赖：并发装配，总耗时降到最长一段，而不是三段之和；
       // 每段内部已自行捕获失败并降级，Promise.all 只会在租约失效时上抛。
       // 各段记的是并发完成时刻（相对装配开始），不可相加，用于看出哪一段是最后一段。
@@ -904,7 +684,6 @@ export function statusSummary(data: JsonObject): string {
     ? `记忆 已启用（${data.global_enabled === true ? '全局开启' : '全局关闭'} · ${data.session_enabled === true ? '会话内开启' : '会话内关闭'}）`
     : `记忆 已停用（${data.disabled_by === 'user' ? '用户开关' : '原因未说明'}）`
   const store = typeof data.store === 'string' ? data.store.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : '库路径未知'
-  const python = typeof data.python_version === 'string' ? ` · Python ${data.python_version}` : ''
   const revision = typeof data.config_revision === 'number' ? ` · 配置版本 ${data.config_revision}` : ''
   const project = record(data.current_project)
   const registered = Array.isArray(data.projects) ? data.projects.length : 0
@@ -917,7 +696,7 @@ export function statusSummary(data: JsonObject): string {
   const notes = record(background?.notes)
   const domains = Array.isArray(data.automatic_domains)
     ? data.automatic_domains.filter(value => typeof value === 'string') : []
-  const lines = [head, `库 ${store}${python}${revision}`, projectLine, '最近一次请求']
+  const lines = [head, `库 ${store}${revision}`, projectLine, '最近一次请求']
   if (domains.length) lines.push(`  偏好 ${domains.join(' · ')}`)
   if (style !== null) lines.push(`  风格 ${styleLine(style)}`)
   if (resident !== null) lines.push(`  常驻 ${residentLine(resident)}`)

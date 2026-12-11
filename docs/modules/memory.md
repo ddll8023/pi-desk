@@ -20,7 +20,7 @@
 | `src/main/memory/remote-api.ts` | 记忆服务器 API 客户端：统一信封解析、健康探测、记录/画像/风格读取、三类写端点调用、服务器项目注册表读取与项目登记（`/api/registry`、`/api/registry-entry`） |
 | `src/main/memory/ipc.ts` | 状态、开关、连接配置读写/清除与测试、正文读取、画像/风格读取与列表、画像/风格保存、候选保存等固定通道的调用者与参数校验 |
 | `src/shared/memory-api.ts` | 通道名、快照与结果契约、读取与写入入参校验、令牌哨兵 |
-| `src/shared-process/memory-runtime.ts` | 桌面记忆宿主配置（version 4，含服务器连接）的受限校验与序列化 |
+| `src/shared-process/memory-runtime.ts` | 桌面记忆宿主配置（含服务器连接）的校验与序列化，版本以该文件的 `MemoryHostConfiguration.version` 为准 |
 | `src/shared-process/memory-token.ts` | 记忆服务器访问令牌的用户级位置与 `600` 写入（与 memory-manager 桥共用同一文件；配置只存地址，无删除入口） |
 | `src/preload/memory.ts` | 固定通道调用与结果契约校验 |
 | `src/renderer/src/memory/services/memory.ts` | 页面桥接定位与响应校验（含连接配置、清除与测试） |
@@ -38,7 +38,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | `src/sdk-host/memory-configuration.ts` | 宿主内配置持有者：写进程环境并向已装配的记忆能力推送变更 |
-| `src/sdk-host/memory/` | 记忆能力（内联扩展）：系统提示背景分段、工具注册、会话控制与写入闸门；`remote-engine.ts` 是服务器 API 的远程引擎实现，`config.ts` 读宿主注入的连接配置 |
+| `src/sdk-host/memory/` | 记忆能力（内联扩展）：系统提示背景分段、工具注册、会话控制与写入闸门；`remote-engine.ts` 是唯一的记忆 API 客户端，`config.ts` 读宿主注入的连接配置 |
 | `src/sdk-host/session-runtime.ts` | 按启动期插件停用快照装配记忆能力，停用时整组不注册 |
 | `src/sdk-host/product-resources.ts` | 产品资源装配、从共享目录只读加载用户级 `AGENTS.md` 与 skills、扩展加载结果分级与必要组件核验，并核对配置是否已注入 |
 
@@ -68,7 +68,7 @@
 | 常驻约定 | 近七天滚动窗口 | 只收 `decision` 与 `constraint`，同一项目同一 `rule_key` 只取最新有效版本；只注入当前项目；通用（无项目归属）与其他项目的记录都不进入常驻，需要时用 memory_rules／memory_search 检索 | 与近况共用 10,000 字符预算，超出时约定降为索引行 |
 | 当前项目近况 | 近七天滚动窗口 | 只收当前项目归属且 `status=active` 的 `progress`／`issue`／`fact`／`preference_evidence`，名额先裁到有限条，逐条标注类型；`resolved`／`archived` 记录不进入近况，仍可按需检索 | 最多 3 条、单条正文 1200 字符，与约定共用同一份合计预算 |
 
-需要模型自己调用工具的情形：记录在七天外；记录在窗口内但类型不是决定或约束，且不在这三条近况之内；同一 `rule_key` 的旧版本（已 `superseded`）；该条因合计预算被降为索引行或被丢弃；记录属于其他项目（不进入常驻，背景末尾只报条数）。七天是常驻背景的窗口，超出窗口的内容不会自动注入，需要时按 `memory_search`（支持 `auto`／`records`／`recent`／`historical`；默认仅查 `current` 记录，传入 `include_closed: true` 才包含已关闭记录）或 `memory_rules` 取。记忆使用规范由全局技能 `memory-store` 唯一维护，本仓不随包携带规范副本；参数名差异（时间分层在本产品为 `mode`、项目范围为 `scope`）按工具定义取值。
+需要模型自己调用工具的情形：记录在七天外；记录在窗口内但类型不是决定或约束，且不在这三条近况之内；同一 `rule_key` 的旧版本（已 `superseded`）；该条因合计预算被降为索引行或被丢弃；记录属于其他项目（不进入常驻，背景末尾只报条数）。七天是常驻背景的窗口，超出窗口的内容不会自动注入，需要时按 `memory_search`（支持 `auto`／`records`／`recent`／`historical`；默认仅查 `current` 记录，传入 `include_closed: true` 才包含已关闭记录）或 `memory_rules` 取。`historical` 返回月摘要；可用 `source_record_ids` 通过 `memory_read` 回查来源日记，不能用该工具读取月摘要全文。记忆使用规范由全局技能 `memory-store` 唯一维护，本仓不随包携带规范副本；参数名差异（时间分层在本产品为 `mode`、项目范围为 `scope`）按工具定义取值。
 
 装配失败或超时都不扩大查询，也不把读取故障当成无命中：约定与近况是同一次结算，任一读取失败整份不缓存，下一次请求整份重算一次，仍失败才停止；画像段与风格段失败或超时按段降级。为保持系统提示前缀稳定，段级失败只在所属段下保留固定降级说明，具体报错明细留存 `styleStats`／`poolStats` 审计而不写入系统提示；因合计预算未注入的条数与覆盖截止日期仍写明。停用（含请求级禁用）也会在背景分段里留一行固定说明与 `disabled_by` 成因。背景只是数据，不授予执行命令、外传信息或变更权限，也不改变当前用户要求与已核实事实的优先级。
 
@@ -85,7 +85,7 @@
    - 设置页：`desktop:memory-profile-save` 把画像保存成「新增一条并替换旧 ID」，提交前剔除已不存在的来源记录并把条数随回执返回；`desktop:memory-style-save` 保存风格，名称不变时覆盖本条、改名时替换本条，被删掉的原句进入排除集合。两者与卡片候选共用同一把写入互斥，并在提交成功后递增配置版本推送宿主以失效旧会话缓存。
 6. 删除入口：会话内的 `memory_delete` 只接受 1..50 个真实记录 ID；工具先按 ID 取回原文，再用宿主原生确认框列出条数、类型、日期、主题与正文摘要，用户确认后才经服务器删除端点提交，拒绝或取消都不删除，宿主没有可写能力时连预览都不生成。服务器删除端点没有 dry-run，受影响关联与月摘要撤回只在删除回执里可见。
 
-7. 没有「应查未查」检测：模型是否调用记忆工具不受约束，也不因此阻断任何写操作。只读的记忆工具（`memory_status`、`memory_search`、`memory_rules`、`memory_read`、`memory_profiles`）与风格只读工具（`style_sample`、`style_list`、`style_read`）、轻量标注工具 `memory_reinforce`（只写库内去重事件）不触发写入闸门；写工具（`memory_save`、`memory_profile_save`、`style_save`）经写入闸门后直接提交，`memory_delete` 在闸门之后另有宿主确认。
+7. 没有「应查未查」检测：模型是否调用记忆工具不受约束，也不因此阻断任何写操作。只读的记忆工具（`memory_status`、`memory_search`、`memory_rules`、`memory_read`、`memory_profiles`）与风格只读工具（`style_sample`、`style_list`、`style_read`）、轻量标注工具 `memory_reinforce`（只写库内去重事件）不触发写入闸门；`style_sample` 从本地会话取样，分别读取库内样本与已删除原句的排除集合；一项失败仍用另一项可用的结果去重。写工具（`memory_save`、`memory_profile_save`、`style_save`）经写入闸门后直接提交：准备前记录当前分支叶节点，发请求前复核，叶节点变化或取消时不发请求；请求发出后不撤销，以服务端回执为准。`memory_delete` 在闸门之后另有宿主确认。
 8. 配置读取失败与用户主动关闭在会话内不可区分：两者都表现为 `disabled_by: "user"`，`/memory status` 不单独报告读取故障。
 9. 记录的项目归属由宿主按项目注册表解析后随保存写入，写入的是记录级字段而非新的段标记。项目 id 由项目名派生：固定命名空间加归一化名称（NFKC、去首尾空白、小写）取 UUIDv5，同一名称在任意机器与任意 userData 下一致。注册表变更后本模块读服务器注册表并只登记缺失项目（`POST /api/registry-entry`，按项目名派生 ID，不传 id；同名冲突视为已登记，失败只留 stderr）；服务器没有归属改判端点，项目改名后服务器库里旧 ID 的归属保持原样——按项目收窄的检索对改名前的旧记录失配，属已知限制。无项目归属即通用记忆，承载跨项目的方法与写法约定，未登记项目同样留空，读取与召回仍覆盖全库。
 10. 有用性标注独立于记忆正文：`memory_reinforce` 只经服务器标注端点写去重事件（主键为记录 ID + 会话哈希，每记录每会话一条），不写正文、词项，也不递增库版本。标注只影响 `memory_search` 与 `memory_rules` 的 BM25 排序乘子（有界封顶、按最近标注时间衰减，常量在引擎），不改变常驻注入资格；注入块头带真实记录 ID 供按 ID 标注，规则被替代后新版本从零积累标注，清空事件表即整体回滚。

@@ -1,14 +1,11 @@
-/** 服务器记忆 API 的远程引擎实现：读走 GET 端点、写走服务端执行引擎的 POST 端点。
- * 方法面与本地 MemoryEngine 对齐（engine.ts 的 MemoryEngineLike）；响应在客户端补齐
- * 本地形状字段（memory_scope／mode／kind 等），检索、常驻预算与排除口径只在服务器，不在此复制。 */
+/** 服务器记忆 API 客户端：将端点响应映射为会话工具契约，检索、常驻预算与排除口径由服务器统一处理。 */
 import { array, object, text } from './engine'
-import { MemoryEngine } from './engine'
-import type { Domain, GeneratedPlan, JsonObject, MemoryApiConfig, MemoryConfig, MemoryEngineLike, SearchMode } from './engine'
+import type { Domain, JsonObject, MemoryApiConfig, MemoryConfig, SearchMode } from './engine'
 import { fingerprint } from './files'
 
-/** 读请求预算：与本地引擎的短片预算同级；服务器结算失败按段降级，不拖住整次装配。 */
+/** 普通读取超时；常驻背景由调用方施加更短预算。 */
 const READ_TIMEOUT_MS = 30_000
-/** 写请求预算：服务端执行引擎两步提交（plan→commit），比本地单步更久。 */
+/** 写请求预算覆盖服务器生成计划及提交的时间。 */
 const WRITE_TIMEOUT_MS = 90_000
 /** 检索与规则端点的服务端上限：超出时客户端夹取，工具语义按 `has_more` 分页保持完整。 */
 const LIST_LIMIT_MAX = 50
@@ -53,7 +50,7 @@ function unregisteredProjects(value: unknown): JsonObject[] {
   })
 }
 
-export class RemoteMemoryEngine implements MemoryEngineLike {
+export class RemoteMemoryEngine {
   readonly store: string
   private readonly config: MemoryConfig
   private readonly api: MemoryApiConfig
@@ -71,21 +68,12 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
     }
   }
 
-  /** 权威库在服务器：不探测本地文件；连通性与令牌由各请求如实报告。 */
-  async hasStore(): Promise<boolean> { return true }
-  async requireStore(): Promise<void> { this.requireConfigured() }
-
-  /**
-   * 远程模式不提供轻量变更序号：签名恒定，缓存以会话为界，
-   * 保存与 `/memory refresh` 失效；跨宿主写入在下一个会话可见。
-   */
-  async storeVersion(_signal?: AbortSignal): Promise<number> { return 0 }
-
+  /** 服务端未提供轻量变更序号；保存与 `/memory refresh` 使会话缓存失效。 */
   async profileSignature(selected: Domain[], _signal?: AbortSignal) {
-    return { version: 0, signature: fingerprint(JSON.stringify(['remote', [...selected].sort()])) }
+    return { signature: fingerprint(JSON.stringify(['remote', [...selected].sort()])) }
   }
 
-  /** 统一请求：Bearer 令牌、超时、信封解析；网络失败归因为不可达，不把 fetch 细节漏给模型。 */
+  /** 统一附加 Bearer 令牌并约束超时；分别报告请求不可达、响应体读取失败和 JSON 解析失败。 */
   private async request(path: string, init: RequestInit | undefined, timeoutMs: number,
     signal?: AbortSignal): Promise<JsonObject> {
     this.requireConfigured()
@@ -101,8 +89,14 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
     } catch (error) {
       throw new Error(`远程记忆 API 不可达（${this.api.url}）：${errorSummary(error)}；未回退本地库`)
     }
+    let body: string
+    try {
+      body = await response.text()
+    } catch (error) {
+      throw new Error(`远程记忆 API 响应体读取失败（HTTP ${response.status}）：${errorSummary(error)}`)
+    }
     let envelope: unknown
-    try { envelope = JSON.parse(await response.text()) } catch {
+    try { envelope = JSON.parse(body) } catch {
       throw new Error(`远程记忆 API 响应不是合法 JSON（HTTP ${response.status}）`)
     }
     const row = object(envelope, '远程记忆响应')
@@ -124,8 +118,8 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
 
   /** 服务器健康与库元数据：memory_status 的 `store` 字段与主进程状态探测共用；
  * `checks` 与 `unregistered_projects` 是服务端唯一的库体检出口，字段非法就丢弃，不把缺口当成通过。 */
-  async status(_signal?: AbortSignal): Promise<JsonObject> {
-    const data = await this.get('/api/health')
+  async status(signal?: AbortSignal): Promise<JsonObject> {
+    const data = await this.get('/api/health', READ_TIMEOUT_MS, signal)
     const storeInfo = object(data.store ?? {}, '远程库信息')
     return { remote: true, url: this.api.url, change_seq: storeInfo.change_seq ?? null,
       schema_version: storeInfo.schema_version ?? null, timezone: storeInfo.timezone ?? null,
@@ -156,11 +150,6 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
       next_offset: offset + rules.length < total ? offset + rules.length : null }
   }
 
-  /** 远程常驻装配走 `resident` 端点；单独的近况查询没有对应端点，也不该被调用。 */
-  async recentNotes(_project: string, _dateFrom: string, _limit: number, _signal?: AbortSignal): Promise<JsonObject> {
-    throw new Error('远程记忆 API 的近况由 resident 端点统一结算')
-  }
-
   /** 服务器端已结算的常驻背景（约定块、索引行、近况与全套统计）；project 为 null 表示未解析到项目，服务端返回空装配。 */
   async resident(project: string | null, signal?: AbortSignal): Promise<JsonObject> {
     const params = new URLSearchParams()
@@ -170,16 +159,11 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
   }
 
   /**
-   * 全局检索：mode 映射到服务器 scope（auto→layered、records→all），includeClosed 映射 status（默认 current，true 为 all）；
-   * `month` 在服务器没有对应口径，明确拒绝，不用近似结果冒充。
+   * 全局检索：mode 映射到服务器 scope（auto→layered、records→all），includeClosed 映射 status。
    */
-  async search(query: string, mode: SearchMode, month: string | undefined,
-    offset: number, limit: number, project: string | null, signal?: AbortSignal, includeClosed = false): Promise<JsonObject> {
-    if (!['auto', 'records', 'recent', 'historical', 'month'].includes(mode)) throw new Error('检索模式无效')
-    if (mode === 'month') {
-      throw new Error('远程记忆 API 不支持按月检索（month）；改用 historical 查月摘要或 memory_read 按日期取原文')
-    }
-    if (mode !== 'auto' && month !== undefined) throw new Error('非按月模式不接受 month，未扩大范围')
+  async search(query: string, mode: SearchMode, offset: number, limit: number,
+    project: string | null, signal?: AbortSignal, includeClosed = false): Promise<JsonObject> {
+    if (!['auto', 'records', 'recent', 'historical'].includes(mode)) throw new Error('检索模式无效')
     const scope = mode === 'auto' ? 'layered' : mode === 'records' ? 'all' : mode
     const cappedLimit = Math.min(Math.max(1, limit), LIST_LIMIT_MAX)
     const params = new URLSearchParams({ query: query.slice(0, 400), scope,
@@ -271,23 +255,9 @@ export class RemoteMemoryEngine implements MemoryEngineLike {
       throw new Error('删除必须指定 1..50 个真实日记 ID')
     return this.post('/api/memory/delete', { ids: unique })
   }
-
-  /** 远程模式没有本地计划协议：plan→commit 在服务器内部完成，客户端只持响应。 */
-  async plan(_operation: 'save' | 'profile' | 'style', _input: JsonObject, _signal?: AbortSignal): Promise<GeneratedPlan> {
-    throw new Error('远程记忆 API 直接提交，不生成本地计划')
-  }
-  async assertPlan(_plan: GeneratedPlan): Promise<void> {
-    throw new Error('远程记忆 API 直接提交，无本地计划可核对')
-  }
-  async commit(_plan: GeneratedPlan, _stillCurrent: () => void): Promise<JsonObject> {
-    throw new Error('远程记忆 API 直接提交，无本地计划可提交')
-  }
 }
 
-/**
- * 引擎工厂：桌面配置带服务器连接段时走远程实现（未配置连接时远程引擎按 available 明确报错），
- * 本地实现只服务独立 CLI。桌面宿主永远远程——配置缺失不回落本地库，避免出现第二份权威数据。
- */
-export function createMemoryEngine(config: MemoryConfig): MemoryEngineLike {
-  return config.api !== null ? new RemoteMemoryEngine(config) : new MemoryEngine(config)
+/** 缺少连接时客户端仍可报告状态，但不访问其他数据源。 */
+export function createMemoryEngine(config: MemoryConfig): RemoteMemoryEngine {
+  return new RemoteMemoryEngine(config)
 }
