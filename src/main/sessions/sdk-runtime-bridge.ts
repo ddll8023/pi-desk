@@ -32,6 +32,11 @@ import { SessionRunConflict } from './session-run-registry'
 import type { LogHostHandle, LogHostPool } from './log-host-pool'
 import type { SessionRunRecord, SessionRunRegistry } from './session-run-registry'
 import type {
+  BackgroundOutputRequest,
+  BackgroundOutputResult,
+  BackgroundStopRequest,
+  BackgroundTasksResult,
+  BackgroundTasksSnapshot,
   CapabilitiesResult,
   McpCommandAction,
   McpCommandResult,
@@ -365,6 +370,7 @@ export class SdkRuntimeBridge {
   private readonly publishedRunStatuses = new Map<number, RuntimeStatus>()
   private readonly projectionListeners = new Set<(batch: ProjectionBatch) => void>()
   private readonly uiListeners = new Set<(snapshot: ExtensionUiSnapshot) => void>()
+  private readonly backgroundListeners = new Set<(snapshot: BackgroundTasksSnapshot) => void>()
   private readonly runsListeners = new Set<(snapshot: SessionRunsSnapshot) => void>()
   private status: RuntimeStatus = IDLE_STATUS
   /** 上一次广播的运行实例状态列表；只比较展示字段。 */
@@ -485,11 +491,23 @@ export class SdkRuntimeBridge {
     })
     const offProjection = host.onProjectionBatch(batch => this.forwardBatch(runId, batch))
     const offUi = host.onExtensionUi(snapshot => this.forwardUi(runId, snapshot))
+    const offBackground = host.onBackgroundTasks(snapshot => this.forwardBackground(runId, snapshot))
     this.detachers.set(runId, () => {
-      offStatus(); offSession(); offProjection(); offUi()
+      offStatus(); offSession(); offProjection(); offUi(); offBackground()
       this.cancelReclaim(runId)
     })
     this.publishState()
+  }
+
+  /**
+   * 解除一个运行实例的全部订阅。释放失败时保留订阅：未确认的实例还要靠事件收敛状态。
+   * 重新接管同一宿主时会由 `attachRun` 重新挂接，运行实例编号单调不复用。
+   */
+  private detachRun(runId: number): void {
+    const detach = this.detachers.get(runId)
+    if (detach === undefined) return
+    this.detachers.delete(runId)
+    try { detach() } catch { /* 订阅释放失败不影响占用解除。 */ }
   }
 
   /**
@@ -648,6 +666,14 @@ export class SdkRuntimeBridge {
   private forwardBatch(runId: number, batch: ProjectionBatch): void {
     const payload: ProjectionBatch = { ...batch, runId }
     for (const listener of [...this.projectionListeners]) {
+      try { listener(payload) } catch { /* 展示消费者不能改变会话所有权。 */ }
+    }
+  }
+
+  /** 后台任务快照按来源实例转发；页面按 runId 丢弃非当前实例的快照。 */
+  private forwardBackground(runId: number, snapshot: BackgroundTasksSnapshot): void {
+    const payload: BackgroundTasksSnapshot = { ...snapshot, runId }
+    for (const listener of [...this.backgroundListeners]) {
       try { listener(payload) } catch { /* 展示消费者不能改变会话所有权。 */ }
     }
   }
@@ -958,6 +984,56 @@ export class SdkRuntimeBridge {
     return () => this.uiListeners.delete(listener)
   }
 
+  /** 后台任务快照订阅；只在来源实例变化时触发，不随输出行刷屏。 */
+  onBackgroundTasks(listener: (snapshot: BackgroundTasksSnapshot) => void): () => void {
+    this.backgroundListeners.add(listener)
+    return () => this.backgroundListeners.delete(listener)
+  }
+
+  /** 只读当前绑定的后台任务快照；目标不符时按目标已变化拒绝，不回退到其他实例。 */
+  getBackgroundTasks(target: RuntimeTarget): BackgroundTasksResult {
+    const matched = this.matchedRun(target)
+    if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }
+    this.keepAlive(matched.run.runId)
+    return { ok: true, data: { runId: matched.run.runId, runtimeId: matched.bindingId ?? 0,
+      tasks: matched.run.owner.getBackgroundTasks() } }
+  }
+
+  /** 终止后台任务：进程树与结果都由宿主回报，成功后回传刷新后的清单。 */
+  async stopBackgroundTask(request: BackgroundStopRequest): Promise<BackgroundTasksResult> {
+    // 起停必须钉住页面看到的代际：runtimeId 缺失时按目标已变化拒绝，不用调用瞬间的绑定顶替。
+    if (request.target.runtimeId === null) return { ok: false, error: TARGET_CHANGED_ERROR }
+    const matched = this.matchedRun(request.target)
+    if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }
+    if (matched.bindingId === null) return { ok: false, error: UNBOUND_ERROR }
+    this.keepAlive(matched.run.runId)
+    const host = matched.run.owner
+    try {
+      const tasks = await host.stopBackgroundTask(
+        { hostId: host.getSessionIdentity().hostId, bindingId: matched.bindingId }, request.taskId)
+      return { ok: true, data: { runId: matched.run.runId, runtimeId: matched.bindingId, tasks } }
+    } catch (error) {
+      return { ok: false, error: runtimeErrorOf(error) }
+    }
+  }
+
+  /** 读取后台输出尾部：只回尾部，不返回完整日志。 */
+  async readBackgroundOutput(request: BackgroundOutputRequest): Promise<BackgroundOutputResult> {
+    if (request.target.runtimeId === null) return { ok: false, error: TARGET_CHANGED_ERROR }
+    const matched = this.matchedRun(request.target)
+    if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }
+    if (matched.bindingId === null) return { ok: false, error: UNBOUND_ERROR }
+    this.keepAlive(matched.run.runId)
+    const host = matched.run.owner
+    try {
+      const output = await host.readBackgroundOutput(
+        { hostId: host.getSessionIdentity().hostId, bindingId: matched.bindingId }, request.taskId, request.lines)
+      return { ok: true, data: output }
+    } catch (error) {
+      return { ok: false, error: runtimeErrorOf(error) }
+    }
+  }
+
   /**
    * 释放一个运行实例的活动会话并保留宿主：宿主未建立或已失败时只解除占用，
    * 其余情况经 SDK 释放后再解除；释放未确认时保留占用并如实返回错误。
@@ -972,6 +1048,7 @@ export class SdkRuntimeBridge {
       // 没有存活宿主可等待，占用可以安全解除。
       this.options.runs.release(runId)
       this.forgetLogHosts(runId)
+      this.detachRun(runId)
       this.publishRuns()
       return { ok: true, data: this.foregroundStatus() }
     }
@@ -984,6 +1061,8 @@ export class SdkRuntimeBridge {
       const result = await run.owner.runSessionAction('release', { kind: 'new' }, run.owner.getSessionIdentity(), interrupt)
       this.options.runs.release(runId)
       this.forgetLogHosts(runId)
+      // 占用解除后该实例不再承载会话：取消订阅，避免已释放实例继续向页面广播状态与快照。
+      this.detachRun(runId)
       this.publishRuns()
       return { ok: true, data: mapStatus(run.owner.getStatus(), result.status, runId) }
     } catch (error) {

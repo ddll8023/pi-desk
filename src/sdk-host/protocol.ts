@@ -6,6 +6,8 @@ import { parseImageAnnotations } from '../shared/image-annotation'
 import type { ImageAnnotationDocument } from '../shared/image-annotation'
 import { isWorkspaceId } from '../shared/workspace-api'
 import { isSubAgentModelPreference } from '../shared/preferences-api'
+import { BACKGROUND_OUTPUT_MAX_LINES, isBackgroundOutputView, isBackgroundTaskId, isBackgroundTaskView } from '../shared/runtime/background'
+import type { BackgroundTaskView } from '../shared/runtime/background'
 import type { SubAgentModelPreference } from '../shared/preferences-api'
 import {
   COMPACT_INSTRUCTIONS_MAX_CHARS, RESOURCE_ISSUE_LIMIT,
@@ -20,12 +22,13 @@ import type {
 } from '../shared/runtime-api'
 
 /**
+ * 版本 23 增加后台任务快照事件、停止请求与输出读取请求。
  * 版本 22 移除子代理策略里按任务类型的模型与思考覆盖；协议字段有变更时同步递增版本。
  * 版本 21 从会话目标移除了执行模式、专家与团队字段。
  * 版本 20 把队列操作收敛到单一查询/重排帧；版本 19 增加运行中排队方式与队列读取帧；
  * 版本 18 在子代理策略中加入默认思考档位和任务覆盖；版本 17 引入子代理模型策略。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 22
+export const SDK_HOST_PROTOCOL_VERSION = 23
 /**
  * 队列撤回只回填文本：条数上限是产出端的宽松余量（宿主另按 QUEUE_DEPTH_MAX 收窄入队深度），
  * 单条上限与主进程 Prompt 字节上限同值，因此宿主产出的合法队列不会被这里判成越界帧。
@@ -182,6 +185,12 @@ export type SdkHostRequest =
   /** 只取消指定子任务：任务标识由宿主按当前绑定的在途委派匹配。 */
   | (RequestEnvelope & { readonly type: 'sub-agent-cancel'; readonly bindingId: number;
       readonly taskIds: readonly string[] })
+  /** 终止一个已登记的后台任务：只接受任务标识，进程树由宿主按登记表查出。 */
+  | (RequestEnvelope & { readonly type: 'background-stop'; readonly bindingId: number;
+      readonly taskId: string })
+  /** 读取后台任务输出尾部：行数有上限，不返回完整日志。 */
+  | (RequestEnvelope & { readonly type: 'background-output'; readonly bindingId: number;
+      readonly taskId: string; readonly lines: number })
   /**
    * 提交只表达是否被接受；本轮结束不属于提交响应。
    * 运行中按 `behavior` 排队：缺省 followUp（等当前 run 结束），steer（工具调用结束后插队）。
@@ -252,6 +261,10 @@ export type SdkHostFrame =
   | (RequestEnvelope & { readonly type: 'mcp-command-result'; readonly status: McpStatus })
   | (RequestEnvelope & { readonly type: 'ack-result' })
   | (RequestEnvelope & { readonly type: 'ui-result' })
+  /** 后台任务快照与停止结果同形：都回传当前绑定的完整清单，页面无需自行合并。 */
+  | (RequestEnvelope & { readonly type: 'background-result'; readonly tasks: readonly BackgroundTaskView[] })
+  | (RequestEnvelope & { readonly type: 'background-output-result'; readonly taskId: string;
+      readonly text: string; readonly truncated: boolean })
 
 export type SdkHostEvent =
   | (HostEnvelope & { readonly type: 'session-state'; readonly seq: number; readonly status: SdkSessionStatus })
@@ -259,6 +272,9 @@ export type SdkHostEvent =
       readonly payload: Record<string, unknown> })
   | (HostEnvelope & { readonly type: 'projection-batch'; readonly seq: number; readonly bindingId: number;
       readonly batch: ProjectionBatch })
+  /** 后台任务快照只在启动、停止与退出时推送，不随输出行变化。 */
+  | (HostEnvelope & { readonly type: 'background-tasks'; readonly seq: number; readonly bindingId: number;
+      readonly tasks: readonly BackgroundTaskView[] })
   | (HostEnvelope & { readonly type: 'entry-map'; readonly seq: number; readonly bindingId: number;
       readonly messageId: string; readonly entryId: string })
   | (HostEnvelope & { readonly type: 'ui-cancel'; readonly seq: number; readonly bindingId: number;
@@ -287,6 +303,7 @@ function isIdentity(value: unknown): value is number { return isCount(value) && 
 function isIdentifier(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 128 && !value.includes('\0')
 }
+
 /** Node 端另外复核绝对路径及归属。 */
 function isPath(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 32_768 && !value.includes('\0')
@@ -415,6 +432,11 @@ export function isSdkHostRequest(value: unknown): value is SdkHostRequest {
       && Array.isArray(value.taskIds) && value.taskIds.length > 0 && value.taskIds.length <= 6
       && value.taskIds.every(item => typeof item === 'string' && item.length > 0 && item.length <= 128)
       && requestKeys(value, ['bindingId', 'taskIds'])
+    case 'background-stop': return isIdentity(value.bindingId) && isBackgroundTaskId(value.taskId)
+      && requestKeys(value, ['bindingId', 'taskId'])
+    case 'background-output': return isIdentity(value.bindingId) && isBackgroundTaskId(value.taskId)
+      && isCount(value.lines) && value.lines >= 1 && value.lines <= BACKGROUND_OUTPUT_MAX_LINES
+      && requestKeys(value, ['bindingId', 'taskId', 'lines'])
     case 'prompt': return isIdentity(value.bindingId) && typeof value.message === 'string'
       && Array.isArray(value.images) && value.images.every(entry =>
         isRecord(entry) && entry.type === 'image' && typeof entry.data === 'string'
@@ -493,6 +515,12 @@ export function isSdkHostFrame(value: unknown): value is SdkHostFrame {
       && requestKeys(value, ['projection'])
     case 'session-result': return isCount(value.seq) && isSdkSessionStatus(value.status) && typeof value.cancelled === 'boolean'
       && requestKeys(value, ['seq', 'status', 'cancelled'])
+    case 'background-result': return Array.isArray(value.tasks) && value.tasks.length <= 64
+      && value.tasks.every(isBackgroundTaskView) && requestKeys(value, ['tasks'])
+    case 'background-output-result': return isBackgroundTaskId(value.taskId) && typeof value.text === 'string'
+      && typeof value.truncated === 'boolean'
+      && isBackgroundOutputView({ taskId: value.taskId, text: value.text, truncated: value.truncated })
+      && requestKeys(value, ['taskId', 'text', 'truncated'])
     default: return false
   }
 }
@@ -516,6 +544,9 @@ export function isSdkHostEvent(value: unknown): value is SdkHostEvent {
   }
   if (value.type === 'ui-cancel') return isIdentity(value.bindingId) && isIdentifier(value.dialogId)
     && eventKeys(value, ['bindingId', 'dialogId'])
+  if (value.type === 'background-tasks') return isIdentity(value.bindingId)
+    && Array.isArray(value.tasks) && value.tasks.length <= 64 && value.tasks.every(isBackgroundTaskView)
+    && eventKeys(value, ['bindingId', 'tasks'])
   return value.type === 'ui-request' && isIdentity(value.bindingId) && isRecord(value.payload)
     && projectExtensionUiRequest(value.payload) !== null && eventKeys(value, ['bindingId', 'payload'])
 }

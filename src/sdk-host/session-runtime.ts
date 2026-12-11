@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
-import { dirname, isAbsolute, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { AgentSession, AgentSessionEvent, AgentSessionRuntime, ExtensionCommandContextActions, ExtensionFactory, InlineExtension, SessionStats } from '@earendil-works/pi-coding-agent'
 import { ExtensionUiBridge } from './extension-ui-bridge'
 import { prepareProductResources } from './product-resources'
@@ -17,6 +17,9 @@ import { PRODUCT_TOOLS_SECTION_KEY, productToolsSection } from './product-tools-
 import { SubAgentControlRegistry } from './sub-agent/control'
 import { createSubAgentDelegationExtension } from './sub-agent/delegation-extension'
 import { createPresentCardExtension } from './present-card-extension'
+// 后台任务：工具、进程登记与快照推送同属一个内联插件，由宿主在会话关闭时统一回收。
+import { createBackgroundTasksExtension } from './background-tasks/extension'
+import { BackgroundTaskRegistry } from './background-tasks/registry'
 // 记忆归「记忆」插件：工具、每轮背景注入与 /memory 命令随插件停用快照整体装载或整体不注册。
 import { createMemoryExtension, MEMORY_EXTENSION_NAME } from './memory'
 // 待办清单与写操作门禁：写文件前的执行清单由它登记。
@@ -36,7 +39,7 @@ import type {
   SdkSessionStatus, SdkSessionTarget
 } from './protocol'
 import type {
-  AgentCapabilities, ExtensionErrorEntry, McpStatus, MemoryInjectionSnapshot, ModelSummary, OutputRate, PiResourceEntry, PiResources,
+  AgentCapabilities, BackgroundTaskView, ExtensionErrorEntry, McpStatus, MemoryInjectionSnapshot, ModelSummary, OutputRate, PiResourceEntry, PiResources,
   ProjectionBatch, ProjectionSnapshot, PromptDisposition, ResourceIssue, RuntimeDiagnostics, SessionActivity, SessionUsage, SubAgentUsageTotals, HistoryData, HistoryPage, HistoryQuery,
   ThinkingLevel
 } from '../shared/runtime-api'
@@ -99,6 +102,8 @@ interface RuntimeOptions {
   readonly onUiCancel: (bindingId: number, dialogId: string) => void
   readonly onProjectionBatch: (bindingId: number, batch: ProjectionBatch) => void
   readonly onEntryMap: (bindingId: number, messageId: string, entryId: string) => void
+  /** 后台任务快照：只在启动、停止与退出时推送，不随输出行变化。 */
+  readonly onBackgroundTasks: (bindingId: number, tasks: readonly BackgroundTaskView[]) => void
   /** 进程内检查点：首页由日志读取提供，稳定活动由绑定累计；两类状态分别复用。 */
   readonly checkpoints: ProjectionCheckpoints
 }
@@ -366,6 +371,8 @@ export class SdkSessionRuntime {
   private usageTimer: ReturnType<typeof setTimeout> | null = null
   /** 子代理取消登记：宿主失效时整体清空；正常换绑时由每个任务结束时自行注销。 */
   private readonly subAgentControl = new SubAgentControlRegistry()
+  /** 当前绑定的后台进程登记表；绑定失效或会话关闭时整体回收，不跨会话沿用。 */
+  private background: BackgroundTaskRegistry | null = null
   /** 投影上报的展示消息条数；未绑定时为 0。 */
   private projectedMessageCount = 0
   /** 当前代际收到的 Extension 运行时错误；绑定换代时清空。 */
@@ -488,6 +495,23 @@ export class SdkSessionRuntime {
       throw new SdkSessionFailure('SESSION_RECOVERY_REQUIRED')
     }
     this.publish()
+  }
+
+  /** 终止一个后台任务：只按登记表执行，任务不在当前绑定内时报找不到。 */
+  async stopBackgroundTask(bindingId: number, taskId: string): Promise<readonly BackgroundTaskView[]> {
+    if (bindingId !== this.bindingId) throw new SdkSessionFailure('STALE_SESSION')
+    if (this.background === null) throw new SdkSessionFailure('SESSION_NOT_FOUND')
+    const stopped = await this.background.stop(taskId)
+    if (stopped === null) throw new SdkSessionFailure('SESSION_NOT_FOUND')
+    return this.background.snapshot()
+  }
+
+  /** 读取后台任务输出尾部；只回尾部，不返回完整日志。 */
+  readBackgroundOutput(bindingId: number, taskId: string, lines: number): { taskId: string; text: string; truncated: boolean } {
+    if (bindingId !== this.bindingId) throw new SdkSessionFailure('STALE_SESSION')
+    const tail = this.background?.tail(taskId, lines) ?? null
+    if (tail === null) throw new SdkSessionFailure('SESSION_NOT_FOUND')
+    return { taskId, text: tail.text, truncated: tail.truncated }
   }
 
   /**
@@ -960,6 +984,10 @@ export class SdkSessionRuntime {
   async shutdown(): Promise<void> {
     this.closing = true
     this.bridge?.cancelPending(true)
+    // 先终止并等待后台进程收敛，再关闭会话：宿主退出后它们会变成孤儿进程。
+    const background = this.background
+    this.background = null
+    if (background !== null) await background.dispose().catch(() => undefined)
     try {
       await bounded((async () => {
         if (this.operationDone !== null) await this.operationDone
@@ -979,6 +1007,13 @@ export class SdkSessionRuntime {
   private isBusy(): boolean {
     return this.session !== null && (!this.session.isIdle || this.session.pendingMessageCount > 0
       || this.session.isBashRunning || (this.bridge?.waitingCount ?? 0) > 0)
+  }
+
+  /** 后台任务快照只在绑定存在时推送；未绑定时没有归属，页面按空处理。 */
+  private publishBackgroundTasks(): void {
+    const bindingId = this.bindingId
+    if (bindingId === null || this.closing) return
+    this.options.onBackgroundTasks(bindingId, this.background?.snapshot() ?? [])
   }
 
   /** 同步读取执行变化；低层 agent_end 不能直接把会话标成空闲。 */
@@ -1058,12 +1093,19 @@ export class SdkSessionRuntime {
       })
     }
     try {
+      // 台账按宿主分文件：同一 agent 目录会被多个会话宿主共用，共用一份会让启动清理互相杀掉对方的进程。
+      const background = new BackgroundTaskRegistry({
+        cwd,
+        ledgerPath: join(this.options.agentDir, 'runtime', 'background-tasks', `${this.options.hostId}.json`),
+        onChange: () => this.publishBackgroundTasks()
+      })
+      this.background = background
       const settingsManager = this.sdk.SettingsManager.create(cwd, agentDir, { projectTrusted: target.trusted })
       const extensionFactories: InlineExtension[] = [
           // 产品工具时机段留在静态提示分段，需求理解在每轮开始以隐藏消息追加。
           { name: PROMPT_HINTS_EXTENSION_NAME, builtin: true, replaceable: true, factory: pi => {
             pi.on('before_agent_start', event => {
-              // 记忆与委派工具随应用提供，其他宿主没有；使用时机写进分段，不写全局 AGENTS.md。
+              // 记忆、委派与后台命令工具随应用提供，其他宿主没有；使用时机写进分段，不写全局 AGENTS.md。
               const productSection = productToolsSection({
                 memory: !isPluginDisabled(MEMORY_EXTENSION_NAME)
               })
@@ -1113,6 +1155,9 @@ export class SdkSessionRuntime {
           { name: TODO_LIST_EXTENSION_NAME, factory: createTodoListExtension(), builtin: true, replaceable: true },
           { name: CODEX_INSTRUCTIONS_CACHE_EXTENSION_NAME, builtin: true, replaceable: true,
             factory: createCodexInstructionsCacheExtension() },
+          // 后台任务：把常驻命令登记成可核实进程，界面据此展示，不靠命令文本推断。
+          { name: 'background-tasks', builtin: true, replaceable: true,
+            factory: createBackgroundTasksExtension({ registry: background }) },
           bindingGuard
       ]
       const definitionsAt = Date.now()
@@ -1158,6 +1203,8 @@ export class SdkSessionRuntime {
       return { ...result, services, diagnostics: services.diagnostics }
     } catch (error) {
       this.needsHostRebuild = true
+      // 装配失败时本次登记的进程表没有归属，随失败一起回收，不留到下一次绑定。
+      this.releaseBackground()
       // 装配阶段（清单、服务创建、模型作用域）的失败也在这一层：不写原因就只剩固定文案。
       if (!(error instanceof SdkSessionFailure)) {
         this.lastErrorDetail = (error instanceof Error ? error.message : String(error)).slice(0, 400)
@@ -1540,6 +1587,8 @@ export class SdkSessionRuntime {
     this.usage = null
     this.subAgentUsage.clear()
     this.subAgentControl.clear()
+    // 绑定结束即会话结束：后台进程随之终止，不让旧会话的服务留在端口上。
+    this.releaseBackground()
     this.projectedMessageCount = 0
     // 资源诊断属于上一次装配结果，不能随绑定失效跟到新会话。
     this.resourceIssues = []
@@ -1547,6 +1596,18 @@ export class SdkSessionRuntime {
     this.currentCreation = null
     this.phase = 'invalid'
     this.publish()
+  }
+
+  /**
+   * 释放后台进程登记表：立即解除绑定，异步终止进程并把未收敛的条目写回台账。
+   * 先置空再终止，避免终止过程中的退出事件回写到一个已经不存在的会话；
+   * 未能确认退出的进程留给下次启动的孤儿清理，不在这里直接删记录。
+   */
+  private releaseBackground(): void {
+    const registry = this.background
+    this.background = null
+    if (registry === null) return
+    void registry.dispose().catch(() => undefined)
   }
 
   /** 取消实际交互与 SDK 工作，队列明确清理；等待独立 Bash 真正结束。 */

@@ -6,6 +6,8 @@
 
 负责按项目读取会话列表、打开／新建／重载／删除会话、按会话读取历史（页、轮次与原文续段），监督 SDK 宿主、维护运行身份与占用，发送与中止、回退、压缩，投影聊天／工具／历史／活动与用量，管理会话内独立图片资料与编号标注，以及 SDK 扩展对话框、通知和 widget。会话快照面板按「整个会话」聚合状态与回顾、计划、产物、执行活动与来源，嵌在画布右侧留白，与右侧文件树面板互斥：右侧面板占列时整块让位，不并存掠画布宽度；开合按会话键各记一份，不做覆盖式浮层；分组为空不渲染，分组与摘要全空时整块不渲染。
 
+输入坞上方另有后台运行条：把本会话仍在跑的常驻命令（由宿主登记的真实进程，含端口、阶段与退出码）与运行中的子任务合成一行入口，收起只占一行，展开可看最近输出并停止；停止与中止都先确认，会话关闭或换代时宿主尽力终止这些进程，未能确认退出的留给下次启动清理，不让旧会话的服务长期占用端口。
+
 入口为侧栏、顶部栏的对话跳转入口、输入坞（含图片附件与标注）、聊天消息动作与资源重载。文件编辑器、终端、MCP 配置与供应商持久化属于其他模块；会话内 Agent 自己读写项目文件也不等于桌面文件编辑接口。
 
 ## 专属文件
@@ -25,13 +27,15 @@
 | `src/main/sessions/extension-ui-manager.ts` | 扩展 UI 投影、等待与回应管理 |
 | `src/main/sessions/prompt-input.ts` | Prompt、图片及绑定标注的校验与受限载荷重建 |
 | `src/main/sessions/ipc.ts` | 会话列表、打开、重载、删除、按会话读取历史，以及运行清单查询、释放与结束的通道注册 |
-| `src/main/sessions/runtime-ipc.ts` | 执行主链通道注册：状态、中止、回退、模型、思考程度、压缩、Prompt（含运行中排队方式）、队列查询与重排、投影快照与确认，按 `runId` 路由至 Pi SDK 宿主 |
+| `src/main/sessions/runtime-ipc.ts` | 执行主链通道注册：状态、中止、回退、模型、思考程度、压缩、Prompt（含运行中排队方式）、队列查询与重排、投影快照与确认、后台任务快照与停止及输出读取，按 `runId` 路由至 Pi SDK 宿主 |
 | `src/main/sessions/extension-ui-ipc.ts` | 扩展交互通道注册：对话、通知与 widget 快照读取及应答提交 |
 | `src/main/usage/usage-stats-service.ts` | 跨项目遍历会话目录；按文件 stamp 增量扫描后完成项目名映射，输出「会话明细数组 + 扫描时间」的单一数据源，自身不做视图聚合 |
 | `src/main/usage/usage-stats-index.ts` | 会话用量索引缓存与原子落盘，按文件 stamp 增量复用 |
 | `src/main/usage/usage-stats-scan.ts` | 单个会话 JSONL 文件流式解析器：提取助手消息用量、计价消息与费用、模型变更与首条消息标题，按「按日 / 模型×日 / 子代理×日」就地累加 |
 | `src/main/usage/ipc.ts` | 会话用量统计查询 IPC 通道注册与校验 |
-| `src/sdk-host/index.ts` | 宿主入口、初始化、授权回应与控制／生命周期分派 |
+| `src/sdk-host/background-tasks/registry.ts` | 会话内后台进程登记表：spawn 常驻命令、输出尾部环形缓冲、pid 与退出码事实、进程树终止（POSIX 进程组 / Windows `taskkill /T /F`）、台账按宿主分文件落盘与启动期孤儿清理（owner 与条目均按创建时刻校验，无法确认时只删记录不误杀） |
+| `src/sdk-host/background-tasks/extension.ts` | 内联扩展：`run_background`／`read_background_output`／`stop_background` 三个工具，启动只返回任务标识、不起停语义、不让模型凭返回值宣告就绪；起停串行执行避免同批竞态 |
+| `src/sdk-host/index.ts` | 宿主入口、初始化、授权回应与控制／生命周期分派；启动时按登记文件清理上一次残留的后台进程 |
 | `src/sdk-host/protocol.ts` | 主进程和 SDK 宿主的版本化消息、请求与目标校验 |
 | `src/sdk-host/session-runtime.ts` | 官方 SDK 会话、运行请求与排队重排、订阅、回退／压缩、产品资源装配与内置扩展装配、资源装配诊断与绑定阶段分类 |
 | `src/sdk-host/write-scope.ts` | 写入路径判定的共享实现：真实路径解析（取最近存在祖先）、目录前缀边界比较与绝对范围解析 |
@@ -75,10 +79,12 @@
 | `src/renderer/src/sessions/stores/session-branch.ts` | 会话多分支历史归档、按轮分支状态与索引切换 |
 | `src/renderer/src/sessions/stores/chat-navigation.ts` | 对话内跳转登记：按会话键发布轮次入口与当前轮，转交顶部栏消息定位意图 |
 | `src/renderer/src/sessions/stores/extension-ui.ts` | 运行目标的扩展对话、通知、widget 展示副本 |
+| `src/renderer/src/sessions/stores/background-tasks.ts` | 后台任务按运行实例分片的展示副本：订阅宿主快照、只交当前实例的条目、停止与输出读取，失败原因如实保留 |
 | `src/renderer/src/sessions/services/session.ts` | 会话请求桥接 |
 | `src/renderer/src/sessions/services/session-runs.ts` | 运行清单与生命周期桥接 |
 | `src/renderer/src/sessions/services/runtime.ts` | Runtime 状态、Prompt、回退、压缩、模型与思考程度命令、投影桥接 |
 | `src/renderer/src/sessions/services/extension-ui.ts` | 扩展快照订阅与对话回应桥接 |
+| `src/renderer/src/sessions/services/background-tasks.ts` | 后台任务快照订阅、停止与输出读取桥接 |
 | `src/renderer/src/sessions/chat-view.ts` | 将消息与工具投影组织为聊天展示模型，保留图片与标注关系并还原可重发输入 |
 | `src/renderer/src/sessions/clock.ts` | 聊天生成／工具计时与显示时钟 |
 | `src/renderer/src/sessions/usage-format.ts` | token、费用及用量展示格式 |
@@ -111,6 +117,7 @@
 | `src/renderer/src/sessions/components/WorktreeTaskBanner.vue` | 任务工作区状态底栏、固定目标与审阅合并（支持 Squash 与自动清理）、运行终端关闭确认与放弃删除流程 |
 | `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、过程抽屉内省略独立表头行的时间线节点与同行右端用量微标、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计） |
 | `src/renderer/src/sessions/components/HistoryLoadSentinel.vue` | 历史加载触发哨兵 |
+| `src/renderer/src/sessions/components/BackgroundTasksBar.vue` | 输入坞上方的后台运行条：合并运行中的常驻命令与子任务，收起一行显示条数、端口摘要与计时；展开按「命令／子任务」分组，命令可读最近输出（按需拉取尾部，不做实时推送）与停止，子任务点击打开执行弹窗、可直接中止；无后台项时不渲染 |
 | `src/renderer/src/sessions/components/ToolCard.vue` | 单行紧凑展示操作分类徽章、真实工具名、语境化参数、可选同行用量微标与状态耗时胶囊；展开区展示结构化结果卡片、Diff 与调试抽屉，原文按需展开 |
 | `src/renderer/src/sessions/components/PresentCard.vue` | 会话内卡片：按固定外壳展示标题（头部带）、字段网格、交付汇总的文件清单（三组相对路径，行内「定位」复用 `desktop:project-entry-reveal`，工作区目标由当前项目与运行实例推导，失败原因就地显示）、记忆候选（条目已落库：默认全选、可编辑类型／标题／正文／规则键与非规则状态，未改动的条目不进保存请求，替代链引用不展示，形式不完整就地标错，保存后锁定编辑）、可折叠正文与主次按钮带；占满消息列做独立展示行，不限宽居中、不套执行面板；按钮按动作 ID 转发到既有通道（`memory.save` → 候选修订通道 `desktop:memory-save-candidates`，未关联项目按全局记忆落库并就地提示；`copy.text` → 剪贴板），终态与失败原因就地展示；窄容器下字段转纵向堆叠 |
 | `src/renderer/src/sessions/components/ToolResultPreview.vue` | 工具结果的计数口径、命中内容、来源、历史状态与省略提示；只展示投影，不发起额外查询 |

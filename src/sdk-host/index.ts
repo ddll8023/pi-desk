@@ -1,6 +1,6 @@
 /** SDK 宿主入口：初始化不建立会话，内部生命周期与解除等待控制分开分派，不提供页面提交入口；日志读取与投影检查点在同一进程内共享，绑定可直接复用查看时解析出的首页。 */
 import { randomUUID } from 'node:crypto'
-import { isAbsolute, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { SDK_HOST_PROTOCOL_VERSION, isSdkHostRequest } from './protocol'
 import type {
   SdkHostEvent,
@@ -16,6 +16,7 @@ import { SdkSessionFailure, SdkSessionRuntime } from './session-runtime'
 import { MemoryConfigurationHolder } from './memory-configuration'
 import { readSessionLog } from './log-reader'
 import { ProjectionCheckpoints } from './projection/checkpoint'
+import { cleanupOrphanBackgroundTasks } from './background-tasks/registry'
 
 const parentPort = process.parentPort
 const INITIALIZE_WAIT_MS = 30_000
@@ -104,6 +105,10 @@ async function initialize(request: Extract<SdkHostRequest, { type: 'initialize' 
     if (!isAbsolute(actualAgentDir) || !samePath(actualAgentDir, request.agentDir)) {
       fail(request, 'AGENT_DIR_MISMATCH'); return
     }
+    // 上一次宿主被强杀时留下的常驻命令会继续占端口：只清理 owner 已不在的台账文件，
+    // 其他会话宿主的文件保持不动，避免打开第二个会话杀掉第一个会话的后台进程。
+    await cleanupOrphanBackgroundTasks(join(actualAgentDir, 'runtime', 'background-tasks'),
+      join(actualAgentDir, 'runtime', 'background-tasks', `${request.hostId}.json`))
     // 扩展工厂在资源加载阶段同步读进程环境，因此在建立会话前先写入首次配置。
     memoryConfiguration = new MemoryConfigurationHolder(sdk.createEventBus())
     memoryConfiguration.apply(request.memoryConfiguration)
@@ -123,7 +128,9 @@ async function initialize(request: Extract<SdkHostRequest, { type: 'initialize' 
       onProjectionBatch: (bindingId, batch) => send({ version: SDK_HOST_PROTOCOL_VERSION,
         hostId: request.hostId, type: 'projection-batch', seq: ++seq, bindingId, batch }),
       onEntryMap: (bindingId, messageId, entryId) => send({ version: SDK_HOST_PROTOCOL_VERSION,
-        hostId: request.hostId, type: 'entry-map', seq: ++seq, bindingId, messageId, entryId })
+        hostId: request.hostId, type: 'entry-map', seq: ++seq, bindingId, messageId, entryId }),
+      onBackgroundTasks: (bindingId, tasks) => send({ version: SDK_HOST_PROTOCOL_VERSION,
+        hostId: request.hostId, type: 'background-tasks', seq: ++seq, bindingId, tasks })
     })
     ready = true
     send({ version: SDK_HOST_PROTOCOL_VERSION, hostId: request.hostId, requestId: request.requestId,
@@ -193,6 +200,14 @@ async function dispatch(request: SdkHostRequest): Promise<void> {
     case 'sub-agent-cancel':
       await runtime.cancelSubAgents(request.bindingId, request.taskIds)
       send({ ...envelope, type: 'session-result', seq, status: runtime.getStatus(), cancelled: false })
+      return
+    case 'background-stop':
+      // 停止结果直接回传完整清单：页面无需自己合并，也不保留已终止任务的旧状态。
+      send({ ...envelope, type: 'background-result', tasks: await runtime.stopBackgroundTask(request.bindingId, request.taskId) })
+      return
+    case 'background-output':
+      send({ ...envelope, type: 'background-output-result',
+        ...runtime.readBackgroundOutput(request.bindingId, request.taskId, request.lines) })
       return
     case 'prompt':
       send({ ...envelope, type: 'prompt-result',

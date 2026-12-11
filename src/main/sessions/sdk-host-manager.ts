@@ -20,7 +20,8 @@ import type {
   SdkLogTarget
 } from '../../sdk-host/protocol'
 import type {
-  AgentCapabilities, McpStatus, MemoryInjectionSnapshot, PiResources, ProjectionBatch, ProjectionSnapshot, PromptImageInput,
+  AgentCapabilities, BackgroundTaskView, BackgroundTasksSnapshot, McpStatus, MemoryInjectionSnapshot, PiResources,
+  ProjectionBatch, ProjectionSnapshot, PromptImageInput,
   RuntimeDiagnostics, HistoryData, HistoryQuery, HostStartupStage, ThinkingLevel
 } from '../../shared/runtime-api'
 import { turnSnapshotService } from '../services'
@@ -77,6 +78,8 @@ const EXPECTED_REPLIES: Record<SdkHostRequest['type'], SdkHostFrame['type'] | nu
   session: 'session-result',
   'session-abort': 'session-result',
   'sub-agent-cancel': 'session-result',
+  'background-stop': 'background-result',
+  'background-output': 'background-output-result',
   prompt: 'prompt-result',
   queue: 'queue-result',
   'set-model': 'session-result',
@@ -326,6 +329,9 @@ export class SdkHostManager {
   private historyReads = 0
   private readonly sessionListeners = new Set<(status: SdkSessionStatus) => void>()
   private readonly projectionListeners = new Set<(batch: ProjectionBatch) => void>()
+  private readonly backgroundListeners = new Set<(snapshot: BackgroundTasksSnapshot) => void>()
+  /** 当前绑定登记的后台任务；绑定失效或换代时清空，不跨会话保留。 */
+  private backgroundTasks: readonly BackgroundTaskView[] = []
   private projection: ProjectionSnapshot | null = null
   private readonly entryIds = new Map<string, string>()
   private readonly uiListeners = new Set<(snapshot: ExtensionUiSnapshot) => void>()
@@ -402,6 +408,42 @@ export class SdkHostManager {
   onProjectionBatch(listener: (batch: ProjectionBatch) => void): () => void {
     this.projectionListeners.add(listener)
     return () => this.projectionListeners.delete(listener)
+  }
+
+  /** 后台任务订阅供页面广播；没有绑定时快照为空。 */
+  onBackgroundTasks(listener: (snapshot: BackgroundTasksSnapshot) => void): () => void {
+    this.backgroundListeners.add(listener)
+    return () => this.backgroundListeners.delete(listener)
+  }
+
+  /** 当前绑定的后台任务快照；只读缓存，不向宿主发起请求。 */
+  getBackgroundTasks(): readonly BackgroundTaskView[] {
+    return this.backgroundTasks.map(task => ({ ...task }))
+  }
+
+  /** 终止一条后台任务：结果回传完整清单，页面不自行合并。 */
+  async stopBackgroundTask(expected: SdkSessionIdentity & { readonly bindingId: number },
+    taskId: string): Promise<readonly BackgroundTaskView[]> {
+    const record = this.requireSessionHost(expected)
+    const frame = await this.request(record, { version: SDK_HOST_PROTOCOL_VERSION, hostId: record.hostId,
+      requestId: randomUUID(), type: 'background-stop', bindingId: expected.bindingId, taskId }, SESSION_TIMEOUT_MS)
+    if (frame.type !== 'background-result') throw new SdkHostError('HOST_PROTOCOL_ERROR', 'SDK 后台任务停止结果不符合契约。')
+    // 等待期间可能已换代或换宿主：旧绑定的清单不能写成新代际的事实，也不能让页面据此发下一次请求。
+    this.requireSameBinding(record, expected.bindingId)
+    this.backgroundTasks = frame.tasks.map(task => ({ ...task }))
+    this.publishBackgroundTasks()
+    return this.getBackgroundTasks()
+  }
+
+  /** 读取后台任务输出尾部；任务不在当前绑定时由宿主报找不到。 */
+  async readBackgroundOutput(expected: SdkSessionIdentity & { readonly bindingId: number },
+    taskId: string, lines: number): Promise<{ taskId: string; text: string; truncated: boolean }> {
+    const record = this.requireSessionHost(expected)
+    const frame = await this.request(record, { version: SDK_HOST_PROTOCOL_VERSION, hostId: record.hostId,
+      requestId: randomUUID(), type: 'background-output', bindingId: expected.bindingId, taskId, lines }, SESSION_TIMEOUT_MS)
+    if (frame.type !== 'background-output-result') throw new SdkHostError('HOST_PROTOCOL_ERROR', 'SDK 后台输出结果不符合契约。')
+    this.requireSameBinding(record, expected.bindingId)
+    return { taskId: frame.taskId, text: frame.text, truncated: frame.truncated }
   }
 
   /**
@@ -1105,6 +1147,11 @@ export class SdkHostManager {
     }
     record.eventSeq = event.seq
     if (event.bindingId !== this.sessionSnapshot.bindingId) return
+    if (event.type === 'background-tasks') {
+      this.backgroundTasks = event.tasks.map(task => ({ ...task }))
+      this.publishBackgroundTasks()
+      return
+    }
     if (event.type === 'ui-request') this.ui.applyRequest(event.payload)
     else if (event.type === 'ui-cancel') this.ui.dismissDialog(event.dialogId)
     else if (event.type === 'entry-map') {
@@ -1125,6 +1172,13 @@ export class SdkHostManager {
     this.sessionSnapshot = { ...status }
     // 绑定代际由注册表分配，这里只记录宿主实际报告的代际，供后续来源校验对照。
     this.options.runs.recordBinding(this.options.runId, status.bindingId)
+    const sessionLost = status.phase === 'invalid' || status.phase === 'empty'
+      || status.phase === 'failed' || status.phase === 'blocked'
+    if (previous.bindingId !== status.bindingId || sessionLost) {
+      // 换代或会话失效：旧绑定的后台进程已由宿主终止，页面不能继续显示它们。
+      this.backgroundTasks = []
+      this.publishBackgroundTasks()
+    }
     if (previous.bindingId !== status.bindingId || status.phase === 'invalid'
       || status.phase === 'empty' || status.phase === 'failed' || status.phase === 'blocked') {
       this.ui.beginGeneration(status.phase === 'invalid' || status.phase === 'empty'
@@ -1211,6 +1265,8 @@ export class SdkHostManager {
     this.projection = null
     this.lastUserMessageId = null
     this.entryIds.clear()
+    this.backgroundTasks = []
+    this.publishBackgroundTasks()
     this.ui.beginGeneration(null)
     this.publishSession()
   }
@@ -1226,6 +1282,24 @@ export class SdkHostManager {
     }
     for (const listener of [...this.projectionListeners]) {
       try { listener(batch) } catch { /* 展示消费者不能改变会话所有权。 */ }
+    }
+  }
+
+  /** 后台任务快照广播：绑定编号作为 runtimeId，页面据此丢弃其他实例的快照。 */
+  private publishBackgroundTasks(): void {
+    const snapshot: BackgroundTasksSnapshot = {
+      runtimeId: this.sessionSnapshot.bindingId ?? 0,
+      tasks: this.getBackgroundTasks()
+    }
+    for (const listener of [...this.backgroundListeners]) {
+      try { listener(snapshot) } catch { /* 展示消费者不能改变会话所有权。 */ }
+    }
+  }
+
+  /** 异步请求返回后复核：宿主记录、进程与绑定代际都必须仍是发起时的那一个。 */
+  private requireSameBinding(record: HostRecord, bindingId: number): void {
+    if (this.active !== record || record.exited || this.sessionSnapshot.bindingId !== bindingId) {
+      throw new SdkHostError('STALE_SESSION', FAILURE_MESSAGES.STALE_SESSION)
     }
   }
 

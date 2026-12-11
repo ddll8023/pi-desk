@@ -5,6 +5,7 @@
 
 import type { CapabilitiesResult } from './models'
 import type { MemoryInjectionResult } from './memory'
+import type { BackgroundOutputRequest, BackgroundOutputResult, BackgroundStopRequest, BackgroundTasksResult, BackgroundTasksSnapshot } from './background'
 import type { McpAddRequest, McpCommandAction, McpCommandResult, McpConfigResult, McpInspectAbortResult, McpInspectionResult, McpMutateResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
 import type { ProjectionBatch, ProjectionResult } from './projection'
 import type { PromptBehavior, PromptImageInput, PromptResult, QueueAction, QueueViewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
@@ -27,6 +28,12 @@ export interface RuntimeApi {
   readonly abortRuntime: (target: RuntimeTarget) => Promise<RuntimeResult>
   /** 只取消指定子任务；目标与任务标识都由主进程核对，成功只表示已发出停止。 */
   readonly cancelRuntimeSubAgents: (request: RuntimeSubAgentCancelRequest) => Promise<RuntimeResult>
+  /** 读取目标运行实例当前绑定登记的后台任务快照；不建立宿主、不触发任何进程操作。 */
+  readonly getRuntimeBackgroundTasks: (target: RuntimeTarget) => Promise<BackgroundTasksResult>
+  /** 终止一个已登记的后台任务；进程树与确认结果都以宿主回报为准。 */
+  readonly stopRuntimeBackgroundTask: (request: BackgroundStopRequest) => Promise<BackgroundTasksResult>
+  /** 读取后台任务输出尾部；展开条目时才调用，避免常驻日志抬高频次推送。 */
+  readonly readRuntimeBackgroundOutput: (request: BackgroundOutputRequest) => Promise<BackgroundOutputResult>
   /** 回退到指定用户消息之前：Pi 的 fork 会新建会话并保留来源文件；不撤销项目文件改动。 */
   readonly rewindRuntime: (request: RuntimeRewindRequest) => Promise<RuntimeRewindResult>
   /** 读取目标运行实例当前绑定的投影快照；未绑定时返回空基准。 */
@@ -81,4 +88,6 @@ export interface RuntimeApi {
   readonly onRuntimeStatusChanged: (listener: (status: RuntimeStatus) => void) => () => void
   /** 订阅投影批次；返回释放函数，页面卸载时必须调用。 */
   readonly onRuntimeProjectionChanged: (listener: (batch: ProjectionBatch) => void) => () => void
+  /** 订阅后台任务快照；返回释放函数，页面卸载时必须调用。 */
+  readonly onRuntimeBackgroundChanged: (listener: (snapshot: BackgroundTasksSnapshot) => void) => () => void
 }

@@ -4,6 +4,9 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { parseImageAnnotations } from '../../shared/image-annotation'
 import {
   RUNTIME_ABORT_CHANNEL,
+  RUNTIME_BACKGROUND_CHANNEL,
+  RUNTIME_BACKGROUND_OUTPUT_CHANNEL,
+  RUNTIME_BACKGROUND_STOP_CHANNEL,
   RUNTIME_SUB_AGENT_CANCEL_CHANNEL,
   PROMPT_IMAGE_MAX_COUNT,
   RUNTIME_CAPABILITIES_CHANNEL,
@@ -20,10 +23,14 @@ import {
   isRuntimeSetModelRequest,
   isRuntimeSetThinkingLevelRequest,
   isRuntimeRewindRequest,
+  isBackgroundOutputRequest,
+  isBackgroundStopRequest,
   isSubAgentCancelRequest,
   isRuntimeTarget
 } from '../../shared/runtime-api'
 import type {
+  BackgroundOutputResult,
+  BackgroundTasksResult,
   CapabilitiesResult,
   ProjectionResult,
   PromptBehavior,
@@ -43,6 +50,14 @@ export function runtimeFailure(code: RuntimeErrorCode, message: string): Runtime
 }
 
 export function promptFailure(code: RuntimeErrorCode, message: string): PromptResult {
+  return { ok: false, error: { code, message } }
+}
+
+export function backgroundFailure(code: RuntimeErrorCode, message: string): BackgroundTasksResult {
+  return { ok: false, error: { code, message } }
+}
+
+function backgroundOutputFailure(code: RuntimeErrorCode, message: string): BackgroundOutputResult {
   return { ok: false, error: { code, message } }
 }
 
@@ -90,6 +105,48 @@ export function registerRuntimeHandlers(pageUrl: string): void {
         return runtimeFailure('INVALID_REQUEST', '取消子任务只接受运行实例、绑定代际与任务标识。')
       }
       return sdkRuntime.cancelSubAgents(args[0])
+    }
+  )
+
+  /** 后台任务快照只读当前前台运行实例，不建立宿主、不触发任何进程操作。 */
+  handle(
+    RUNTIME_BACKGROUND_CHANNEL,
+    (event: IpcMainInvokeEvent, ...args: unknown[]): BackgroundTasksResult => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return backgroundFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isRuntimeTarget(args[0])) {
+        return backgroundFailure('INVALID_REQUEST', '后台任务读取只接受运行实例与绑定代际。')
+      }
+      return sdkRuntime.getBackgroundTasks(args[0])
+    }
+  )
+
+  /** 停止只接受受校验的任务标识；进程树与结果都由宿主回报。 */
+  handle(
+    RUNTIME_BACKGROUND_STOP_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<BackgroundTasksResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return backgroundFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isBackgroundStopRequest(args[0])) {
+        return backgroundFailure('INVALID_REQUEST', '停止后台任务只接受运行实例、绑定代际与任务标识。')
+      }
+      return sdkRuntime.stopBackgroundTask(args[0])
+    }
+  )
+
+  /** 输出读取只回尾部，行数上限由共享契约收窄。 */
+  handle(
+    RUNTIME_BACKGROUND_OUTPUT_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<BackgroundOutputResult> => {
+      if (!isTrustedCaller(event, pageUrl)) {
+        return backgroundOutputFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      }
+      if (args.length !== 1 || !isBackgroundOutputRequest(args[0])) {
+        return backgroundOutputFailure('INVALID_REQUEST', '读取后台输出只接受运行实例、绑定代际、任务标识与行数。')
+      }
+      return sdkRuntime.readBackgroundOutput(args[0])
     }
   )
 

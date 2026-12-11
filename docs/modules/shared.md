@@ -38,7 +38,8 @@
 | `src/shared/runtime/projection.ts` | 消息／工具／历史／活动／用量／速率投影，以及工具语义摘要与传输边界 |
 | `src/shared/runtime/models.ts` | 模型标识、摘要与 agent 能力清单 |
 | `src/shared/runtime/resources.ts` | 资源、诊断与 MCP 契约，并集中校验 Runtime、消息投影、历史及工具语义摘要载荷 |
-| `src/shared/runtime/api.ts` | `RuntimeApi` 桥接接口：聚合会话状态与命令、消息投影、模型能力、资源与 MCP 方法；具体载荷由对应契约维护 |
+| `src/shared/runtime/background.ts` | 后台任务契约：进程快照（任务标识、用途名、命令、pid、端口、阶段、退出码）、停止与输出读取请求、输出尾部行数上限，以及跨进程校验 |
+| `src/shared/runtime/api.ts` | `RuntimeApi` 桥接接口：聚合会话状态与命令、消息投影、模型能力、资源与 MCP、后台任务方法；具体载荷由对应契约维护 |
 | `src/shared/runtime/projection-reducer.ts` | 桌面与手机共用的纯消息／工具增量合并；活动状态由调用方独立处理，长度或消息身份不符时返回 null 并转快照 |
 
 请求目标的运行实例与绑定代际由主进程登记，不等同于标签键或可变的当前项目；按会话读取历史不带这两项，由主进程判定该会话走绑定路径还是日志路径。后台投影留底是页面展示缓存，SDK 会话和历史文件仍是另一层生命周期。`stores/runtime.ts` 只是装配门面：会话运行、历史缓存、模型能力与模型展示偏好分别落在 `runtime-core`、`runtime-history`、`runtime-models`、`runtime-model-display`，门面保留原有公开成员与历史类型再导出，消费者不需要改调用点。

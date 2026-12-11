@@ -38,6 +38,7 @@ import {
   broadcastPackageUpdateOutcome,
   broadcastPackageUpdateProgress,
   broadcastRuntimeProjection,
+  broadcastRuntimeBackground,
   broadcastRuntimeStatus,
   broadcastSessionRuns,
   broadcastUpdates,
@@ -219,6 +220,7 @@ export async function startApplication(): Promise<void> {
   // 事件订阅：全部只投递给当前唯一可信窗口。
   sdkRuntime.onStatusChanged(broadcastRuntimeStatus)
   sdkRuntime.onProjectionBatch(broadcastRuntimeProjection)
+  sdkRuntime.onBackgroundTasks(broadcastRuntimeBackground)
   sdkRuntime.onExtensionUi(broadcastExtensionUi)
   sdkRuntime.onRunsChanged(broadcastSessionRuns)
   lanRemote.onChanged(broadcastLanRemoteState)

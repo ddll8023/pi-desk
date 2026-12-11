@@ -39,11 +39,13 @@ const TOOL_SOURCE_DIRECTORIES = [
 ]
 
 /**
- * 记忆能力的工具源码：随「记忆」插件整体装配或整体不装配，不进入专家工具范围候选，
- * 因此不需要在清单 tools 段声明，也不受「漏声明即范围外」的约束。
+ * 内联能力插件的工具源码：记忆与后台任务由宿主内联装配，不随 `resources/agent` 分发，
+ * 清单的 tools 段只描述随包扩展必需的工具，因此这两个目录不参与声明核对。
  */
 function isPluginOwnedToolSource(path) {
-  return relative(projectRoot, path).split(sep).join('/').startsWith('src/sdk-host/memory/')
+  const relativePath = relative(projectRoot, path).split(sep).join('/')
+  return relativePath.startsWith('src/sdk-host/memory/')
+    || relativePath.startsWith('src/sdk-host/background-tasks/')
 }
 
 /** 递归收集工具源码：只取 `.ts`，跳过测试文件与依赖目录。 */

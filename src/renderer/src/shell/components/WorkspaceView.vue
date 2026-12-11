@@ -14,6 +14,7 @@
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChatMessageList from '../../sessions/components/ChatMessageList.vue'
+import BackgroundTasksBar from '../../sessions/components/BackgroundTasksBar.vue'
 import AntigravitySessionPane from '../../sessions/components/AntigravitySessionPane.vue'
 import SessionArtifactsRail from '../../sessions/components/SessionArtifactsRail.vue'
 import ExtensionNotificationBar from '../../sessions/components/ExtensionNotificationBar.vue'
@@ -311,6 +312,12 @@ function openCommandSettings(): void {
       <div v-for="widget in widgetsAbove" :key="widget.placement" class="px-4 py-2 sm:px-6">
         <pre class="chat-column mx-auto widget-block">{{ widget.lines.join('\n') }}</pre>
       </div>
+      <!-- 后台运行条：有命令或子任务仍在跑时才渲染，与输入坞同列同宽。 -->
+      <section v-if="!chatContentHidden && !settingsOpen" class="px-4 pt-2 sm:px-6">
+        <div class="chat-column mx-auto">
+          <BackgroundTasksBar />
+        </div>
+      </section>
       <PromptComposer
         ref="composerRef"
         :focus-token="props.composerFocusToken"

@@ -14,6 +14,14 @@ export const RUNTIME_REWIND_CHANNEL = 'desktop:runtime-rewind'
 export const RUNTIME_ABORT_CHANNEL = 'desktop:runtime-abort'
 /** 只取消指定子任务；其他子任务与当前轮继续运行。 */
 export const RUNTIME_SUB_AGENT_CANCEL_CHANNEL = 'desktop:runtime-sub-agent-cancel'
+/** 只读：当前绑定登记的后台任务快照；宿主只在启动、停止或退出时推送，页面重连后用它取基准。 */
+export const RUNTIME_BACKGROUND_CHANNEL = 'desktop:runtime-background'
+/** 终止一个已登记的后台任务：只接受任务标识，进程树由宿主按登记表查出。 */
+export const RUNTIME_BACKGROUND_STOP_CHANNEL = 'desktop:runtime-background-stop'
+/** 只读：按行数读取后台任务输出尾部；不返回完整日志。 */
+export const RUNTIME_BACKGROUND_OUTPUT_CHANNEL = 'desktop:runtime-background-output'
+/** 主进程到渲染进程的单向后台任务快照通知，payload 是 BackgroundTasksSnapshot。 */
+export const RUNTIME_BACKGROUND_EVENT = 'desktop:runtime-background-changed'
 export const RUNTIME_PROJECTION_CHANNEL = 'desktop:runtime-projection'
 export const RUNTIME_PROJECTION_ACK_CHANNEL = 'desktop:runtime-projection-ack'
 export const RUNTIME_CAPABILITIES_CHANNEL = 'desktop:runtime-capabilities'

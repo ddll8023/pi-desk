@@ -1,5 +1,5 @@
 /**
- * 产品级工具使用分段：只在本应用内注入，说明记忆工具与子代理工具的主动使用时机。
+ * 产品级工具使用分段：只在本应用内注入，说明记忆、子代理与后台命令三类工具的主动使用时机。
  *
  * 这些能力随应用打包，其他 Agent 环境没有对应工具；规则写进系统提示分段，
  * 不写进全局 AGENTS.md，避免在缺少工具的宿主里产生「有规范无工具」的偏置。
@@ -27,13 +27,19 @@ const SUBAGENT_SECTION = `委派工具 delegate_subagent 用于结构化批量�
 - document：需要创建或按小节更新 2 个以上文档时，用 document 并声明 write_scope。
 单点定位、单文件小改、需要边讨论边改的工作直接用 read / ffgrep / edit，不要委派；仓库内的符号定位仍用 query，不因要查词就派 research。`
 
+const BACKGROUND_SECTION = `后台命令工具 run_background / read_background_output / stop_background 用于常驻进程，不是 bash 的替代：
+- 前端 dev server、后端服务、watch 构建这类不会自己退出的命令放后台；短命令、一次性检查仍用 bash。
+- 启动后必须用 read_background_output 看输出尾部，确认端口与报错再向用户下结论，不要凭「已启动」的返回值宣布就绪。
+- 服务不再需要、端口要释放或启动卡住时用 stop_background；停止是整棵进程树，不要用 bash 里的杀进程命令绕开登记。
+- 会话关闭会自动终止这些进程；不要假设它们跨会话存活。`
+
 /**
- * 记忆插件停用时记忆工具整组不存在，注入记忆指引会让模型去找不存在的工具，因此只保留委派段。
- * 两者都不可用时返回空串，由调用方决定不写分段。
+ * 记忆插件停用时记忆工具整组不存在，注入记忆指引会让模型去找不存在的工具，因此只保留其余段。
+ * 全部停用时返回空串，由调用方决定不写分段。
  */
 export function productToolsSection(
   options: { readonly memory?: boolean } = {}
 ): string {
   const memory = options.memory === false ? '' : MEMORY_SECTION
-  return [memory, SUBAGENT_SECTION].filter(part => part !== '').join('\n\n')
+  return [memory, SUBAGENT_SECTION, BACKGROUND_SECTION].filter(part => part !== '').join('\n\n')
 }

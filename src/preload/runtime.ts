@@ -3,8 +3,8 @@
 import { ipcRenderer } from 'electron'
 import { cloneImageAnnotations } from '../shared/image-annotation'
 import type { IpcRendererEvent } from 'electron'
-import { RUNTIME_ABORT_CHANNEL, RUNTIME_SUB_AGENT_CANCEL_CHANNEL, RUNTIME_CAPABILITIES_CHANNEL, RUNTIME_COMPACT_CHANNEL, RUNTIME_SET_MODEL_CHANNEL, RUNTIME_SET_THINKING_LEVEL_CHANNEL, RUNTIME_DIAGNOSTICS_CHANNEL, RUNTIME_MCP_COMMAND_CHANNEL, RUNTIME_MCP_CONFIG_CHANNEL, RUNTIME_MCP_ADD_CHANNEL, RUNTIME_MCP_REMOVE_CHANNEL, RUNTIME_MCP_SET_ENABLED_CHANNEL, RUNTIME_MCP_INSPECT_ABORT_CHANNEL, RUNTIME_MCP_INSPECT_CHANNEL, RUNTIME_MCP_STATUS_CHANNEL, RUNTIME_MEMORY_INJECTION_CHANNEL, RUNTIME_PROMPT_CHANNEL, RUNTIME_QUEUE_CHANNEL, RUNTIME_REWIND_CHANNEL, RUNTIME_PROJECTION_ACK_CHANNEL, RUNTIME_PROJECTION_CHANNEL, RUNTIME_PROJECTION_EVENT, RUNTIME_RESOURCES_CHANNEL, RUNTIME_RESOURCE_PREVIEW_CHANNEL, RUNTIME_STATUS_CHANNEL, RUNTIME_STATUS_EVENT, isCapabilitiesResult, isMcpCommandResult, isMcpConfigResult, isMcpMutateResult, isMcpInspectionResult, isMcpInspectAbortResult, isMcpStatusResult, isMemoryInjectionResult, isProjectionBatch, isProjectionResult, isPromptResult, isQueueViewResult, isResourcesResult, isResourcePreviewResult, isRuntimeDiagnosticsResult, isRuntimeResult, isRuntimeRewindResult, isRuntimeStatus } from '../shared/runtime-api'
-import type { CapabilitiesResult, PromptBehavior, QueueAction, McpCommandAction, McpCommandResult, McpConfigResult, McpAddRequest, McpMutateResult, McpInspectionResult, McpInspectAbortResult, McpStatusResult, MemoryInjectionResult, ProjectionBatch, ProjectionResult, PromptImageInput, PromptResult, ResourcesResult, ResourcePreviewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeRewindRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from '../shared/runtime-api'
+import { RUNTIME_ABORT_CHANNEL, RUNTIME_BACKGROUND_CHANNEL, RUNTIME_BACKGROUND_EVENT, RUNTIME_BACKGROUND_OUTPUT_CHANNEL, RUNTIME_BACKGROUND_STOP_CHANNEL, RUNTIME_SUB_AGENT_CANCEL_CHANNEL, RUNTIME_CAPABILITIES_CHANNEL, RUNTIME_COMPACT_CHANNEL, RUNTIME_SET_MODEL_CHANNEL, RUNTIME_SET_THINKING_LEVEL_CHANNEL, RUNTIME_DIAGNOSTICS_CHANNEL, RUNTIME_MCP_COMMAND_CHANNEL, RUNTIME_MCP_CONFIG_CHANNEL, RUNTIME_MCP_ADD_CHANNEL, RUNTIME_MCP_REMOVE_CHANNEL, RUNTIME_MCP_SET_ENABLED_CHANNEL, RUNTIME_MCP_INSPECT_ABORT_CHANNEL, RUNTIME_MCP_INSPECT_CHANNEL, RUNTIME_MCP_STATUS_CHANNEL, RUNTIME_MEMORY_INJECTION_CHANNEL, RUNTIME_PROMPT_CHANNEL, RUNTIME_QUEUE_CHANNEL, RUNTIME_REWIND_CHANNEL, RUNTIME_PROJECTION_ACK_CHANNEL, RUNTIME_PROJECTION_CHANNEL, RUNTIME_PROJECTION_EVENT, RUNTIME_RESOURCES_CHANNEL, RUNTIME_RESOURCE_PREVIEW_CHANNEL, RUNTIME_STATUS_CHANNEL, RUNTIME_STATUS_EVENT, isCapabilitiesResult, isMcpCommandResult, isMcpConfigResult, isMcpMutateResult, isMcpInspectionResult, isMcpInspectAbortResult, isMcpStatusResult, isMemoryInjectionResult, isProjectionBatch, isProjectionResult, isPromptResult, isQueueViewResult, isResourcesResult, isResourcePreviewResult, isRuntimeDiagnosticsResult, isBackgroundTasksResult, isBackgroundOutputResult, isBackgroundTasksSnapshot, isRuntimeResult, isRuntimeRewindResult, isRuntimeStatus } from '../shared/runtime-api'
+import type { BackgroundOutputRequest, BackgroundOutputResult, BackgroundStopRequest, BackgroundTasksResult, BackgroundTasksSnapshot, CapabilitiesResult, PromptBehavior, QueueAction, McpCommandAction, McpCommandResult, McpConfigResult, McpAddRequest, McpMutateResult, McpInspectionResult, McpInspectAbortResult, McpStatusResult, MemoryInjectionResult, ProjectionBatch, ProjectionResult, PromptImageInput, PromptResult, ResourcesResult, ResourcePreviewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeRewindRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from '../shared/runtime-api'
 import type { RuntimeApi } from '../shared/runtime-api'
 
 const INVALID_RUNTIME_RESPONSE = '桌面接口返回了无法识别的 Runtime 结果。'
@@ -20,6 +20,8 @@ const INVALID_MCP_INSPECTION_RESPONSE = '桌面接口返回了无法识别的 MC
 const INVALID_MCP_CONFIG_RESPONSE = '桌面接口返回了无法识别的 MCP 配置列举结果。'
 const INVALID_MCP_MUTATE_RESPONSE = '桌面接口返回了无法识别的 MCP 写入结果。'
 const INVALID_MCP_INSPECT_ABORT_RESPONSE = '桌面接口返回了无法识别的中止探测结果。'
+const INVALID_BACKGROUND_RESPONSE = '桌面接口返回了无法识别的后台任务结果。'
+const INVALID_BACKGROUND_OUTPUT_RESPONSE = '桌面接口返回了无法识别的后台输出结果。'
 
 function invalidRuntimeResponse(): RuntimeResult {
   return { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_RUNTIME_RESPONSE } }
@@ -27,6 +29,14 @@ function invalidRuntimeResponse(): RuntimeResult {
 
 function invalidPromptResponse(): PromptResult {
   return { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_PROMPT_RESPONSE } }
+}
+
+function invalidBackgroundResponse(): BackgroundTasksResult {
+  return { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_BACKGROUND_RESPONSE } }
+}
+
+function invalidBackgroundOutputResponse(): BackgroundOutputResult {
+  return { ok: false, error: { code: 'INVALID_RESPONSE', message: INVALID_BACKGROUND_OUTPUT_RESPONSE } }
 }
 
 function invalidProjectionResponse(): ProjectionResult {
@@ -90,6 +100,34 @@ export const runtimeApi = {
       taskIds: request.taskIds.map(taskId => String(taskId))
     })
     return isRuntimeResult(response) ? response : invalidRuntimeResponse()
+  },
+
+  /** 读取后台任务快照：目标逐字段重建，不转发页面传入的其他内容。 */
+  async getRuntimeBackgroundTasks(target: RuntimeTarget) {
+    const response: unknown = await ipcRenderer.invoke(RUNTIME_BACKGROUND_CHANNEL, {
+      runId: target.runId,
+      runtimeId: target.runtimeId
+    })
+    return isBackgroundTasksResult(response) ? response : invalidBackgroundResponse()
+  },
+
+  /** 停止一个后台任务：只搬运目标与任务标识。 */
+  async stopRuntimeBackgroundTask(request: BackgroundStopRequest) {
+    const response: unknown = await ipcRenderer.invoke(RUNTIME_BACKGROUND_STOP_CHANNEL, {
+      target: { runId: request.target.runId, runtimeId: request.target.runtimeId },
+      taskId: String(request.taskId)
+    })
+    return isBackgroundTasksResult(response) ? response : invalidBackgroundResponse()
+  },
+
+  /** 读取后台输出尾部：行数由共享契约限定，payload 逐字段重建。 */
+  async readRuntimeBackgroundOutput(request: BackgroundOutputRequest) {
+    const response: unknown = await ipcRenderer.invoke(RUNTIME_BACKGROUND_OUTPUT_CHANNEL, {
+      target: { runId: request.target.runId, runtimeId: request.target.runtimeId },
+      taskId: String(request.taskId),
+      lines: request.lines
+    })
+    return isBackgroundOutputResult(response) ? response : invalidBackgroundOutputResponse()
   },
 
   async sendPrompt(target: RuntimeTarget, message: string, images?: readonly PromptImageInput[],
@@ -294,6 +332,18 @@ export const runtimeApi = {
     ipcRenderer.on(RUNTIME_PROJECTION_EVENT, handler)
     return () => {
       ipcRenderer.off(RUNTIME_PROJECTION_EVENT, handler)
+    }
+  },
+
+  onRuntimeBackgroundChanged(listener: (snapshot: BackgroundTasksSnapshot) => void) {
+    const handler = (_event: IpcRendererEvent, payload: unknown): void => {
+      // 快照同样不可信：契约不符时丢弃，下一次变化或查询会重新收敛。
+      if (!isBackgroundTasksSnapshot(payload)) return
+      listener(payload)
+    }
+    ipcRenderer.on(RUNTIME_BACKGROUND_EVENT, handler)
+    return () => {
+      ipcRenderer.off(RUNTIME_BACKGROUND_EVENT, handler)
     }
   }
 } satisfies RuntimeApi
