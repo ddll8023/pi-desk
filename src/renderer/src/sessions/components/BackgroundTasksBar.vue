@@ -357,49 +357,6 @@ onBeforeUnmount(() => { store.dispose() })
   </div>
 </template>
 
-      <template v-if="liveAgents.length > 0">
-        <p class="bg-group">
-          <span class="bg-group-title">子任务 {{ liveAgents.length }}</span>
-          <span class="bg-group-hint">点击查看执行过程</span>
-        </p>
-        <div v-for="agent in liveAgents" :key="agent.taskId" class="bg-row">
-          <span class="bg-dot" :class="`is-${agent.phase}`" aria-hidden="true"></span>
-          <button type="button" class="bg-agent" @click="openAgentDialog(agent)">
-            <span class="bg-agent-type">{{ TASK_LABELS[agent.taskType] }}</span>
-            <span class="bg-agent-objective">{{ agent.objective }}</span>
-          </button>
-          <span class="bg-status">{{ PHASE_LABELS[agent.phase] }}</span>
-          <span v-if="agentDuration(agent) !== null" class="bg-dur">{{ agentDuration(agent) }}</span>
-          <AppButton variant="compact" @click="askStopAgent(agent)">中止</AppButton>
-        </div>
-      </template>
-
-      <p v-if="stopError !== null" class="bg-error" role="alert">{{ stopError }}</p>
-    </div>
-
-    <SubAgentDialog
-      :open="dialogOpen"
-      :views="dialogViews"
-      :initial-task-id="dialogTaskId"
-      @close="dialogOpen = false"
-    />
-
-    <!-- 确认框自身不带 Teleport：由这里统一挂到 body，避免被输入区容器裁剪。 -->
-    <Teleport to="body">
-      <AlertDialog
-        :open="confirmOpen"
-        :title="confirmCopy.title"
-        :description="confirmCopy.description"
-        :detail="confirmCopy.detail"
-        :confirm-label="confirmCopy.confirmLabel"
-        :confirm-disabled="stopping"
-        @confirm="confirmStop"
-        @cancel="pendingStop = null"
-      />
-    </Teleport>
-  </div>
-</template>
-
 <style scoped>
 /* 列宽与左右内边距由挂载处的 .chat-column 与 px-* 提供，这里只管与输入坞之间的间距。 */
 .bg-tasks { margin-bottom: .375rem; }
