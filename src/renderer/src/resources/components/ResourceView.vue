@@ -7,7 +7,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
-import type { McpCommandAction, PiResourceEntry } from '../../../../shared/runtime-api'
+import type { PiResourceEntry } from '../../../../shared/runtime-api'
 import { useProjectStore } from '../../projects/stores/project'
 import { useResourceStore } from '../stores/resource'
 import { useSessionStore } from '../../sessions/stores/session'
@@ -27,9 +27,6 @@ const {
   extensionErrors,
   diagnosticsError,
   diagnosticsLoading,
-  mcpView,
-  mcpCommandView,
-  mcpInspectView,
   runtimeReady,
   resourcesTruncated
 } = storeToRefs(resourceStore)
@@ -155,30 +152,6 @@ function originLabel(entry: PiResourceEntry): string {
   if (entry.origin === 'top-level') return '直接加载'
   return '归属未知'
 }
-
-/** 最近一次连接动作的展示信息；没有动作时为 null。模板只用这个对象，不直接读联合类型的成员。 */
-const commandBanner = computed(() => {
-  const view = mcpCommandView.value
-  if (view.phase === 'idle') return null
-  return {
-    title: commandLabel(view.action, view.serverName),
-    running: view.phase === 'running',
-    error: view.phase === 'error' ? view.error.message : null,
-    messages: view.phase === 'ready' ? view.data.messages : [],
-    disposition: view.phase === 'ready' ? view.data.disposition : null
-  }
-})
-
-
-/** 最近一次连接动作的标题；动作与服务器名都来自本次请求，不重新推断。 */
-function commandLabel(action: McpCommandAction, serverName: string): string {
-  switch (action) {
-    case 'login': return `登录 ${serverName}`
-    case 'logout': return `删除 ${serverName} 的已保存凭据`
-    case 'reconnect': return `重连 ${serverName}`
-  }
-}
-
 
 /** 重启式重载：复用既有的中断确认链，让 Pi 重新读取资源与模型快照。 */
 function reload(): void {
@@ -328,78 +301,6 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
 
     <!-- MCP 服务器：表格、分类筛选、商店与配置弹窗在独立组件里；写入路径见 mcp-config-writer.ts。 -->
     <McpServersSection />
-
-    <!-- 运行中 Runtime 的 MCP 输出：连接动作的捕获文本与 /mcp 原始结果，与配置文件写入分开展示。 -->
-    <section class="settings-section space-y-4" aria-labelledby="mcp-output-title">
-      <h2 id="mcp-output-title" class="panel-section-title">运行中的 MCP 输出</h2>
-
-      <!-- 连接动作的进度与捕获文本：登录需要用户在浏览器里完成授权，可能等待较久。 -->
-      <div v-if="commandBanner !== null" class="technical-detail">
-        <span class="text-2xs text-desk-muted">{{ commandBanner.title }}</span>
-        <p v-if="commandBanner.running" class="mt-1 text-xs">
-          等待 Pi 结束该命令；登录期间的浏览器地址与输入请求会出现在通知区与 Extension 对话框里。
-        </p>
-        <p
-          v-else-if="commandBanner.error !== null"
-          role="alert"
-          class="mt-1 text-xs text-desk-danger"
-        >
-          {{ commandBanner.error }}
-        </p>
-        <template v-else>
-          <pre
-            v-if="commandBanner.messages.length > 0"
-            class="technical-detail-text"
-          >{{ commandBanner.messages.join('\n') }}</pre>
-          <p v-else class="mt-1 text-xs text-desk-muted">
-            命令已被 Pi 处理（{{ commandBanner.disposition }}）；本次没有捕获到额外文本，
-            可重新探测确认结果。
-          </p>
-        </template>
-      </div>
-
-      <!-- 运行中 Runtime 的 `/mcp` 是另一套连接，只在需要对照时读取，不再作为并列的区块。 -->
-      <details class="fold-group">
-        <summary>
-          <span class="disclosure"></span>
-          <span>运行中 Runtime 的原始输出</span>
-          <span class="chip font-mono">/mcp</span>
-        </summary>
-        <div class="fold-group-body">
-          <p class="hint-text">
-            由 Runtime 自己加载的连接，结果可能与上方探测不同；超时只表示结果未知。
-          </p>
-          <AppButton
-            :disabled="!runtimeReady || mcpView.phase === 'requesting'"
-            @click="resourceStore.requestMcpStatus()"
-          >
-            {{ mcpView.phase === 'requesting' ? '正在读取…' : '读取状态' }}
-          </AppButton>
-          <p v-if="!runtimeReady" class="hint-text">Runtime 未就绪；先打开或新建会话。</p>
-          <p v-if="mcpView.phase === 'error'" role="alert" class="status-notice status-notice-error">
-            {{ mcpView.error.message }}
-          </p>
-          <template v-else-if="mcpView.phase === 'ready'">
-            <div v-if="mcpView.messages.length > 0" class="technical-detail">
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-2xs text-desk-muted">Pi 的原始输出</span>
-                <AppButton
-                  variant="unstyled"
-                  class="copy-button"
-                  @click="copy('mcp-status', mcpView.messages.join('\n'))"
-                >
-                  {{ copyLabel('mcp-status') }}
-                </AppButton>
-              </div>
-              <pre class="technical-detail-text">{{ mcpView.messages.join('\n') }}</pre>
-            </div>
-            <p v-else class="hint-text">
-              本次请求没有捕获到状态文本；命令可能已由其他 Extension 接管。
-            </p>
-          </template>
-        </div>
-      </details>
-    </section>
 
     <!-- 排障：默认折叠，只在真的需要时展开；正常使用时这一区不占视觉权重。 -->
     <details class="fold-group">

@@ -2,7 +2,7 @@
      增删由主进程执行官方 `pi mcp add/remove`，启停由主进程改 mcp.json 的 enabled；
      本组件只收集受限字段，不拼命令行、不写配置文件。 -->
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import AlertDialog from '../../ui/AlertDialog.vue'
 import AppButton from '../../ui/AppButton.vue'
 import AppSegmented from '../../ui/AppSegmented.vue'
@@ -27,6 +27,8 @@ const CATEGORIES: readonly { readonly id: McpCatalogCategory | 'other'; readonly
   { id: 'other', label: '其它' }
 ]
 
+const githubPreset = MCP_CATALOG.find(entry => entry.id === 'github')
+const otherPresets = MCP_CATALOG.filter(entry => entry.id !== 'github')
 const catalogByName = computed(() => new Map(MCP_CATALOG.map((entry) => [entry.name, entry])))
 
 /** 分类归属：优先取内置模板，未收录的归到「其它」，不猜。 */
@@ -66,7 +68,7 @@ function stateLabel(row: McpServerRow): string {
   if (!row.enabled) return '已停用'
   const report = row.report
   if (report === null) return '未探测'
-  if (report.state === 'connected') return '已连接'
+  if (report.state === 'connected') return '探测成功'
   if (report.state === 'needs-auth') return '需登录'
   if (report.error !== null) return '连接失败'
   return report.state
@@ -82,9 +84,74 @@ function stateTone(row: McpServerRow): string {
   return 'idle'
 }
 
-function toolCount(row: McpServerRow): number {
-  return row.report?.tools.length ?? 0
+/** 会话列只展示前台绑定的结果，配置改动与 CLI 探测结果独立。 */
+function sessionLabel(row: McpServerRow): string {
+  if (!resourceStore.mcpSessionAvailable) return '无匹配会话'
+  if (projectConfigInactive(row)) return '项目配置未生效'
+  if (resourceStore.mcpServerNeedsReload(row.name)) return '待重新加载'
+  if (resourceStore.mcpView.phase === 'requesting') return '正在读取…'
+  const status = resourceStore.mcpSessionServers?.get(row.name)
+  if (status === undefined) return resourceStore.mcpSessionComplete ? '未加载' : '状态未知'
+  return status.tools === null ? status.label : `${status.label} · ${status.tools} 个工具`
 }
+
+function projectConfigInactive(row: McpServerRow): boolean {
+  const listing = resourceStore.mcpConfigView
+  return row.scope === 'project' && listing.phase === 'ready' && !listing.data.projectConfigTrusted
+}
+
+function rowAction(row: McpServerRow): { action: 'login' | 'reconnect' | 'reload'; label: string } | null {
+  if (projectConfigInactive(row) || !resourceStore.canPrepareMcpSession) return null
+  const status = resourceStore.mcpSessionServers?.get(row.name)
+  const command = resourceStore.mcpCommandView
+  if (!row.enabled) {
+    return resourceStore.mcpServerNeedsReload(row.name)
+      ? { action: 'reload', label: '重新加载会话' } : null
+  }
+  if (command.phase === 'error' && command.serverName === row.name && command.action === 'reconnect') {
+    return { action: 'reconnect', label: '重试连接' }
+  }
+  if (status?.state === 'needs sign-in' || (status === undefined
+    && (row.report?.state === 'needs-auth' || (githubPreset !== undefined && row.url === githubPreset.url)))) {
+    return { action: 'login', label: command.phase === 'error' && command.serverName === row.name ? '重试登录' : '登录' }
+  }
+  if (!resourceStore.mcpSessionAvailable || resourceStore.mcpServerNeedsReload(row.name)
+    || (status === undefined && resourceStore.mcpSessionComplete)) {
+    return { action: 'reload', label: '重新加载会话' }
+  }
+  if (status !== undefined && ['closed', 'disconnected, reconnects on next call', 'failed'].includes(status.state)) {
+    return { action: 'reconnect', label: '重连' }
+  }
+  if (command.phase === 'error' && command.serverName === row.name) {
+    if (command.action === 'login') return { action: 'login', label: '重试登录' }
+    if (command.action === 'reload') return { action: 'reload', label: '重试加载' }
+  }
+  return null
+}
+
+const rowActions = computed(() => new Map(resourceStore.mcpServers.map(row => [row.name, rowAction(row)])))
+const statusOutput = computed(() => Array.from(resourceStore.mcpSessionServers?.values() ?? [], row => row.raw).join('\n'))
+function runRowAction(row: McpServerRow): void {
+  const action = rowActions.value.get(row.name)
+  if (action != null) void resourceStore.runMcpServerCommand(action.action, row.name)
+}
+
+function activeCommand(name: string) {
+  const command = resourceStore.mcpCommandView
+  return command.phase !== 'idle' && command.serverName === name ? command : null
+}
+
+const mcpCommandBlocked = computed(() => resourceStore.mcpActionBusy || resourceStore.mcpCommandView.phase === 'uncertain'
+  || resourceStore.mcpView.phase === 'requesting' || resourceStore.mcpMutateAction !== null)
+const mcpWriteBlocked = computed(() => resourceStore.mcpActionBusy || resourceStore.mcpCommandView.phase === 'uncertain'
+  || resourceStore.mcpMutateAction !== null)
+
+watch(() => resourceStore.mcpBinding, () => {
+  if (!resourceStore.mcpActionBusy) void resourceStore.requestMcpStatus()
+}, { immediate: true })
+watch(() => resourceStore.mcpCommandView, command => {
+  if (command.phase === 'error' || command.phase === 'uncertain') expandedName.value = command.serverName
+})
 
 /** 过滤后的行按分类分组；分组只显示有内容的分类，顺序固定。 */
 const groups = computed(() => {
@@ -135,18 +202,6 @@ function onInspectClick(): void {
   else void resourceStore.inspectServers()
 }
 
-function isServerCommandRunning(name: string): boolean {
-  return resourceStore.mcpCommandView.phase === 'running' && resourceStore.mcpCommandView.serverName === name
-}
-
-function serverCommandNotice(name: string): { readonly tone: 'ok' | 'error'; readonly text: string } | null {
-  const view = resourceStore.mcpCommandView
-  if (view.phase === 'idle' || view.phase === 'running' || view.serverName !== name) return null
-  if (view.phase === 'error') return { tone: 'error', text: view.error.message }
-  const text = view.data.messages.join('\n').trim()
-  return text === '' ? null : { tone: 'ok', text }
-}
-
 /* ── 居中单弹层三视图（模板 / 表单 / JSON） ───────────────── */
 type EditorMode = 'catalog' | 'form' | 'json'
 type HttpAuthMode = 'env' | 'token' | 'none'
@@ -193,9 +248,9 @@ const exposureOptions = [
 ]
 
 const modeOptions = [
-  { value: 'catalog', label: '模板' },
-  { value: 'form', label: '表单' },
-  { value: 'json', label: 'JSON' }
+  { value: 'catalog', label: '添加方式' },
+  { value: 'form', label: '自定义' },
+  { value: 'json', label: 'JSON 导入' }
 ]
 
 function setEditorMode(value: string): void {
@@ -205,6 +260,13 @@ function setEditorMode(value: string): void {
   catalogNotice.value = null
   formError.value = null
   jsonError.value = null
+}
+
+function openCustom(kind: 'http' | 'stdio'): void {
+  resetForm()
+  setEditorMode('form')
+  form.kind = kind
+  if (kind === 'http') form.httpAuth = 'none'
 }
 
 function setKind(value: string): void {
@@ -375,9 +437,11 @@ async function submitForm(): Promise<void> {
   if (done) {
     editorOpen.value = false
     expandedName.value = request.name
-    if (request.exposure !== 'hidden' && !inspecting.value) {
-      void resourceStore.inspectServers()
-    }
+    query.value = ''
+    categoryFilter.value = 'all'
+    statusFilter.value = 'all'
+    await nextTick()
+    document.getElementById(`mcp-server-${request.name}`)?.focus()
     return
   }
   formError.value = resourceStore.mcpMutateError?.message ?? '写入失败，请重试。'
@@ -588,9 +652,9 @@ watch(editorOpen, (open) => {
       </div>
       <div class="mcp-section__actions">
         <AppButton variant="compact" @click="onInspectClick">
-          {{ inspecting ? '取消探测' : '探测连接' }}
+          {{ inspecting ? '取消探测' : inspectError !== null ? '重试探测连接' : '探测连接' }}
         </AppButton>
-        <AppButton variant="primary" @click="openAddDialog">添加服务器</AppButton>
+        <AppButton variant="primary" :disabled="mcpWriteBlocked" @click="openAddDialog">添加服务器</AppButton>
       </div>
     </header>
 
@@ -651,20 +715,20 @@ watch(editorOpen, (open) => {
         <colgroup>
           <col style="width: 24px">
           <col style="width: 152px">
-          <col style="width: 96px">
+          <col style="width: 104px">
           <col>
-          <col style="width: 64px">
+          <col style="width: 148px">
           <col style="width: 72px">
           <col style="width: 56px">
-          <col style="width: 128px">
+          <col style="width: 200px">
         </colgroup>
         <thead>
           <tr>
             <th />
             <th>名称</th>
-            <th>状态</th>
+            <th>连接探测</th>
             <th>传输</th>
-            <th>工具</th>
+            <th>当前会话</th>
             <th>来源</th>
             <th>启用</th>
             <th />
@@ -686,6 +750,7 @@ watch(editorOpen, (open) => {
               <td><span class="status-dot" :class="`mcp-dot-${stateTone(row)}`" /></td>
               <td class="mcp-cell-name">
                 <button
+                  :id="`mcp-server-${row.name}`"
                   type="button"
                   class="mcp-name-btn"
                   :aria-expanded="expandedName === row.name"
@@ -709,35 +774,46 @@ watch(editorOpen, (open) => {
               <td>
                 <span class="mcp-transport font-mono">{{ row.transport ?? '—' }}</span>
               </td>
-              <td class="text-desk-muted mcp-num">{{ row.report === null ? '—' : `${toolCount(row)}` }}</td>
+              <td aria-live="polite" class="text-desk-muted">{{ sessionLabel(row) }}</td>
               <td><span class="chip">{{ row.scope === 'global' ? '全局' : '项目' }}</span></td>
               <td @click.stop>
                 <button
                   type="button"
+                  v-if="row.scope === 'global' && row.override === null"
                   role="switch"
                   class="mcp-switch"
                   :class="{ 'is-on': row.enabled }"
                   :aria-checked="row.enabled"
                   :aria-label="`${row.enabled ? '停用' : '启用'} ${row.name}`"
-                  :disabled="resourceStore.mcpMutateAction !== null"
+                  :disabled="mcpWriteBlocked"
                   @click="toggle(row)"
                 >
                   <span aria-hidden="true" />
                 </button>
+                <span v-else class="hint-text">只读</span>
               </td>
               <td @click.stop>
                 <span class="mcp-row-actions">
                   <AppButton
+                    v-if="rowActions.get(row.name)"
+                    variant="primary"
+                    :disabled="mcpCommandBlocked"
+                    @click="runRowAction(row)"
+                  >
+                    {{ rowActions.get(row.name)?.label }}
+                  </AppButton>
+                  <AppButton
                     v-if="row.scope === 'global'"
                     variant="compact"
-                    :disabled="resourceStore.mcpMutateAction !== null"
+                    :disabled="mcpWriteBlocked"
                     @click="openEdit(row)"
                   >
                     编辑
                   </AppButton>
                   <AppButton
+                    v-if="row.scope === 'global'"
                     variant="compact"
-                    :disabled="resourceStore.mcpMutateAction !== null"
+                    :disabled="mcpWriteBlocked"
                     @click="removeTarget = row.name"
                   >
                     移除
@@ -746,7 +822,7 @@ watch(editorOpen, (open) => {
               </td>
             </tr>
 
-            <tr v-if="expandedName === row.name" class="mcp-detail-row">
+            <tr v-if="expandedName === row.name || activeCommand(row.name)" class="mcp-detail-row">
               <td :colspan="8">
                 <div class="mcp-detail-box">
                   <pre v-if="row.report?.error" class="mcp-detail-error">{{ row.report.error }}</pre>
@@ -762,48 +838,17 @@ watch(editorOpen, (open) => {
                   <div v-if="row.report !== null && row.report.tools.length > 0" class="mcp-tools-list">
                     <span v-for="tool in row.report.tools" :key="tool" class="mcp-tool-pill">{{ tool }}</span>
                   </div>
-                  <div class="mcp-detail-actions">
+                  <div v-if="activeCommand(row.name)" class="mcp-detail-actions">
+                    <p role="status" class="hint-text">{{ activeCommand(row.name)?.message }}</p>
                     <AppButton
-                      v-if="row.enabled && row.report?.state === 'needs-auth'"
-                      variant="primary"
-                      :disabled="!resourceStore.runtimeReady || isServerCommandRunning(row.name)"
-                      @click="resourceStore.runMcpServerCommand('login', row.name)"
-                    >
-                      {{ isServerCommandRunning(row.name) ? '正在登录…' : 'OAuth 登录' }}
-                    </AppButton>
-                    <AppButton
-                      v-if="row.enabled && row.report?.state === 'connected' && resourceStore.runtimeReady"
+                      v-if="activeCommand(row.name)?.phase === 'uncertain'"
                       variant="compact"
-                      :disabled="isServerCommandRunning(row.name)"
-                      @click="resourceStore.runMcpServerCommand('reconnect', row.name)"
+                      :disabled="resourceStore.mcpView.phase === 'requesting'"
+                      @click="resourceStore.requestMcpStatus()"
                     >
-                      {{ isServerCommandRunning(row.name) ? '重连中…' : '重连' }}
+                      刷新会话状态
                     </AppButton>
-                    <AppButton
-                      v-if="row.scope === 'global'"
-                      variant="compact"
-                      :disabled="resourceStore.mcpMutateAction !== null"
-                      @click="openEdit(row)"
-                    >
-                      编辑配置
-                    </AppButton>
-                    <AppButton
-                      v-if="row.enabled"
-                      variant="compact"
-                      @click="onInspectClick"
-                    >
-                      {{ inspecting ? '取消探测' : '重新探测' }}
-                    </AppButton>
-                    <span v-if="row.enabled && row.report?.state === 'needs-auth' && !resourceStore.runtimeReady" class="hint-text">
-                      需先启动上方 Runtime 后再执行 OAuth 登录
-                    </span>
                   </div>
-                  <p
-                    v-if="serverCommandNotice(row.name) !== null"
-                    :class="serverCommandNotice(row.name)?.tone === 'error' ? 'status-notice status-notice-error' : 'status-notice status-notice-warn'"
-                  >
-                    {{ serverCommandNotice(row.name)?.text }}
-                  </p>
                 </div>
               </td>
             </tr>
@@ -815,9 +860,25 @@ watch(editorOpen, (open) => {
     <div v-else class="mcp-empty">
       <p class="mcp-empty__title">{{ resourceStore.mcpServers.length === 0 ? '暂无 MCP 服务器' : '无匹配服务器' }}</p>
       <span class="mcp-empty__actions">
-        <AppButton variant="primary" @click="openAddDialog">添加服务器</AppButton>
+        <AppButton variant="primary" :disabled="mcpWriteBlocked" @click="openAddDialog">添加服务器</AppButton>
       </span>
     </div>
+
+    <details class="technical-detail">
+      <summary>当前会话诊断</summary>
+      <div class="mcp-detail-actions">
+        <AppButton
+          variant="compact"
+          :disabled="!resourceStore.mcpSessionAvailable || resourceStore.mcpActionBusy || resourceStore.mcpView.phase === 'requesting'"
+          @click="resourceStore.requestMcpStatus()"
+        >
+          {{ resourceStore.mcpView.phase === 'requesting' ? '正在读取…' : '刷新会话状态' }}
+        </AppButton>
+        <p v-if="resourceStore.mcpView.phase === 'error'" role="status" class="hint-text">暂时无法读取当前会话状态。</p>
+        <p v-else-if="!resourceStore.mcpSessionAvailable" class="hint-text">请打开当前项目的会话。</p>
+      </div>
+      <pre v-if="statusOutput" class="technical-detail-text">{{ statusOutput }}</pre>
+    </details>
 
     <details v-if="inspectData !== null && (inspectData.note !== null || inspectData.configErrors.length > 0)" class="technical-detail">
       <summary class="text-2xs text-desk-muted">探测说明</summary>
@@ -845,7 +906,12 @@ watch(editorOpen, (open) => {
 
           <div class="dialog-body">
             <div v-if="editorMode === 'catalog'" class="mcp-catalog-list scroll-area">
-              <article v-for="entry in MCP_CATALOG" :key="entry.id" class="mcp-catalog-item">
+              <div class="flex flex-wrap gap-2">
+                <AppButton v-if="githubPreset" variant="primary" @click="pickCatalogEntry(githubPreset)">GitHub 预设</AppButton>
+                <AppButton @click="openCustom('http')">远程 URL</AppButton>
+                <AppButton @click="openCustom('stdio')">本地命令</AppButton>
+              </div>
+              <article v-for="entry in otherPresets" :key="entry.id" class="mcp-catalog-item">
                 <span class="mcp-card__mark" aria-hidden="true">{{ entry.name.slice(0, 1).toUpperCase() }}</span>
                 <div class="mcp-catalog-item__info">
                   <div class="mcp-catalog-item__head">
@@ -1102,10 +1168,11 @@ watch(editorOpen, (open) => {
   margin-top: 0.625rem;
   border: 1px solid var(--color-desk-line);
   border-radius: var(--radius-desk-md);
-  overflow: hidden;
+  overflow-x: auto;
 }
 .mcp-table {
   width: 100%;
+  min-width: 790px;
   table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
@@ -1174,12 +1241,10 @@ watch(editorOpen, (open) => {
   white-space: nowrap;
   color: var(--color-desk-muted);
 }
-.mcp-num {
-  font-variant-numeric: tabular-nums;
-}
 .mcp-row-actions {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 0.25rem;
 }
 .mcp-detail-row td {

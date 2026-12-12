@@ -77,7 +77,7 @@
 | 本项目能力 | 对方对应 | 差异 |
 | --- | --- | --- |
 | 模型供应商接入（`models.json` 自定义条目、认证辅助进程 JSONL、密钥哨兵、`/models` 探测、Codex/OpenCode Go 额度） | Providers（十类 agent 接入 + 会话内切模型） | 名字相同、对象不同：本项目接的是**模型端点**，对方接的是**已装好并登录的 agent 进程**；对方的模型目录来自各 provider 自己，本项目来自 Pi 的 provider 定义与认证。两边都不转售 token |
-| MCP 接入（只读列举全局/项目配置、一次性探测、运行中会话登录/退出/重连、按专家许可集标停用） | MCP servers and skills | 本项目产品面只读（配置编辑不在桌面内），价值在「探测与运行中会话的登录动作」与专家范围收窄；对方是完整配置面（`${NAME}` 变量、secret store、OAuth client、Labs 的 MCP gateway）并注入自有 `t3-code` MCP 服务器让 agent 回调宿主工具——但文档明示 Pi 与 Muse Code **尚不支持**这批注入服务器 |
+| MCP 接入（只读列举全局/项目配置、一次性探测、运行中会话登录/退出/重连、按专家许可集标停用） | MCP servers and skills | 本项目桌面端可新增、编辑、启停和移除全局配置，项目级配置只读，并提供独立探测、当前会话登录与专家范围收窄；对方是完整配置面（`${NAME}` 变量、secret store、OAuth client、Labs 的 MCP gateway）并注入自有 `t3-code` MCP 服务器让 agent 回调宿主工具——但文档明示 Pi 与 Muse Code **尚不支持**这批注入服务器 |
 | 技能（四来源、输入坞预读、skill-guard 门禁） | Skills（`disabledSkills`） | 对方只提供「按名隐藏」一项，且仅 Claude、Codex、OpenCode 生效；本项目有来源清单、预读、加载证据门禁与执行模式裁剪 |
 | 手机与远程访问（局域网 HTTP 直连、扫码自动登记、HttpOnly Cookie、撤销即断连、默认关闭） | Remote access（T3 Connect/LAN/Tailscale/SSH） | 形态与安全取舍不同：本项目是网页控制面 + 局域网直连，明示无传输加密、无公网中继、每次启动需显式开启；对方是原生 App + 账号级中继 + 多路由自动择优 + scoped token + guest link + linked environments（可带未推送提交迁移线程） |
 | 权限与审批（Pi 自身审批 + Project Trust 资源信任 + 委派/写入守卫） | Permission modes（四档） | 本项目没有档位抽象，信任回答的是「能否加载/执行该项目资源」，不是工具权限；对方四档按 provider 原生能力映射，明文禁止「在 T3 侧自动应答以伪造 provider 不支持的档位」，不支持则降级为 Supervised，且子代理不得越父。两者作用对象不同，不能互换 |
