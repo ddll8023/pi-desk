@@ -96,7 +96,7 @@ export type ModelSwitchViewState =
   | { phase: 'switching' }
   | { phase: 'error'; error: RuntimeError }
 
-/** `synced` 表示当前展示就是基准（无 Runtime 时为空基准），`syncing` 表示未取得基准或正在重同步，`stale` 表示失去同步且尚未取得快照。 */
+/** `synced` 表示当前展示就是基准（无 Runtime 时为空基准），`syncing` 表示未取得基准或正在重同步，`stale` 表示同步失败或已应用的内容尚未覆盖最新收到的序号。 */
 export type ProjectionSyncState = 'syncing' | 'synced' | 'stale'
 
 /**
@@ -167,7 +167,7 @@ export interface RuntimeCore {
    * 它同时固定后续翻页、轮次与续段的读取目标，因此未绑定的会话也能继续往回读。
    */
   applyLogPage(page: HistoryPage, target: { readonly projectPath: string; readonly sessionId: string }): void
-  /** 丢弃日志展示并清空内容；切换目标与会话绑定完成时调用。 */
+  /** 放弃预览时清空展示内容；同一会话的权威基准接管时保留内容，不调用此方法。 */
   clearPreview(): void
   projectionSync: Ref<ProjectionSyncState>
   projectionTruncated: Ref<boolean>
@@ -252,7 +252,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   })
   const history = historyCache.state
   const activity = ref<SessionActivity | null>(null)
-  /** 日志来源：内容随页面进来，绑定完成即退场；它不是权威投影，不参与任何写操作。 */
+  /** 日志来源：同一会话绑定且权威基准落位后退场；它不是权威投影，不参与任何写操作。 */
   const logPage = shallowRef<HistoryPage | null>(null)
   const logSessionId = ref<string | null>(null)
   /** 日志读取目标：翻页、展开轮次与续段都按它寻址，未绑定时不依赖前台实例。 */
@@ -262,19 +262,25 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
    * 而绑定状态本身只带会话身份；退场时保留这条对应关系，只在与当前会话一致时使用。
    */
   const lastSessionProject = ref<{ readonly sessionId: string; readonly projectPath: string } | null>(null)
-  /** 日志展示期间跳过了前台批次：退场时必须重取权威基准，不能当成本地已同步。 */
-  let logBatchPending = false
+  /** 只跟踪当前前台绑定待覆盖的最高序号，实例、代际或会话变化时一起作废。 */
+  let pendingSeq = 0
+  let syncEpoch = 0
+  let retryTimer: ReturnType<typeof setTimeout> | null = null
+  let retryCount = 0
   /**
    * 欠一次基准快照：与 `projectionSync` 分开，避免把「欠基准」说成「失去同步」。
-   * 日志展示期间跳过的批次只欠一次重取，界面内容仍是完整一页，不该出现失步提示；
-   * 真正取到快照之前也不该放开写入——写入另由绑定态门禁。
+   * 预览与前台会话不匹配时只记欠基准；匹配后按 pendingSeq 追赶，读取失败或未追平时有限退避补读。
+   * 写入权限另由绑定态控制。
    */
   let baselineNeeded = false
   /**
    * 日志展示正等待退场：会话已经绑定到同一个会话，但权威基准还没落位。
    * 期间继续显示日志内容，不提前清空；基准应用后再交还展示位，交接中间不出现空白。
    */
-  let previewRetiring = false
+  function previewMatchesBinding(): boolean {
+    return logPage.value !== null && view.value.phase === 'ready'
+      && view.value.snapshot.info?.sessionId === logSessionId.value
+  }
   /** 只合并已加载页；按官方来源去重，不按文本、时间戳或数组下标猜身份。 */
   const displayMessages = computed<readonly ProjectionMessage[]>(() => {
     const base = new Map<string, ProjectionMessage>()
@@ -360,6 +366,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   }
 
   function unsubscribe(): void {
+    invalidateSync()
     releaseSubscription?.()
     releaseSubscription = null
     releaseProjection?.()
@@ -598,19 +605,60 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     return projectPath === null ? null : { projectPath, sessionId: readySessionId }
   }
 
-  /** 全量重同步保持序号守卫；回退换绑后等待旧请求完成，再读取新绑定基准。 */
+  /** 切换目标时作废旧读取，旧响应不能接管新会话的展示位。 */
+  function invalidateSync(): void {
+    syncEpoch += 1
+    projectionSyncPromise = null
+    projectionSyncExpectation = undefined
+    pendingSeq = 0
+    cancelRecovery()
+  }
+
+  /** 追平或切换目标后清理退避任务。 */
+  function cancelRecovery(): void {
+    if (retryTimer !== null) clearTimeout(retryTimer)
+    retryTimer = null
+    retryCount = 0
+  }
+
+  /** 只为失败或未覆盖的批次补读，即使最后一批之后没有新事件也能追赶。 */
+  function scheduleRecovery(): void {
+    const target = currentTarget()
+    if (target === null || retryTimer !== null || retryCount >= 3) return
+    const epoch = syncEpoch
+    const delay = 100 * 4 ** retryCount
+    retryCount += 1
+    retryTimer = setTimeout(() => {
+      retryTimer = null
+      if (epoch === syncEpoch) void syncProjection(target.runtimeId ?? undefined)
+    }, delay)
+  }
+
+  /** 快照与连续增量共用覆盖判据，不能清掉读取期间新到的序号。 */
+  function settleProjection(): void {
+    if (pendingSeq > appliedSeq) {
+      projectionSync.value = 'stale'
+      return
+    }
+    pendingSeq = 0
+    cancelRecovery()
+    projectionSync.value = 'synced'
+  }
+
+  /** 当前绑定合并读取，切换绑定后独立取基准。 */
   function syncProjection(expectedRuntimeId?: number): Promise<void> {
-    // 同一代际的读取可以共用；不同代际（回退的 fork 会换绑定）必须排在它之后重新读一次，
-    // 否则回退拿到的是上一代读取的结果，会被判成同步失败。
+    if (logPage.value !== null && !previewMatchesBinding()) return Promise.resolve()
     if (projectionSyncPromise !== null
       && (expectedRuntimeId === undefined || projectionSyncExpectation === expectedRuntimeId)) return projectionSyncPromise
     const queued = projectionSyncPromise
+    const epoch = syncEpoch
     const pending: Promise<void> = (queued ?? Promise.resolve())
-      .then(() => readProjection(expectedRuntimeId))
+      .then(() => epoch === syncEpoch ? readProjection(expectedRuntimeId, epoch) : undefined)
       .finally(() => {
         if (projectionSyncPromise === pending) {
           projectionSyncPromise = null
           projectionSyncExpectation = undefined
+          if (projectionSync.value === 'stale' || pendingSeq > appliedSeq) scheduleRecovery()
         }
       })
     projectionSyncPromise = pending
@@ -618,8 +666,8 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     return pending
   }
 
-  /** 读取期间换实例、换代或换会话就丢弃旧响应，并在同一等待链中取得新目标的快照。 */
-  async function readProjection(expectedRuntimeId?: number): Promise<void> {
+  /** 换实例、换代或换会话后由新目标独立读取，不等待旧 IPC 返回。 */
+  async function readProjection(expectedRuntimeId: number | undefined, epoch: number): Promise<void> {
     projectionSync.value = 'syncing'
     const lifecycle = deps.lifecycle.count
     while (lifecycle === deps.lifecycle.count) {
@@ -632,7 +680,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       const result = await getRuntimeProjection(target)
       const current = currentTarget()
       const currentSessionId = view.value.phase === 'ready' ? view.value.snapshot.info?.sessionId ?? null : null
-      if (lifecycle !== deps.lifecycle.count) return
+      if (lifecycle !== deps.lifecycle.count || epoch !== syncEpoch) return
       if (target.runId !== current?.runId || target.runtimeId !== current?.runtimeId
         || sessionId !== currentSessionId) {
         expectedRuntimeId = current?.runtimeId ?? undefined
@@ -651,9 +699,8 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       if (sameBinding && snapshot.seq < appliedSeq) {
         // 同一绑定的快照水位不得倒退：更早的快照已经被在手的增量覆盖，采用它会把正文回退；
         // 只补一次确认，保留已应用的高水位。
-        projectionSync.value = 'synced'
+        settleProjection()
         if (snapshot.runtimeId !== null) ackRuntimeProjection(target, appliedSeq)
-        if (previewRetiring) retirePreview()
         return
       }
       appliedRunId = target.runId
@@ -668,18 +715,17 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       projectionTruncated.value = snapshot.truncated
       droppedMessages.value = snapshot.droppedMessages
       droppedTools.value = snapshot.droppedTools
-      projectionSync.value = 'synced'
+      settleProjection()
       if (snapshot.runtimeId !== null) ackRuntimeProjection(target, snapshot.seq)
-      // 权威基准已经写进展示位：日志展示到此退场，内容不需要再清一次。
-      if (previewRetiring) retirePreview()
+      // 基准接管展示位；未覆盖的序号仍由同步链追赶。
+      if (previewMatchesBinding()) retirePreview()
       return
     }
   }
 
   /**
    * 批次按来源实例分流：前台走展示状态，后台只更新来源实例的分片。
-   * 日志展示期间前台批次不落在展示上，但仍要补一次确认并记下待重取：
-   * 丢弃又不确认会让未确认窗口白白堆积，而退场后本来就要按权威基准重建。
+   * 其他会话的历史不接收前台增量；同一会话绑定后立即请求基准，记录期间收到的序号。
    */
   function applyBatch(batch: ProjectionBatch): void {
     const origin = batch.runId ?? foregroundRunId.value
@@ -688,13 +734,17 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       applyBackgroundBatch(origin, batch)
       return
     }
-    if (logPage.value !== null) {
-      logBatchPending = true
-      ackRuntimeProjection({ runId: origin, runtimeId: batch.runtimeId }, batch.seq)
+    const target = currentTarget()
+    if (target === null || target.runtimeId !== batch.runtimeId) return
+    if (logPage.value !== null && !previewMatchesBinding()) {
+      baselineNeeded = true
+      ackRuntimeProjection(target, batch.seq)
       return
     }
-    const target: RuntimeTarget = { runId: origin, runtimeId: batch.runtimeId }
-    if (appliedRunId !== origin || batch.runtimeId !== appliedRuntimeId) {
+    if (batch.seq > appliedSeq || appliedRunId !== origin || appliedRuntimeId !== batch.runtimeId) {
+      pendingSeq = Math.max(pendingSeq, batch.seq)
+    }
+    if (logPage.value !== null || appliedRunId !== origin || batch.runtimeId !== appliedRuntimeId) {
       // 尚无基准快照，或批次属于其他实例/代际：不能无基准地应用增量。
       void syncProjection(batch.runtimeId)
       return
@@ -725,7 +775,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       if (update.kind === 'activity') activity.value = update.activity
     }
     appliedSeq = batch.seq
-    projectionSync.value = 'synced'
+    settleProjection()
     ackRuntimeProjection(target, appliedSeq)
   }
 
@@ -752,9 +802,13 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     appliedSeq = 0
   }
 
-  /** 离开前台时把当前展示留底到该实例的分片；未就绪或没有来源时不留底。 */
+  /** 离开前台时只为就绪且投影来源匹配的实例留底；日志预览不能作为运行分片。 */
   function stashProjection(runId: number): void {
     if (view.value.phase !== 'ready') return
+    if (logPage.value !== null || appliedRunId !== runId) {
+      backgroundProjections.delete(runId)
+      return
+    }
     backgroundProjections.set(runId, {
       messages: messages.value,
       tools: tools.value,
@@ -800,7 +854,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   }
 
   /**
-   * 后台实例的批次只更新它的分片：前台展示不变，切回时无需重取。
+   * 后台实例的批次只更新它的分片：前台展示不变，切回时仅绑定匹配且已同步的分片可复用。
    * 没有基准或代际不符时不做无基准的增量，只标记为需要重取。
    */
   function applyBackgroundBatch(runId: number, batch: ProjectionBatch): void {
@@ -847,7 +901,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     const previous = view.value.phase === 'ready' ? view.value.snapshot : null
     const previousRunId = previous?.runId ?? null
     statusSessionId.value = status.sessionId
-    // 运行实例与绑定代际一起决定目标：任一维度变化都重置瞬态并重取基准。
+    // 运行实例与绑定代际一起决定目标：任一维度变化都作废旧同步任务，再按分片状态决定是否重取基准。
     const targetChanged = status.state !== 'ready'
       || status.runId !== previous?.runId
       || status.runtimeId !== previous?.runtimeId
@@ -857,20 +911,19 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     // 插件模型目录刷新只改目录不改会话：单独列一类变化交给模型切片重读能力清单。
     const modelCatalogChanged = previous !== null
       && (status.modelCatalogVersion ?? 0) !== (previous.modelCatalogVersion ?? 0)
+    if (targetChanged || sessionChanged) invalidateSync()
     foregroundRunId.value = status.runId
     // 只有绑定到日志展示所属会话时才让日志展示退场：切到另一个项目的旧前台实例也会上报 ready，
     // 那种情况下用户等待的仍然是日志展示中的会话，提前清掉就会退回等待态。
     // 退场不在这里清空：先取一次权威基准，应用成功后再交还展示位，中间不出现空白。
-    if (status.state === 'ready' && status.info?.sessionId === logSessionId.value) {
-      previewRetiring = true
-      baselineNeeded = true
-    }
+    if (logPage.value !== null && status.state === 'ready'
+      && status.info?.sessionId === logSessionId.value) baselineNeeded = true
     // 前台换实例：把上一个实例的投影留底，再取回目标实例的分片；同一实例内换代由下面的重取收敛。
     let reusedSlice = false
     if (previousRunId !== status.runId) {
       if (previousRunId !== null) stashProjection(previousRunId)
       // 目标实例未就绪时没有可展示的投影，分片留在表里等它重新就绪。
-      if (status.state === 'ready') {
+      if (status.state === 'ready' && logPage.value === null) {
         restoreProjection(status.runId)
         // 分片的绑定代际与目标一致且未失去同步时，取回的就是权威基准，再读一次整表不会带来新内容。
         reusedSlice = appliedRunId === status.runId && appliedRuntimeId === status.runtimeId
@@ -913,10 +966,9 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         lastReadyIdentity.value = { runId: status.runId, runtimeId: status.runtimeId,
           sessionId: status.info?.sessionId ?? null }
       }
-      // 换实例、换代、换会话、上一次重同步未收敛（syncing/stale）或欠着基准快照都重新取基准；
-      // 例外是取回的分片仍与该绑定一致：此时切回直接复用缓存，不再重读整表。
-      // 日志展示等退场时也一定取一次基准：退场只能发生在基准落位之后。
-      if (previewRetiring || sessionChanged || status.runtimeId !== appliedRuntimeId
+      // 切回实例时，匹配且已同步的分片只免去换实例本身触发的读取。
+      // 换会话、代际不符、同步未收敛、欠基准或同会话预览等待接管时仍需取基准。
+      if (previewMatchesBinding() || sessionChanged || status.runtimeId !== appliedRuntimeId
         || projectionSync.value !== 'synced' || baselineNeeded || (targetChanged && !reusedSlice)) {
         baselineNeeded = false
         void syncProjection(status.runtimeId ?? undefined)
@@ -962,6 +1014,10 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
    */
   function applyLogPage(page: HistoryPage, target: { readonly projectPath: string; readonly sessionId: string }): void {
     if (view.value.phase === 'ready' && view.value.snapshot.info?.sessionId === target.sessionId) return
+    invalidateSync()
+    appliedRunId = null
+    appliedRuntimeId = null
+    appliedSeq = 0
     logPage.value = page
     logSessionId.value = target.sessionId
     logProjectPath.value = target.projectPath
@@ -974,18 +1030,16 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
    * 只交还来源身份与欠基准标记，写入门禁由绑定态本身决定。
    */
   function retirePreview(): void {
-    previewRetiring = false
     logPage.value = null
     logSessionId.value = null
     logProjectPath.value = null
-    logBatchPending = false
     baselineNeeded = false
   }
 
   /** 丢弃日志展示并清空内容；随后由状态收敛决定是否取权威基准。 */
   function clearPreview(): void {
     if (logPage.value === null && logSessionId.value === null) return
-    previewRetiring = false
+    invalidateSync()
     logPage.value = null
     logSessionId.value = null
     logProjectPath.value = null
@@ -998,19 +1052,14 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     droppedTools.value = 0
     // 日志展示期间跳过的前台批次只能靠重取补上：只记「欠基准」，不改失步状态，
     // 由随后的就绪收敛取一次权威快照。
-    if (logBatchPending) {
-      logBatchPending = false
-      baselineNeeded = true
-    }
+    baselineNeeded = true
   }
 
   /** 页面卸载：释放订阅并作废回退结果；已提交的主进程操作不受影响。 */
   function reset(): void {
     clearPreview()
-    previewRetiring = false
     baselineNeeded = false
     unsubscribe()
-    projectionSyncPromise = null
     foregroundRunId.value = null
     appliedRunId = null
     backgroundProjections.clear()
