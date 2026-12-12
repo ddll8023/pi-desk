@@ -111,9 +111,43 @@ export class RemoteMemoryEngine {
     return this.request(path, { method: 'GET' }, timeoutMs, signal)
   }
 
-  private post(path: string, body: JsonObject, timeoutMs = WRITE_TIMEOUT_MS): Promise<JsonObject> {
+  private post(path: string, body: JsonObject, timeoutMs = WRITE_TIMEOUT_MS, signal?: AbortSignal): Promise<JsonObject> {
     return this.request(path, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body) }, timeoutMs)
+      body: JSON.stringify(body) }, timeoutMs, signal)
+  }
+
+  /** 月份列表带待更新数量；主题正文和材料版本必须取自同一次月视图读取。 */
+  async readMonth(month: string | null, position: number | undefined, signal: AbortSignal): Promise<JsonObject> {
+    if (month === null) {
+      const data = await this.get('/api/months', READ_TIMEOUT_MS, signal)
+      return { months: array(data.months) }
+    }
+    const data = await this.get(`/api/monthly/${encodeURIComponent(month)}`, READ_TIMEOUT_MS, signal)
+    if (data.month !== month || typeof data.exists !== 'boolean' || !Number.isSafeInteger(data.source_version)) {
+      throw new Error('月摘要响应缺少有效月份、存在标记或材料版本')
+    }
+    const topics = array(data.topics).map(value => object(value, '月摘要主题'))
+    if (position === undefined || !data.exists) return data
+    const topic = topics.find(row => row.position === position)
+    if (!topic) throw new Error(`${month} 没有位置为 ${position} 的主题`)
+    return { ...data, topics: [topic] }
+  }
+
+  /** 计划只在本次请求链内流转；提交前由宿主复核授权，发出提交后不因取消丢弃真实回执。 */
+  async publishMonth(payload: JsonObject, signal: AbortSignal, beforeCommit: () => void): Promise<JsonObject> {
+    const path = '/api/memory/month'
+    const preview = await this.post(path, { op: 'plan', payload }, WRITE_TIMEOUT_MS, signal)
+    const planId = text(preview.plan_id, '月摘要计划 ID')
+    if (!planId.trim() || preview.operation !== 'month' || preview.month !== payload.month
+      || preview.position !== (payload.position ?? null)) throw new Error('月摘要计划与请求不符，未提交')
+    beforeCommit()
+    const receipt = await this.post(path, { op: 'commit', plan_id: planId })
+    if (receipt.operation !== 'month' || receipt.committed !== planId) {
+      throw new Error('月摘要提交回执与计划不符，请重新读取月份核对，勿直接重试')
+    }
+    return { ...receipt, committed: true, plan_id: planId, month: preview.month, position: preview.position,
+      topic_count: array(payload.topics).length, source_total: preview.source_total, source_used: preview.source_used,
+      source_uncovered_ids: preview.source_uncovered_ids }
   }
 
   /** 服务器健康与库元数据：memory_status 的 `store` 字段与主进程状态探测共用；

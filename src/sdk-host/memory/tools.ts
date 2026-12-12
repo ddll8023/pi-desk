@@ -1,4 +1,4 @@
-/** 按需检索、受控保存与删除工具；Memory Skill 决定何时用记忆，有用性标注由模型在记忆实际影响任务时显式发起；保存经写入闸门后直接提交，删除在闸门之后还要经过宿主确认。 */
+/** 按需检索、受控保存与删除工具；Memory Skill 决定何时用记忆，有用性标注由模型在记忆实际影响任务时显式发起；月摘要发布和删除还须经过宿主确认。 */
 import { createHash } from 'node:crypto'
 import { Type } from '@earendil-works/pi-ai'
 import type { JsonValue } from '@earendil-works/pi-ai'
@@ -10,6 +10,13 @@ import type { JsonObject } from './engine'
 import { collectStyleSamples, sampleKey } from './style-sampling'
 import { assertWritableHost } from './write-gate'
 
+const MonthSchema = Type.String({ pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', description: '月份 YYYY-MM' })
+const MonthPosition = Type.Optional(Type.Integer({ minimum: 0, maximum: 1000, description: '月摘要返回的主题位置，从 0 开始' }))
+const MonthTopic = Type.Object({
+  title: Type.String({ minLength: 1, pattern: '^[^\\r\\n]+$' }),
+  content: Type.String({ minLength: 1 }),
+  source_record_ids: Type.Array(Type.String({ pattern: '^m_[0-9A-HJKMNP-TV-Z]{26}$' }), { minItems: 1 })
+}, { additionalProperties: false })
 const DomainSchema = Type.Union(DOMAINS.map(value => Type.Literal(value)))
 const Ids = Type.Array(Type.String({ pattern: '^m_[0-9A-HJKMNP-TV-Z]{26}$' }), { maxItems: 50 })
 /** 风格 ID 用独立前缀：与记录、画像 ID 不通用，也不能靠笔误读到日记。 */
@@ -331,6 +338,70 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
           reinforce_hint: REINFORCE_HINT,
           has_more_matches: data.has_more === true }
       })
+    }
+  })
+  pi.registerTool({
+    name: 'memory_month_read', label: '读取月摘要',
+    description: 'list_months=true 列出已发布月份与待更新数量；否则按 month 读取整月（默认上海时区当月），可用 position 读取单个主题。修订时使用同次读取的 source_version 和来源记录。',
+    parameters: Type.Object({ list_months: Type.Optional(Type.Boolean()), month: Type.Optional(MonthSchema),
+      position: MonthPosition }, { additionalProperties: false }),
+    outputSchema: Output, annotations: ReadHints,
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      keys(params, ['list_months', 'month', 'position'])
+      return globalRead(ctx, signal, async lease => {
+        if (params.list_months && (params.month !== undefined || params.position !== undefined)) {
+          throw new Error('列出月份时不能同时指定 month 或 position')
+        }
+        const month = params.list_months ? null : params.month ?? new Intl.DateTimeFormat('sv-SE', {
+          timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit'
+        }).format(new Date())
+        const data = await runtime.engine.readMonth(month, params.position, lease.signal)
+        return { ...data, memory_scope: 'global' }
+      })
+    }
+  })
+  pi.registerTool({
+    name: 'memory_month_save', label: '保存月摘要', exposure: 'model-only', executionMode: 'sequential',
+    description: '仅用户明确要求时发布整月摘要或修订单个主题，提交前由宿主确认。单主题须传 position、读取时的 source_version 和一个完整主题；材料冲突须重读，不自动覆盖。已有月份仅明确要求重建时传 rebuild_existing；当月仅明确收口后传 closed_today_confirmed。不可传外部计划 ID。',
+    parameters: Type.Object({
+      month: MonthSchema, topics: Type.Array(MonthTopic, { minItems: 1 }), position: MonthPosition,
+      source_version: Type.Optional(Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })),
+      rebuild_existing: Type.Optional(Type.Boolean()), closed_today_confirmed: Type.Optional(Type.Boolean())
+    }, { additionalProperties: false }),
+    outputSchema: Output, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      keys(params, ['month', 'topics', 'position', 'source_version', 'rebuild_existing', 'closed_today_confirmed'])
+      const candidate = structuredClone(params)
+      const { month, topics, position, source_version: version } = candidate
+      if (position !== undefined) {
+        if (version === undefined || topics.length !== 1 || candidate.rebuild_existing) {
+          throw new Error('单主题修订须提供 source_version 和一个主题，不能同时重建整月')
+        }
+      } else if (version !== undefined) throw new Error('source_version 仅适用于指定 position 的单主题修订')
+      for (const topic of topics) {
+        keys(topic, ['title', 'content', 'source_record_ids'])
+        if (!topic.title.trim() || !topic.content.trim()) throw new Error('月摘要标题和正文不能为空')
+      }
+      assertWritableHost(ctx)
+      const lease = runtime.lease(ctx, signal)
+      const finish = runtime.beginSave(lease)
+      try {
+        const leaf = ctx.sessionManager.getLeafId()
+        const assertCurrent = (): void => {
+          lease.assert()
+          if (ctx.sessionManager.getLeafId() !== leaf) throw new Error('当前分支已改变，未提交月摘要')
+          assertWritableHost(ctx)
+        }
+        const action = position !== undefined ? `修订位置 ${position} 的主题` : candidate.rebuild_existing
+          ? '重建整月摘要，覆盖已有主题' : '发布整月摘要'
+        const titles = topics.slice(0, 8).map(topic => topic.title.slice(0, 80)).join('、')
+        const confirmed = await ctx.ui.confirm('提交月摘要？',
+          `${month} · ${action}（${topics.length} 个主题）${candidate.closed_today_confirmed ? '，确认当月已收口' : ''}\n${titles}${topics.length > 8 ? '…' : ''}`)
+        if (!confirmed) return result({ committed: false, month, note: '用户取消，未提交月摘要' })
+        // 确认后和服务器生成计划后各复核一次，避免对已切换的会话执行旧计划。
+        assertCurrent()
+        return result(await runtime.engine.publishMonth(candidate, lease.signal, assertCurrent))
+      } finally { finish() }
     }
   })
   pi.registerTool({

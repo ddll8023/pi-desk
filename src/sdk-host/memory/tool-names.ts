@@ -11,6 +11,8 @@ export const MEMORY_TOOL_NAMES: readonly string[] = [
   'memory_rules',
   'memory_search',
   'memory_read',
+  'memory_month_read',
+  'memory_month_save',
   'memory_reinforce',
   'memory_save',
   'memory_profile_save',
