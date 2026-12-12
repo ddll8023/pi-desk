@@ -23,7 +23,7 @@
 | `src/renderer/src/resources/stores/resource.ts` | 运行资源、预读技能、诊断、MCP 配置／探测／动作展示状态 |
 | `src/renderer/src/resources/services/resource.ts` | 资源、预读、诊断和 MCP 的受限桥接 |
 | `src/renderer/src/resources/components/ResourceView.vue` | 资源分组、详情与配置入口；MCP 区挂载独立组件 |
-| `src/renderer/src/resources/components/McpServersSection.vue` | MCP 表格、分类筛选、内置商店与配置表单（含粘贴 JSON）、启停与移除确认 |
+| `src/renderer/src/resources/components/McpServersSection.vue` | MCP 表格与行内详情、单弹层三视图（模板／表单／批量 JSON 导入）、全局配置编辑、可取消探测与启停移除确认 |
 | `src/main/agent-home/shared-import.ts` | 首启从共享目录复制设置、供应商定义、MCP 配置、扩展包与会话；逐项幂等，不覆盖已有项 |
 | `src/main/agent-home/ipc.ts` | 运行目录状态与手动导入的固定通道注册 |
 | `src/shared/agent-home-api.ts` | 运行目录状态、导入结果与通道契约 |

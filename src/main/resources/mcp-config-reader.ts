@@ -103,6 +103,31 @@ function readText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 }
 
+/** 浅层提取字符串参数数组，供表单回填使用。 */
+function readArgs(value: unknown): readonly string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
+}
+
+/** 浅层提取字符串环境变量映射，不展开 `${VAR}`。 */
+function readEnv(value: unknown): Readonly<Record<string, string>> {
+  if (!isRecord(value)) return {}
+  const result: Record<string, string> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === 'string') result[key] = item
+  }
+  return result
+}
+
+/** 从显式 `bearerTokenEnvVar` 或 `headers.Authorization` 中提取 `Bearer ${VAR}` 的变量名。 */
+function readBearerEnvVar(value: Record<string, unknown>, headers: Readonly<Record<string, string>>): string | null {
+  const explicit = readText(value.bearerTokenEnvVar)
+  if (explicit !== null) return explicit
+  const authHeader = Object.entries(headers).find(([key]) => key.toLowerCase() === 'authorization')?.[1]
+  if (authHeader === undefined) return null
+  const match = /^Bearer\s+\$\{([A-Za-z_][A-Za-z0-9_]*)\}$/i.exec(authHeader.trim())
+  return match?.[1] ?? null
+}
+
 function truncate(text: string): string {
   return text.length > MAX_TRANSPORT_CHARS ? `${text.slice(0, MAX_TRANSPORT_CHARS)}…` : text
 }
@@ -140,12 +165,19 @@ export async function readMcpConfigListing(
   const globalFile = await readConfigFile(globalConfigPath)
   errors.push(...globalFile.errors)
   for (const [name, value] of globalFile.entries) {
+    const headers = readEnv(value.headers)
     servers.set(name, {
       name,
       scope: 'global',
       source: globalConfigPath,
       enabled: readEnabled(value) ?? true,
       transport: readTransport(value),
+      command: readText(value.command),
+      args: readArgs(value.args),
+      env: readEnv(value.env),
+      url: readText(value.url),
+      headers,
+      bearerTokenEnvVar: readBearerEnvVar(value, headers),
       description: readText(value.description),
       exposure: readText(value.exposure),
       override: null
@@ -170,12 +202,19 @@ export async function readMcpConfigListing(
         })
         continue
       }
+      const headers = readEnv(value.headers)
       servers.set(name, {
         name,
         scope: 'project',
         source: projectConfigPath,
         enabled: readEnabled(value) ?? true,
         transport: readTransport(value),
+        command: readText(value.command),
+        args: readArgs(value.args),
+        env: readEnv(value.env),
+        url: readText(value.url),
+        headers,
+        bearerTokenEnvVar: readBearerEnvVar(value, headers),
         description: readText(value.description),
         exposure: readText(value.exposure),
         override: null

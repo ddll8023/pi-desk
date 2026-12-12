@@ -193,6 +193,18 @@ export interface McpConfigServer {
   readonly enabled: boolean
   /** 启动摘要：stdio 的 command 与 args，或 HTTP 的 url；两者都没有时为 null。 */
   readonly transport: string | null
+  /** 配置里显式写出的 command；未写或非 stdio 为 null，不展开变量。 */
+  readonly command: string | null
+  /** 配置里显式写出的 args 字符串数组；未写为空数组。 */
+  readonly args: readonly string[]
+  /** 配置里显式写出的 env 键值对；未写为空对象，不展开变量。 */
+  readonly env: Readonly<Record<string, string>>
+  /** 配置里显式写出的 HTTP url；未写或非 HTTP 为 null。 */
+  readonly url: string | null
+  /** 配置里显式写出的 HTTP headers 键值对；未写为空对象。 */
+  readonly headers: Readonly<Record<string, string>>
+  /** 配置里显式写出的 bearerTokenEnvVar；未写为 null。 */
+  readonly bearerTokenEnvVar: string | null
   /** 配置里显式写出的说明文本；未写为 null，不从模板或探测结果补。 */
   readonly description: string | null
   /** 配置里显式写出的 exposure；未写为 null（Pi 的默认值由 Pi 决定，这里不推断）。 */
@@ -1097,6 +1109,12 @@ function isMcpConfigServer(value: unknown): value is McpConfigServer {
     && typeof value.source === 'string'
     && typeof value.enabled === 'boolean'
     && (value.transport === null || typeof value.transport === 'string')
+    && (value.command === null || typeof value.command === 'string')
+    && isStringArray(value.args)
+    && isStringRecord(value.env)
+    && (value.url === null || typeof value.url === 'string')
+    && isStringRecord(value.headers)
+    && (value.bearerTokenEnvVar === null || typeof value.bearerTokenEnvVar === 'string')
     && (value.override === null || typeof value.override === 'string')
     && (value.description === null || typeof value.description === 'string')
     && (value.exposure === null || typeof value.exposure === 'string')

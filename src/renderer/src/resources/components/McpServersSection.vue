@@ -1,4 +1,4 @@
-<!-- MCP 服务器区：表格按分类分组，添加走内置商店或粘贴 JSON，删除走 AlertDialog。
+<!-- MCP 服务器区：行内展开详情与工具列表、居中单弹层三视图（模板 / 表单 / JSON 导入）、编辑回填与可取消探测。
      增删由主进程执行官方 `pi mcp add/remove`，启停由主进程改 mcp.json 的 enabled；
      本组件只收集受限字段，不拼命令行、不写配置文件。 -->
 <script setup lang="ts">
@@ -37,6 +37,7 @@ function categoryOf(name: string): McpCatalogCategory | 'other' {
 const query = ref('')
 const categoryFilter = ref<string>('all')
 const statusFilter = ref<'all' | 'on' | 'off'>('all')
+const expandedName = ref<string | null>(null)
 
 const statusOptions = [
   { value: 'all', label: '全部' },
@@ -49,10 +50,6 @@ function setStatusFilter(value: string): void {
   statusFilter.value = value === 'on' || value === 'off' ? value : 'all'
 }
 
-/**
- * 错误与探测结果先窄化成本地引用：模板里直接访问 store 的联合类型成员无法收窄，
- * 会要求每一处都再判一次。
- */
 const configError = computed(() => (
   resourceStore.mcpConfigView.phase === 'error' ? resourceStore.mcpConfigView.error : null
 ))
@@ -63,12 +60,14 @@ const inspectError = computed(() => (
 const inspectData = computed(() => (
   resourceStore.mcpInspectView.phase === 'ready' ? resourceStore.mcpInspectView.data : null
 ))
+const inspecting = computed(() => resourceStore.mcpInspectView.phase === 'inspecting')
 
 function stateLabel(row: McpServerRow): string {
   if (!row.enabled) return '已停用'
   const report = row.report
   if (report === null) return '未探测'
   if (report.state === 'connected') return '已连接'
+  if (report.state === 'needs-auth') return '需登录'
   if (report.error !== null) return '连接失败'
   return report.state
 }
@@ -78,6 +77,7 @@ function stateTone(row: McpServerRow): string {
   const report = row.report
   if (report === null) return 'idle'
   if (report.state === 'connected') return 'ok'
+  if (report.state === 'needs-auth') return 'warn'
   if (report.error !== null) return 'danger'
   return 'idle'
 }
@@ -115,61 +115,75 @@ const categoryCounts = computed(() => {
   return counts
 })
 
-/** 表格分类条只渲染有服务器的分类：内置清单收缩后不应留下一排 0 项的空胶囊。 */
+/** 表格分类条只渲染有服务器的分类；单分类或少条目时隐藏以减少噪音。 */
 const filterCategories = computed(() => CATEGORIES.filter((category) => (categoryCounts.value.get(category.id) ?? 0) > 0))
-
-/** 商店导航只渲染内置模板里真正有模板的分类。 */
-const storeCategories = computed(() => CATEGORIES.filter((category) => (
-  category.id !== 'other' && MCP_CATALOG.some((entry) => entry.category === category.id)
-)))
-
-/* ── 商店 ─────────────────────────────────────────────── */
-const storeOpen = ref(false)
-const storePanel = ref<HTMLElement | null>(null)
-const storeCategory = ref<McpCatalogCategory | 'all'>('all')
-useDialogFocus(() => storeOpen.value, storePanel)
-
-const storeEntries = computed(() => (
-  storeCategory.value === 'all'
-    ? MCP_CATALOG
-    : MCP_CATALOG.filter((entry) => entry.category === storeCategory.value)
-))
+const showCategoryBar = computed(() => filterCategories.value.length > 1 && resourceStore.mcpServers.length > 2)
+const showGroupHeaders = computed(() => groups.value.length > 1 && categoryFilter.value === 'all')
 
 const installedNames = computed(() => new Set(resourceStore.mcpServers.map((row) => row.name)))
 
-/** 「其它」不是模板分类，选中时回落到全部。 */
-function setStoreCategory(value: McpCatalogCategory | 'other'): void {
-  storeCategory.value = value === 'other' ? 'all' : value
+function toggleExpanded(name: string): void {
+  expandedName.value = expandedName.value === name ? null : name
 }
 
-function openStore(category: McpCatalogCategory | 'all' = 'all'): void {
-  storeCategory.value = category
-  storeOpen.value = true
+function formatEnvSummary(env: Readonly<Record<string, string>>): string {
+  return Object.entries(env).map(([key, value]) => `${key}=${value}`).join(', ')
 }
 
-/* ── 表单 ─────────────────────────────────────────────── */
-type FormMode = 'form' | 'json'
+function onInspectClick(): void {
+  if (inspecting.value) void resourceStore.cancelInspection()
+  else void resourceStore.inspectServers()
+}
 
-const formOpen = ref(false)
-const formPanel = ref<HTMLElement | null>(null)
-const formMode = ref<FormMode>('form')
+function isServerCommandRunning(name: string): boolean {
+  return resourceStore.mcpCommandView.phase === 'running' && resourceStore.mcpCommandView.serverName === name
+}
+
+function serverCommandNotice(name: string): { readonly tone: 'ok' | 'error'; readonly text: string } | null {
+  const view = resourceStore.mcpCommandView
+  if (view.phase === 'idle' || view.phase === 'running' || view.serverName !== name) return null
+  if (view.phase === 'error') return { tone: 'error', text: view.error.message }
+  const text = view.data.messages.join('\n').trim()
+  return text === '' ? null : { tone: 'ok', text }
+}
+
+/* ── 居中单弹层三视图（模板 / 表单 / JSON） ───────────────── */
+type EditorMode = 'catalog' | 'form' | 'json'
+type HttpAuthMode = 'env' | 'token' | 'none'
+
+const editorOpen = ref(false)
+const editorPanel = ref<HTMLElement | null>(null)
+const editorMode = ref<EditorMode>('catalog')
+const editingName = ref<string | null>(null)
+const fromCatalog = ref(false)
+const catalogNotice = ref<string | null>(null)
 const formError = ref<string | null>(null)
 const jsonText = ref('')
-const jsonMessage = ref<{ tone: 'ok' | 'error'; text: string } | null>(null)
+const jsonError = ref<string | null>(null)
+const jsonImporting = ref(false)
 
 const form = reactive({
   name: '',
   kind: 'stdio' as 'stdio' | 'http',
-  command: '',
+  command: 'npx',
   argsText: '',
   url: '',
+  httpAuth: 'env' as HttpAuthMode,
   bearerEnv: '',
+  bearerToken: '',
+  extraHeaders: {} as Record<string, string>,
   exposure: 'codemode',
   description: '',
   env: [] as { key: string; value: string }[]
 })
 
-useDialogFocus(() => formOpen.value, formPanel)
+useDialogFocus(() => editorOpen.value, editorPanel)
+
+const httpAuthOptions = [
+  { value: 'env', label: '环境变量' },
+  { value: 'token', label: '直接填 Token' },
+  { value: 'none', label: '无 / OAuth' }
+]
 
 const exposureOptions = [
   { value: 'codemode', label: 'codemode' },
@@ -179,17 +193,26 @@ const exposureOptions = [
 ]
 
 const modeOptions = [
+  { value: 'catalog', label: '模板' },
   { value: 'form', label: '表单' },
-  { value: 'json', label: '粘贴 JSON' }
+  { value: 'json', label: 'JSON' }
 ]
 
-/** 分段控件回传 string，收敛回表单自己的联合类型。 */
-function setFormMode(value: string): void {
-  formMode.value = value === 'json' ? 'json' : 'form'
+function setEditorMode(value: string): void {
+  if (editingName.value !== null) return
+  editorMode.value = value === 'form' || value === 'json' ? value : 'catalog'
+  fromCatalog.value = false
+  catalogNotice.value = null
+  formError.value = null
+  jsonError.value = null
 }
 
 function setKind(value: string): void {
   form.kind = value === 'http' ? 'http' : 'stdio'
+}
+
+function setHttpAuth(value: string): void {
+  form.httpAuth = value === 'token' || value === 'none' ? value : 'env'
 }
 
 function resetForm(): void {
@@ -198,34 +221,85 @@ function resetForm(): void {
   form.command = 'npx'
   form.argsText = ''
   form.url = ''
+  form.httpAuth = 'env'
   form.bearerEnv = ''
+  form.bearerToken = ''
+  form.extraHeaders = {}
   form.exposure = 'codemode'
   form.description = ''
   form.env = []
   formError.value = null
-  formMode.value = 'form'
-  jsonMessage.value = null
+  jsonError.value = null
 }
 
-/** 从内置模板打开表单：命令、参数与前置条件按模板预填，密钥留空由用户补。 */
-function openEntry(entry: McpCatalogEntry): void {
+function openAddDialog(): void {
+  resetForm()
+  editingName.value = null
+  fromCatalog.value = false
+  catalogNotice.value = null
+  editorMode.value = 'catalog'
+  editorOpen.value = true
+}
+
+/** 从内置模板切到表单：预填启动方式，保留返回模板入口。 */
+function pickCatalogEntry(entry: McpCatalogEntry): void {
   resetForm()
   form.name = entry.name
   form.kind = entry.transport
   form.command = entry.command ?? ''
   form.argsText = entry.args.join('\n')
   form.url = entry.url ?? ''
+  form.httpAuth = entry.bearerTokenEnvVar !== null ? 'env' : 'none'
   form.bearerEnv = entry.bearerTokenEnvVar ?? ''
   form.description = entry.description
-  storeOpen.value = false
-  formOpen.value = true
+  fromCatalog.value = true
+  catalogNotice.value = entry.requires
+  editorMode.value = 'form'
 }
 
-function openCustom(kind: 'stdio' | 'http' = 'stdio'): void {
+function backToCatalog(): void {
+  editorMode.value = 'catalog'
+  fromCatalog.value = false
+  catalogNotice.value = null
+  formError.value = null
+}
+
+/** 从列表行进入编辑模式：只对全局条目回填已有字段，完整保留原有鉴权与请求头。 */
+function openEdit(row: McpServerRow): void {
   resetForm()
-  form.kind = kind
-  form.command = kind === 'stdio' ? 'npx' : ''
-  formOpen.value = true
+  editingName.value = row.name
+  fromCatalog.value = false
+  catalogNotice.value = null
+  form.name = row.name
+  form.kind = row.url !== null && row.command === null ? 'http' : 'stdio'
+  form.command = row.command ?? 'npx'
+  form.argsText = row.args.join('\n')
+  form.url = row.url ?? ''
+
+  const extra: Record<string, string> = {}
+  let authHeader: string | null = null
+  for (const [key, value] of Object.entries(row.headers)) {
+    if (key.toLowerCase() === 'authorization') authHeader = value
+    else extra[key] = value
+  }
+  form.extraHeaders = extra
+  if (row.bearerTokenEnvVar !== null) {
+    form.httpAuth = 'env'
+    form.bearerEnv = row.bearerTokenEnvVar
+  } else if (authHeader !== null && /^Bearer\s+(.+)$/i.test(authHeader.trim())) {
+    form.httpAuth = 'token'
+    form.bearerToken = /^Bearer\s+(.+)$/i.exec(authHeader.trim())?.[1]?.trim() ?? ''
+  } else {
+    form.httpAuth = 'none'
+  }
+
+  form.description = row.description ?? ''
+  form.exposure = row.exposure !== null && exposureOptions.some((opt) => opt.value === row.exposure)
+    ? row.exposure
+    : 'codemode'
+  form.env = Object.entries(row.env).map(([key, value]) => ({ key, value }))
+  editorMode.value = 'form'
+  editorOpen.value = true
 }
 
 function addEnvRow(key = '', value = ''): void {
@@ -236,9 +310,8 @@ function removeEnvRow(index: number): void {
   form.env.splice(index, 1)
 }
 
-/** 组装请求：空行与空键的环境变量丢弃，参数按行去空白。 */
-function buildRequest(): McpAddRequest | string {
-  const name = form.name.trim()
+function buildRequestFromForm(): McpAddRequest | string {
+  const name = (editingName.value ?? form.name).trim()
   if (name === '') return '先填服务器名。'
   if (!/^[A-Za-z0-9_-]+$/.test(name)) return '服务器名只能包含字母、数字、下划线与连字符。'
   const exposure = form.exposure === '' ? null : form.exposure
@@ -247,13 +320,22 @@ function buildRequest(): McpAddRequest | string {
   if (form.kind === 'http') {
     const url = form.url.trim()
     if (!/^https?:\/\//i.test(url)) return '服务地址必须是 http 或 https URL。'
+    const headers: Record<string, string> = { ...form.extraHeaders }
+    let bearerTokenEnvVar: string | null = null
+    if (form.httpAuth === 'env') {
+      bearerTokenEnvVar = form.bearerEnv.trim() === '' ? null : form.bearerEnv.trim()
+    } else if (form.httpAuth === 'token') {
+      const token = form.bearerToken.trim()
+      if (token === '') return '请填写访问令牌（Token），或改选环境变量 / 无鉴权。'
+      headers.Authorization = `Bearer ${token}`
+    }
     return {
       name,
       transport: {
         kind: 'http',
         url,
-        headers: {},
-        bearerTokenEnvVar: form.bearerEnv.trim() === '' ? null : form.bearerEnv.trim()
+        headers,
+        bearerTokenEnvVar
       },
       exposure,
       description
@@ -282,8 +364,8 @@ function buildRequest(): McpAddRequest | string {
   }
 }
 
-async function submit(): Promise<void> {
-  const request = buildRequest()
+async function submitForm(): Promise<void> {
+  const request = buildRequestFromForm()
   if (typeof request === 'string') {
     formError.value = request
     return
@@ -291,153 +373,224 @@ async function submit(): Promise<void> {
   formError.value = null
   const done = await resourceStore.submitMcpServer(request)
   if (done) {
-    formOpen.value = false
+    editorOpen.value = false
+    expandedName.value = request.name
+    if (request.exposure !== 'hidden' && !inspecting.value) {
+      void resourceStore.inspectServers()
+    }
     return
   }
   formError.value = resourceStore.mcpMutateError?.message ?? '写入失败，请重试。'
 }
 
-/**
- * 把粘贴的配置归一化成表单字段：支持整段 mcpServers、单个配置对象与 `{ 名称: 配置 }`。
- * 只取第一条并在提示里说明条数；解析成功后切回表单视图供核对，不直接提交。
- */
-function applyJson(): void {
-  const raw = jsonText.value.trim()
-  if (raw === '') {
-    jsonMessage.value = { tone: 'error', text: '先粘贴 JSON 再解析。' }
-    return
-  }
-  let data: unknown
-  try {
-    data = JSON.parse(raw)
-  } catch (error) {
-    jsonMessage.value = { tone: 'error', text: `JSON 解析失败：${error instanceof Error ? error.message : String(error)}` }
-    return
-  }
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    jsonMessage.value = { tone: 'error', text: '顶层必须是对象。' }
-    return
-  }
-  const record = data as Record<string, unknown>
-  let name = ''
-  let config: Record<string, unknown> | null = null
-  let count = 1
-  const servers = record.mcpServers
-  if (typeof servers === 'object' && servers !== null && !Array.isArray(servers)) {
-    const entries = Object.entries(servers as Record<string, unknown>)
-    if (entries.length === 0) {
-      jsonMessage.value = { tone: 'error', text: 'mcpServers 是空对象。' }
-      return
-    }
-    const [firstName, firstValue] = entries[0] ?? []
-    if (firstName === undefined) return
-    count = entries.length
-    name = firstName
-    config = typeof firstValue === 'object' && firstValue !== null && !Array.isArray(firstValue)
-      ? firstValue as Record<string, unknown>
-      : null
-  } else if (typeof record.command === 'string' || typeof record.url === 'string') {
-    config = record
-    name = typeof record.name === 'string' ? record.name : ''
-  } else {
-    const entries = Object.entries(record)
-    if (entries.length === 0) {
-      jsonMessage.value = { tone: 'error', text: '没有可解析的条目。' }
-      return
-    }
-    const [firstName, firstValue] = entries[0] ?? []
-    if (firstName === undefined) return
-    count = entries.length
-    name = firstName
-    config = typeof firstValue === 'object' && firstValue !== null && !Array.isArray(firstValue)
-      ? firstValue as Record<string, unknown>
-      : null
-  }
-  if (config === null) {
-    jsonMessage.value = { tone: 'error', text: '服务器配置必须是对象。' }
-    return
-  }
-
-  const command = typeof config.command === 'string' ? config.command : null
-  const url = typeof config.url === 'string' ? config.url : null
-  if (command === null && url === null) {
-    jsonMessage.value = { tone: 'error', text: '配置里缺少 command（stdio）或 url（HTTP）。' }
-    return
-  }
-
-  resetForm()
-  form.name = name === '' ? 'mcp-server' : name
-  form.description = typeof config.description === 'string' ? config.description : ''
-  if (typeof config.exposure === 'string' && exposureOptions.some((item) => item.value === config.exposure)) {
-    form.exposure = config.exposure
-  }
-  if (url !== null && command === null) {
-    form.kind = 'http'
-    form.url = url
-    const bearer = typeof config.bearerTokenEnvVar === 'string'
-      ? config.bearerTokenEnvVar
-      : (/\$\{(\w+)\}/.exec(
-        typeof config.headers === 'object' && config.headers !== null
-          ? String((config.headers as Record<string, unknown>).Authorization ?? '')
-          : ''
-      )?.[1] ?? '')
-    form.bearerEnv = bearer
-  } else {
-    form.kind = 'stdio'
-    form.command = command ?? ''
-    form.argsText = Array.isArray(config.args) ? config.args.filter((arg) => typeof arg === 'string').join('\n') : ''
-    const env = typeof config.env === 'object' && config.env !== null && !Array.isArray(config.env)
-      ? Object.entries(config.env as Record<string, unknown>)
-      : []
-    form.env = env.map(([key, value]) => ({ key, value: String(value) }))
-  }
-  jsonMessage.value = {
-    tone: 'ok',
-    text: count > 1 ? `已回填，共 ${count} 条只取第一条，核对后添加。` : '已回填，核对后添加。'
-  }
-  formMode.value = 'form'
+interface ParsedJsonEntry {
+  readonly name: string
+  readonly config: Record<string, unknown>
 }
 
-/* ── 删除 ─────────────────────────────────────────────── */
+/** 解析粘贴的 JSON：兼容 mcpServers 整段、单个对象及 `{ 名称: 配置 }` 映射。 */
+function parseJsonEntries(raw: string): ParsedJsonEntry[] | string {
+  const text = raw.trim()
+  if (text === '') return '先粘贴 JSON 再操作。'
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch (error) {
+    return `JSON 解析失败：${error instanceof Error ? error.message : String(error)}`
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return '顶层必须是 JSON 对象。'
+  }
+  const record = data as Record<string, unknown>
+  const entries: ParsedJsonEntry[] = []
+  const servers = record.mcpServers
+  if (typeof servers === 'object' && servers !== null && !Array.isArray(servers)) {
+    for (const [name, value] of Object.entries(servers as Record<string, unknown>)) {
+      if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+        entries.push({ name, config: value as Record<string, unknown> })
+      }
+    }
+  } else if (typeof record.command === 'string' || typeof record.url === 'string') {
+    entries.push({
+      name: typeof record.name === 'string' && record.name.trim() !== '' ? record.name.trim() : 'mcp-server',
+      config: record
+    })
+  } else {
+    for (const [name, value] of Object.entries(record)) {
+      if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+        entries.push({ name, config: value as Record<string, unknown> })
+      }
+    }
+  }
+  if (entries.length === 0) return '未识别到有效服务器配置。'
+  return entries
+}
+
+function buildRequestFromJsonEntry(entry: ParsedJsonEntry): McpAddRequest | string {
+  const name = entry.name.trim()
+  if (!/^[A-Za-z0-9_-]+$/.test(name)) {
+    return `服务器名 "${name}" 不合法（仅允许字母、数字、下划线与连字符）。`
+  }
+  const cfg = entry.config
+  const command = typeof cfg.command === 'string' ? cfg.command.trim() : ''
+  const url = typeof cfg.url === 'string' ? cfg.url.trim() : ''
+  const description = typeof cfg.description === 'string' && cfg.description.trim() !== ''
+    ? cfg.description.trim()
+    : null
+  const exposure = typeof cfg.exposure === 'string' && exposureOptions.some((opt) => opt.value === cfg.exposure)
+    ? cfg.exposure
+    : 'codemode'
+
+  if (url !== '' && command === '') {
+    if (!/^https?:\/\//i.test(url)) return `"${name}" 的 url 必须是 http 或 https。`
+    const bearer = typeof cfg.bearerTokenEnvVar === 'string' && cfg.bearerTokenEnvVar.trim() !== ''
+      ? cfg.bearerTokenEnvVar.trim()
+      : (/\$\{(\w+)\}/.exec(
+        typeof cfg.headers === 'object' && cfg.headers !== null
+          ? String((cfg.headers as Record<string, unknown>).Authorization ?? '')
+          : ''
+      )?.[1] ?? null)
+    return {
+      name,
+      transport: { kind: 'http', url, headers: {}, bearerTokenEnvVar: bearer },
+      exposure,
+      description
+    }
+  }
+
+  if (command === '') return `"${name}" 缺少 command 或 url。`
+  const args = Array.isArray(cfg.args) ? cfg.args.filter((item): item is string => typeof item === 'string') : []
+  const env: Record<string, string> = {}
+  if (typeof cfg.env === 'object' && cfg.env !== null && !Array.isArray(cfg.env)) {
+    for (const [key, value] of Object.entries(cfg.env as Record<string, unknown>)) {
+      if (key.trim() !== '') env[key.trim()] = String(value)
+    }
+  }
+  return {
+    name,
+    transport: { kind: 'stdio', command, args, cwd: null, env },
+    exposure,
+    description
+  }
+}
+
+function fillFormFromJson(): void {
+  const parsed = parseJsonEntries(jsonText.value)
+  if (typeof parsed === 'string') {
+    jsonError.value = parsed
+    return
+  }
+  const first = parsed[0]
+  if (first === undefined) return
+  const request = buildRequestFromJsonEntry(first)
+  if (typeof request === 'string') {
+    jsonError.value = request
+    return
+  }
+  resetForm()
+  form.name = request.name
+  form.description = request.description ?? ''
+  form.exposure = request.exposure ?? 'codemode'
+  if (request.transport.kind === 'http') {
+    form.kind = 'http'
+    form.url = request.transport.url
+    form.bearerEnv = request.transport.bearerTokenEnvVar ?? ''
+  } else {
+    form.kind = 'stdio'
+    form.command = request.transport.command
+    form.argsText = request.transport.args.join('\n')
+    form.env = Object.entries(request.transport.env).map(([key, value]) => ({ key, value }))
+  }
+  fromCatalog.value = false
+  catalogNotice.value = parsed.length > 1 ? `共识别 ${parsed.length} 条，已将第一条填入表单` : null
+  editorMode.value = 'form'
+}
+
+/** 批量直接导入：先全部校验，再按顺序调用官方添加通道。 */
+async function importJsonDirect(): Promise<void> {
+  if (jsonImporting.value || resourceStore.mcpMutateAction !== null) return
+  const parsed = parseJsonEntries(jsonText.value)
+  if (typeof parsed === 'string') {
+    jsonError.value = parsed
+    return
+  }
+  const requests: McpAddRequest[] = []
+  for (const item of parsed) {
+    const req = buildRequestFromJsonEntry(item)
+    if (typeof req === 'string') {
+      jsonError.value = req
+      return
+    }
+    requests.push(req)
+  }
+
+  jsonError.value = null
+  jsonImporting.value = true
+  try {
+    for (const req of requests) {
+      const done = await resourceStore.submitMcpServer(req)
+      if (!done) {
+        jsonError.value = `导入 "${req.name}" 失败：${resourceStore.mcpMutateError?.message ?? '未知错误'}`
+        return
+      }
+    }
+    editorOpen.value = false
+  } finally {
+    jsonImporting.value = false
+  }
+}
+
+/* ── 删除与启停 ─────────────────────────────────────────── */
 const removeTarget = ref<string | null>(null)
 
 async function confirmRemove(): Promise<void> {
   const name = removeTarget.value
   if (name === null) return
   const done = await resourceStore.deleteMcpServer(name)
-  if (done) removeTarget.value = null
+  if (done) {
+    if (expandedName.value === name) expandedName.value = null
+    removeTarget.value = null
+  }
 }
 
-/* ── 启停 ─────────────────────────────────────────────── */
 async function toggle(row: McpServerRow): Promise<void> {
   await resourceStore.toggleMcpServer(row.name, !row.enabled)
 }
 
-watch(storeOpen, (open) => {
-  if (!open) storeCategory.value = 'all'
+watch(
+  () => resourceStore.mcpInspectView,
+  (view) => {
+    if (view.phase !== 'ready') return
+    const firstIssue = resourceStore.mcpServers.find(
+      (row) => row.enabled && row.report !== null && (row.report.state === 'needs-auth' || row.report.error !== null)
+    )
+    if (firstIssue !== undefined) expandedName.value = firstIssue.name
+  }
+)
+
+watch(editorOpen, (open) => {
+  if (!open) {
+    editingName.value = null
+    fromCatalog.value = false
+    catalogNotice.value = null
+    formError.value = null
+    jsonError.value = null
+  }
 })
 </script>
 
 <template>
   <section class="settings-section mcp-section" aria-labelledby="mcp-servers-title">
     <header class="mcp-section__head">
-      <div>
+      <div class="mcp-section__title-row">
         <h2 id="mcp-servers-title" class="panel-section-title">MCP 服务器</h2>
-        <p class="hint-text">
-          表格按分类分组；写在 Pi 的 <span class="font-mono">mcp.json</span> 里，添加与删除由官方命令执行，启停只改
-          <span class="font-mono">enabled</span>。
-        </p>
+        <span class="mcp-count">{{ resourceStore.mcpServers.length }} 项</span>
       </div>
       <div class="mcp-section__actions">
-        <AppButton
-          variant="compact"
-          :disabled="resourceStore.mcpInspectView.phase === 'inspecting'"
-          @click="resourceStore.inspectServers()"
-        >
-          {{ resourceStore.mcpInspectView.phase === 'inspecting' ? '正在探测…' : '探测连接状态' }}
+        <AppButton variant="compact" @click="onInspectClick">
+          {{ inspecting ? '取消探测' : '探测连接' }}
         </AppButton>
-        <AppButton variant="compact" @click="openCustom('stdio')">自定义添加</AppButton>
-        <AppButton variant="primary" @click="openStore()">添加服务器</AppButton>
+        <AppButton variant="primary" @click="openAddDialog">添加服务器</AppButton>
       </div>
     </header>
 
@@ -446,7 +599,7 @@ watch(storeOpen, (open) => {
         v-model="query"
         class="text-control mcp-search"
         type="search"
-        placeholder="过滤名称、说明或命令"
+        placeholder="过滤名称或命令"
         aria-label="过滤 MCP 服务器"
       >
       <AppSegmented
@@ -457,11 +610,10 @@ watch(storeOpen, (open) => {
         :options="statusOptions"
       />
       <span class="spacer" />
-      <span class="chip">{{ resourceStore.mcpServers.length }} 个</span>
       <span v-if="resourceStore.mcpMutateAction !== null" class="hint-text">正在写入…</span>
     </div>
 
-    <div class="mcp-cats" role="group" aria-label="按分类筛选">
+    <div v-if="showCategoryBar" class="mcp-cats" role="group" aria-label="按分类筛选">
       <button
         type="button"
         class="mcp-cat"
@@ -497,14 +649,14 @@ watch(storeOpen, (open) => {
     <div v-if="groups.length > 0" class="mcp-table-wrap">
       <table class="mcp-table">
         <colgroup>
-          <col style="width: 26px">
-          <col style="width: 168px">
-          <col style="width: 132px">
+          <col style="width: 24px">
+          <col style="width: 152px">
+          <col style="width: 96px">
           <col>
-          <col style="width: 84px">
-          <col style="width: 66px">
-          <col style="width: 54px">
-          <col style="width: 132px">
+          <col style="width: 64px">
+          <col style="width: 72px">
+          <col style="width: 56px">
+          <col style="width: 128px">
         </colgroup>
         <thead>
           <tr>
@@ -519,273 +671,350 @@ watch(storeOpen, (open) => {
           </tr>
         </thead>
         <tbody v-for="group in groups" :key="group.id">
-          <tr class="mcp-group-row">
+          <tr v-if="showGroupHeaders" class="mcp-group-row">
             <th :colspan="8" scope="colgroup">
-              <span class="mcp-group-row__inner">
-                <span>{{ group.label }}</span>
-                <span class="chip">{{ group.rows.length }}</span>
-                <span class="spacer" />
-                <AppButton variant="compact" @click="openStore(group.id === 'other' ? 'all' : group.id)">
-                  ＋ 添加
-                </AppButton>
-              </span>
+              <span>{{ group.label }}（{{ group.rows.length }}）</span>
             </th>
           </tr>
-          <tr v-for="row in group.rows" :key="row.name" class="mcp-row" :data-off="!row.enabled">
-            <td><span class="status-dot" :class="`mcp-dot-${stateTone(row)}`" /></td>
-            <td class="mcp-cell-name">
-              <span>{{ row.name }}</span>
-              <span v-if="row.scope === 'project'" class="chip">项目</span>
-            </td>
-            <td>
-              <span class="chip" :class="{ 'chip-ok': stateTone(row) === 'ok', 'chip-danger': stateTone(row) === 'danger' }">
-                {{ stateLabel(row) }}
-              </span>
-            </td>
-            <td>
-              <span class="mcp-transport font-mono">{{ row.transport ?? '未声明 command 或 url' }}</span>
-            </td>
-            <td class="text-desk-muted">{{ row.report === null ? '—' : `${toolCount(row)} 个` }}</td>
-            <td><span class="chip">{{ row.scope === 'global' ? '全局' : '项目' }}</span></td>
-            <td>
-              <button
-                type="button"
-                role="switch"
-                class="mcp-switch"
-                :class="{ 'is-on': row.enabled }"
-                :aria-checked="row.enabled"
-                :aria-label="`${row.enabled ? '停用' : '启用'} ${row.name}`"
-                :disabled="resourceStore.mcpMutateAction !== null"
-                @click="toggle(row)"
-              >
-                <span aria-hidden="true" />
-              </button>
-            </td>
-            <td>
-              <span class="mcp-row-actions">
-                <AppButton variant="compact" :disabled="resourceStore.mcpMutateAction !== null" @click="removeTarget = row.name">
-                  移除
-                </AppButton>
-              </span>
-            </td>
-          </tr>
+          <template v-for="row in group.rows" :key="row.name">
+            <tr
+              class="mcp-row"
+              :class="{ 'is-expanded': expandedName === row.name }"
+              :data-off="!row.enabled"
+              @click="toggleExpanded(row.name)"
+            >
+              <td><span class="status-dot" :class="`mcp-dot-${stateTone(row)}`" /></td>
+              <td class="mcp-cell-name">
+                <button
+                  type="button"
+                  class="mcp-name-btn"
+                  :aria-expanded="expandedName === row.name"
+                  @click.stop="toggleExpanded(row.name)"
+                >
+                  {{ row.name }}
+                </button>
+              </td>
+              <td>
+                <span
+                  class="chip"
+                  :class="{
+                    'chip-ok': stateTone(row) === 'ok',
+                    'chip-warn': stateTone(row) === 'warn',
+                    'chip-danger': stateTone(row) === 'danger'
+                  }"
+                >
+                  {{ stateLabel(row) }}
+                </span>
+              </td>
+              <td>
+                <span class="mcp-transport font-mono">{{ row.transport ?? '—' }}</span>
+              </td>
+              <td class="text-desk-muted mcp-num">{{ row.report === null ? '—' : `${toolCount(row)}` }}</td>
+              <td><span class="chip">{{ row.scope === 'global' ? '全局' : '项目' }}</span></td>
+              <td @click.stop>
+                <button
+                  type="button"
+                  role="switch"
+                  class="mcp-switch"
+                  :class="{ 'is-on': row.enabled }"
+                  :aria-checked="row.enabled"
+                  :aria-label="`${row.enabled ? '停用' : '启用'} ${row.name}`"
+                  :disabled="resourceStore.mcpMutateAction !== null"
+                  @click="toggle(row)"
+                >
+                  <span aria-hidden="true" />
+                </button>
+              </td>
+              <td @click.stop>
+                <span class="mcp-row-actions">
+                  <AppButton
+                    v-if="row.scope === 'global'"
+                    variant="compact"
+                    :disabled="resourceStore.mcpMutateAction !== null"
+                    @click="openEdit(row)"
+                  >
+                    编辑
+                  </AppButton>
+                  <AppButton
+                    variant="compact"
+                    :disabled="resourceStore.mcpMutateAction !== null"
+                    @click="removeTarget = row.name"
+                  >
+                    移除
+                  </AppButton>
+                </span>
+              </td>
+            </tr>
+
+            <tr v-if="expandedName === row.name" class="mcp-detail-row">
+              <td :colspan="8">
+                <div class="mcp-detail-box">
+                  <pre v-if="row.report?.error" class="mcp-detail-error">{{ row.report.error }}</pre>
+                  <div class="mcp-detail-meta">
+                    <span><strong>传输：</strong><span class="font-mono">{{ row.transport ?? '—' }}</span></span>
+                    <span v-if="row.exposure !== null"><strong>暴露：</strong>{{ row.exposure }}</span>
+                    <span v-if="Object.keys(row.env).length > 0">
+                      <strong>环境变量：</strong><span class="font-mono">{{ formatEnvSummary(row.env) }}</span>
+                    </span>
+                    <span v-if="row.description !== null"><strong>说明：</strong>{{ row.description }}</span>
+                    <span v-if="row.override !== null"><strong>项目覆盖：</strong><span class="font-mono">{{ row.override }}</span></span>
+                  </div>
+                  <div v-if="row.report !== null && row.report.tools.length > 0" class="mcp-tools-list">
+                    <span v-for="tool in row.report.tools" :key="tool" class="mcp-tool-pill">{{ tool }}</span>
+                  </div>
+                  <div class="mcp-detail-actions">
+                    <AppButton
+                      v-if="row.enabled && row.report?.state === 'needs-auth'"
+                      variant="primary"
+                      :disabled="!resourceStore.runtimeReady || isServerCommandRunning(row.name)"
+                      @click="resourceStore.runMcpServerCommand('login', row.name)"
+                    >
+                      {{ isServerCommandRunning(row.name) ? '正在登录…' : 'OAuth 登录' }}
+                    </AppButton>
+                    <AppButton
+                      v-if="row.enabled && row.report?.state === 'connected' && resourceStore.runtimeReady"
+                      variant="compact"
+                      :disabled="isServerCommandRunning(row.name)"
+                      @click="resourceStore.runMcpServerCommand('reconnect', row.name)"
+                    >
+                      {{ isServerCommandRunning(row.name) ? '重连中…' : '重连' }}
+                    </AppButton>
+                    <AppButton
+                      v-if="row.scope === 'global'"
+                      variant="compact"
+                      :disabled="resourceStore.mcpMutateAction !== null"
+                      @click="openEdit(row)"
+                    >
+                      编辑配置
+                    </AppButton>
+                    <AppButton
+                      v-if="row.enabled"
+                      variant="compact"
+                      @click="onInspectClick"
+                    >
+                      {{ inspecting ? '取消探测' : '重新探测' }}
+                    </AppButton>
+                    <span v-if="row.enabled && row.report?.state === 'needs-auth' && !resourceStore.runtimeReady" class="hint-text">
+                      需先启动上方 Runtime 后再执行 OAuth 登录
+                    </span>
+                  </div>
+                  <p
+                    v-if="serverCommandNotice(row.name) !== null"
+                    :class="serverCommandNotice(row.name)?.tone === 'error' ? 'status-notice status-notice-error' : 'status-notice status-notice-warn'"
+                  >
+                    {{ serverCommandNotice(row.name)?.text }}
+                  </p>
+                </div>
+              </td>
+            </tr>
+          </template>
         </tbody>
       </table>
     </div>
 
     <div v-else class="mcp-empty">
-      <p class="mcp-empty__title">{{ resourceStore.mcpServers.length === 0 ? '还没有 MCP 服务器' : '当前筛选没有结果' }}</p>
-      <p class="hint-text">
-        {{ resourceStore.mcpServers.length === 0
-          ? '从内置模板添加，或粘贴一段 mcpServers 配置；写入后新开会话生效。'
-          : '清空搜索或切换分类再看。' }}
-      </p>
+      <p class="mcp-empty__title">{{ resourceStore.mcpServers.length === 0 ? '暂无 MCP 服务器' : '无匹配服务器' }}</p>
       <span class="mcp-empty__actions">
-        <AppButton variant="compact" @click="openStore()">浏览内置模板</AppButton>
-        <AppButton variant="primary" @click="openCustom('stdio')">自定义添加</AppButton>
+        <AppButton variant="primary" @click="openAddDialog">添加服务器</AppButton>
       </span>
     </div>
 
-    <details v-if="inspectData !== null" class="technical-detail">
-      <summary class="text-2xs text-desk-muted">探测详情</summary>
-      <p v-if="inspectData.note !== null" class="mt-1 text-xs">
-        {{ inspectData.note }}
-      </p>
+    <details v-if="inspectData !== null && (inspectData.note !== null || inspectData.configErrors.length > 0)" class="technical-detail">
+      <summary class="text-2xs text-desk-muted">探测说明</summary>
+      <p v-if="inspectData.note !== null" class="mt-1 text-xs">{{ inspectData.note }}</p>
       <pre v-if="inspectData.configErrors.length > 0" class="technical-detail-text">{{ inspectData.configErrors.join('\n') }}</pre>
     </details>
 
-    <!-- 商店：左分类右卡片，已安装的项显示开关 -->
-  <Teleport to="body">
-    <div v-if="storeOpen" class="dialog-overlay" @click.self="storeOpen = false">
-      <div ref="storePanel" class="dialog-panel mcp-store" role="dialog" aria-modal="true" aria-labelledby="mcp-store-title">
-        <div class="dialog-header">
-          <div>
-            <h3 id="mcp-store-title" class="dialog-title">添加服务器</h3>
-            <p class="dialog-subtitle">内置模板只填启动方式；带前提的项需要先满足条件</p>
+    <!-- 居中单弹层三视图：模板 / 表单 / JSON -->
+    <Teleport to="body">
+      <div v-if="editorOpen" class="dialog-overlay" @click.self="editorOpen = false">
+        <div ref="editorPanel" class="dialog-panel mcp-editor" role="dialog" aria-modal="true" aria-labelledby="mcp-editor-title">
+          <div class="dialog-header">
+            <h3 id="mcp-editor-title" class="dialog-title">
+              {{ editingName !== null ? `编辑 ${editingName}` : '添加 MCP 服务器' }}
+            </h3>
+            <AppSegmented
+              v-if="editingName === null"
+              id="mcp-editor-mode"
+              :model-value="editorMode"
+              @update:model-value="setEditorMode"
+              label="添加方式"
+              :options="modeOptions"
+            />
           </div>
-          <button type="button" class="dialog-close-button" aria-label="关闭" @click="storeOpen = false" />
-        </div>
-        <div class="mcp-store__body">
-          <nav class="mcp-store__nav" aria-label="模板分类">
-            <button
-              type="button"
-              class="mcp-store__nav-item"
-              :class="{ 'is-on': storeCategory === 'all' }"
-              :aria-pressed="storeCategory === 'all'"
-              @click="storeCategory = 'all'"
-            >
-              全部<span class="mcp-cat__n">{{ MCP_CATALOG.length }}</span>
-            </button>
-            <button
-              v-for="category in storeCategories"
-              :key="category.id"
-              type="button"
-              class="mcp-store__nav-item"
-              :class="{ 'is-on': storeCategory === category.id }"
-              :aria-pressed="storeCategory === category.id"
-              @click="setStoreCategory(category.id)"
-            >
-              {{ category.label }}
-              <span class="mcp-cat__n">{{ MCP_CATALOG.filter((entry) => entry.category === category.id).length }}</span>
-            </button>
-          </nav>
-          <div class="mcp-store__main scroll-area">
-            <div class="mcp-store__grid">
-              <article v-for="entry in storeEntries" :key="entry.id" class="mcp-card">
-                <div class="mcp-card__top">
-                  <span class="mcp-card__mark" aria-hidden="true">{{ entry.name.slice(0, 1).toUpperCase() }}</span>
-                  <span class="mcp-card__name">{{ entry.name }}</span>
-                  <span class="spacer" />
-                  <span v-if="installedNames.has(entry.name)" class="chip chip-ok">已添加</span>
+
+          <div class="dialog-body">
+            <div v-if="editorMode === 'catalog'" class="mcp-catalog-list scroll-area">
+              <article v-for="entry in MCP_CATALOG" :key="entry.id" class="mcp-catalog-item">
+                <span class="mcp-card__mark" aria-hidden="true">{{ entry.name.slice(0, 1).toUpperCase() }}</span>
+                <div class="mcp-catalog-item__info">
+                  <div class="mcp-catalog-item__head">
+                    <span class="mcp-card__name">{{ entry.name }}</span>
+                    <span class="chip">{{ entry.transport }}</span>
+                    <span v-if="installedNames.has(entry.name)" class="chip chip-ok">已添加</span>
+                  </div>
+                  <p class="mcp-catalog-item__desc">{{ entry.description }}</p>
                 </div>
-                <p class="mcp-card__desc">{{ entry.description }}</p>
-                <div class="mcp-card__foot">
-                  <span v-if="entry.requires !== null" class="chip">{{ entry.requires }}</span>
-                  <span class="spacer" />
-                  <AppButton v-if="!installedNames.has(entry.name)" variant="compact" @click="openEntry(entry)">添加</AppButton>
-                </div>
+                <AppButton
+                  :variant="installedNames.has(entry.name) ? 'compact' : 'primary'"
+                  @click="pickCatalogEntry(entry)"
+                >
+                  {{ installedNames.has(entry.name) ? '覆盖' : '添加' }}
+                </AppButton>
               </article>
             </div>
-          </div>
-        </div>
-        <div class="dialog-footer">
-          <AppButton variant="compact" @click="openCustom('stdio')">粘贴 JSON</AppButton>
-          <AppButton @click="storeOpen = false">关闭</AppButton>
-        </div>
-      </div>
-    </div>
-  </Teleport>
 
-    <!-- 表单：stdio 与 HTTP 共用，含粘贴 JSON 视图 -->
-  <Teleport to="body">
-    <div v-if="formOpen" class="dialog-overlay" @click.self="formOpen = false">
-      <div ref="formPanel" class="dialog-panel mcp-form" role="dialog" aria-modal="true" aria-labelledby="mcp-form-title">
-        <div class="dialog-header">
-          <div>
-            <h3 id="mcp-form-title" class="dialog-title">添加 MCP 服务器</h3>
-            <p class="dialog-subtitle">写入全局 mcp.json；新开会话或重新加载会话后生效</p>
-          </div>
-          <AppSegmented id="mcp-form-mode" :model-value="formMode" @update:model-value="setFormMode" label="录入方式" :options="modeOptions" />
-        </div>
+            <template v-else-if="editorMode === 'form'">
+              <p v-if="catalogNotice !== null" class="mcp-form__notice">{{ catalogNotice }}</p>
 
-        <div class="dialog-body">
-          <template v-if="formMode === 'form'">
-            <div class="mcp-form__row">
-              <label class="field-label">
-                名称
-                <input v-model="form.name" class="text-control font-mono" placeholder="mcp-server">
-              </label>
-              <label class="field-label">
-                传输
-                <AppSegmented
-                  id="mcp-form-kind"
-                  :model-value="form.kind"
-                  @update:model-value="setKind"
-                  label="传输方式"
-                  :options="[{ value: 'stdio', label: 'stdio' }, { value: 'http', label: 'HTTP' }]"
-                />
-              </label>
-            </div>
-
-            <template v-if="form.kind === 'stdio'">
-              <label class="field-label">
-                命令
-                <input v-model="form.command" class="text-control font-mono" placeholder="npx">
-              </label>
-              <label class="field-label">
-                参数（每行一个）
-                <textarea v-model="form.argsText" class="text-control font-mono mcp-form__rows" spellcheck="false" />
-              </label>
-              <div class="field-label">
-                环境变量
-                <span class="spacer" />
-                <AppButton variant="compact" @click="addEnvRow()">添加变量</AppButton>
+              <div class="mcp-form__row">
+                <label class="field-label">
+                  名称
+                  <input
+                    v-model="form.name"
+                    class="text-control font-mono"
+                    :disabled="editingName !== null"
+                    placeholder="mcp-server"
+                  >
+                </label>
+                <label class="field-label">
+                  传输
+                  <AppSegmented
+                    id="mcp-form-kind"
+                    :model-value="form.kind"
+                    @update:model-value="setKind"
+                    label="传输方式"
+                    :options="[{ value: 'stdio', label: 'stdio' }, { value: 'http', label: 'HTTP' }]"
+                  />
+                </label>
               </div>
-              <div v-for="(row, index) in form.env" :key="index" class="mcp-form__env">
-                <input v-model="row.key" class="text-control font-mono" placeholder="变量名">
-                <input v-model="row.value" class="text-control font-mono" placeholder="变量值">
-                <AppButton variant="compact" @click="removeEnvRow(index)">删除</AppButton>
-              </div>
+
+              <template v-if="form.kind === 'stdio'">
+                <label class="field-label">
+                  命令
+                  <input v-model="form.command" class="text-control font-mono" placeholder="npx">
+                </label>
+                <label class="field-label">
+                  参数（每行一个）
+                  <textarea v-model="form.argsText" class="text-control font-mono mcp-form__rows" spellcheck="false" />
+                </label>
+                <div class="mcp-form__env-head">
+                  <span class="field-label">环境变量</span>
+                  <AppButton variant="compact" @click="addEnvRow()">+ 添加</AppButton>
+                </div>
+                <div v-for="(row, index) in form.env" :key="index" class="mcp-form__env">
+                  <input v-model="row.key" class="text-control font-mono" placeholder="KEY">
+                  <input v-model="row.value" class="text-control font-mono" placeholder="VALUE">
+                  <AppButton variant="compact" @click="removeEnvRow(index)">删</AppButton>
+                </div>
+              </template>
+
+              <template v-else>
+                <label class="field-label">
+                  URL
+                  <input v-model="form.url" class="text-control font-mono" placeholder="https://example.com/mcp/">
+                </label>
+                <label class="field-label">
+                  鉴权方式
+                  <AppSegmented
+                    id="mcp-form-http-auth"
+                    :model-value="form.httpAuth"
+                    @update:model-value="setHttpAuth"
+                    label="HTTP 鉴权方式"
+                    :options="httpAuthOptions"
+                  />
+                </label>
+                <label v-if="form.httpAuth === 'env'" class="field-label">
+                  Bearer 环境变量名
+                  <input v-model="form.bearerEnv" class="text-control font-mono" placeholder="GITHUB_TOKEN">
+                </label>
+                <label v-else-if="form.httpAuth === 'token'" class="field-label">
+                  访问令牌（Token）
+                  <input v-model="form.bearerToken" type="password" class="text-control font-mono" placeholder="粘贴 PAT 或 Bearer Token">
+                </label>
+              </template>
+
+              <details class="mcp-advanced">
+                <summary>高级选项</summary>
+                <div class="mcp-advanced__body">
+                  <label class="field-label">
+                    说明
+                    <input v-model="form.description" class="text-control" placeholder="这套工具能做什么">
+                  </label>
+                  <label class="field-label">
+                    暴露方式
+                    <AppSegmented id="mcp-form-exposure" v-model="form.exposure" label="暴露方式" :options="exposureOptions" />
+                  </label>
+                </div>
+              </details>
+
+              <p v-if="formError !== null" role="alert" class="status-notice status-notice-error">{{ formError }}</p>
             </template>
 
             <template v-else>
               <label class="field-label">
-                服务地址
-                <input v-model="form.url" class="text-control font-mono" placeholder="https://example.com/mcp/">
+                粘贴 JSON（支持单条或 mcpServers）
+                <textarea
+                  v-model="jsonText"
+                  class="text-control font-mono mcp-form__json"
+                  spellcheck="false"
+                  placeholder='{ "mcpServers": { "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/path"] } } }'
+                />
               </label>
-              <label class="field-label">
-                凭据环境变量名（可选）
-                <input v-model="form.bearerEnv" class="text-control font-mono" placeholder="GITHUB_TOKEN">
-                <span class="hint-text">变量本身在系统或 Pi 的环境里提供，不写进配置文件</span>
-              </label>
+              <p v-if="jsonError !== null" role="alert" class="status-notice status-notice-error">{{ jsonError }}</p>
             </template>
+          </div>
 
-            <label class="field-label">
-              一句话说明（会写进系统提示）
-              <input v-model="form.description" class="text-control" placeholder="这套工具能做什么">
-            </label>
-            <label class="field-label">
-              暴露方式
-              <AppSegmented id="mcp-form-exposure" v-model="form.exposure" label="暴露方式" :options="exposureOptions" />
-            </label>
-
-            <p v-if="formError !== null" role="alert" class="status-notice status-notice-error">{{ formError }}</p>
-          </template>
-
-          <template v-else>
-            <label class="field-label">
-              粘贴服务器配置
-              <textarea
-                v-model="jsonText"
-                class="text-control font-mono mcp-form__json"
-                spellcheck="false"
-                placeholder='{ "mcpServers": { "filesystem": { "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "C:\\\\work"] } } }'
-              />
-              <span class="hint-text">支持整段 mcpServers、单个配置对象或 { 名称: 配置 }；多条时只取第一条</span>
-            </label>
-            <p v-if="jsonMessage !== null" :class="jsonMessage.tone === 'error' ? 'status-notice status-notice-error' : 'status-notice status-notice-warn'">
-              {{ jsonMessage.text }}
-            </p>
-          </template>
-        </div>
-
-        <div class="dialog-footer">
-          <AppButton v-if="formMode === 'json'" @click="applyJson">解析并回填</AppButton>
-          <AppButton v-else @click="formOpen = false">取消</AppButton>
-          <AppButton
-            v-if="formMode === 'form'"
-            variant="primary"
-            :disabled="resourceStore.mcpMutateAction !== null"
-            @click="submit"
-          >
-            添加
-          </AppButton>
+          <div class="dialog-footer">
+            <AppButton v-if="editorMode === 'form' && fromCatalog" class="mcp-back-btn" @click="backToCatalog">
+              ← 返回
+            </AppButton>
+            <AppButton @click="editorOpen = false">
+              {{ editorMode === 'catalog' ? '关闭' : '取消' }}
+            </AppButton>
+            <template v-if="editorMode === 'form'">
+              <AppButton
+                variant="primary"
+                :disabled="resourceStore.mcpMutateAction !== null"
+                @click="submitForm"
+              >
+                {{ editingName !== null ? '保存' : '添加' }}
+              </AppButton>
+            </template>
+            <template v-else-if="editorMode === 'json'">
+              <AppButton :disabled="jsonImporting" @click="fillFormFromJson">填入表单</AppButton>
+              <AppButton
+                variant="primary"
+                :disabled="jsonImporting || resourceStore.mcpMutateAction !== null"
+                @click="importJsonDirect"
+              >
+                {{ jsonImporting ? '正在导入…' : '导入' }}
+              </AppButton>
+            </template>
+          </div>
         </div>
       </div>
-    </div>
-  </Teleport>
+    </Teleport>
 
-  <Teleport to="body">
-    <AlertDialog
-      :open="removeTarget !== null"
-      title="移除 MCP 服务器？"
-      description="这条配置会从 mcp.json 删除，正在使用它的会话重新加载后失去这些工具。已保存的 OAuth 凭据不会被删除。"
-      :detail="removeTarget === null ? '' : `mcpServers.${removeTarget}`"
-      confirm-label="移除"
-      :confirm-disabled="resourceStore.mcpMutateAction !== null"
-      @confirm="confirmRemove"
-      @cancel="removeTarget = null"
-    />
-  </Teleport>
+    <Teleport to="body">
+      <AlertDialog
+        :open="removeTarget !== null"
+        title="移除 MCP 服务器？"
+        description="这条配置会从 mcp.json 删除，正在使用它的会话重新加载后失去这些工具。已保存的 OAuth 凭据不会被删除。"
+        :detail="removeTarget === null ? '' : `mcpServers.${removeTarget}`"
+        confirm-label="移除"
+        :confirm-disabled="resourceStore.mcpMutateAction !== null"
+        @confirm="confirmRemove"
+        @cancel="removeTarget = null"
+      />
+    </Teleport>
   </section>
 </template>
 
 <style scoped>
-/* 工具条与分组行共用的撑开占位；ui.css 没有全局 spacer 类。 */
 .spacer {
   margin-left: auto;
 }
-/* 状态 chip 的两个语义变体：基础形状沿用 ui.css 的 .chip，只补色。 */
 .chip-ok {
   border-color: color-mix(in srgb, var(--color-desk-success) 40%, var(--color-desk-line));
   background: var(--color-desk-success-soft);
@@ -796,11 +1025,26 @@ watch(storeOpen, (open) => {
   background: var(--color-desk-danger-soft);
   color: var(--color-desk-danger);
 }
+.chip-warn {
+  border-color: color-mix(in srgb, var(--color-desk-warning) 40%, var(--color-desk-line));
+  background: var(--color-desk-warning-soft);
+  color: var(--color-desk-warning);
+}
 .mcp-section__head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.75rem;
+}
+.mcp-section__title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.mcp-count {
+  font-size: 0.75rem;
+  color: var(--color-desk-muted);
+  font-variant-numeric: tabular-nums;
 }
 .mcp-section__actions {
   display: flex;
@@ -813,24 +1057,23 @@ watch(storeOpen, (open) => {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
-  margin-top: 0.875rem;
+  margin-top: 0.75rem;
 }
 .mcp-search {
-  max-width: 18rem;
+  max-width: 15rem;
 }
 .mcp-cats {
   display: flex;
   flex-wrap: wrap;
   gap: 0.375rem;
-  margin-top: 0.625rem;
+  margin-top: 0.5rem;
 }
-/* 分类胶囊与商店导航共用一套外观：选中态用实心反色，与表格分组行区分。 */
 .mcp-cat {
   display: inline-flex;
   align-items: center;
-  gap: 0.375rem;
-  height: 1.625rem;
-  padding: 0 0.625rem;
+  gap: 0.3125rem;
+  height: 1.5rem;
+  padding: 0 0.5625rem;
   border-radius: 999px;
   border: 1px solid var(--color-desk-line);
   background: var(--color-desk-surface);
@@ -855,9 +1098,8 @@ watch(storeOpen, (open) => {
   font-variant-numeric: tabular-nums;
   opacity: 0.72;
 }
-/* 表格用固定布局：列宽由 colgroup 决定，长命令只在传输列内省略，不挤动其它列。 */
 .mcp-table-wrap {
-  margin-top: 0.75rem;
+  margin-top: 0.625rem;
   border: 1px solid var(--color-desk-line);
   border-radius: var(--radius-desk-md);
   overflow: hidden;
@@ -870,7 +1112,7 @@ watch(storeOpen, (open) => {
   font-size: 0.8125rem;
 }
 .mcp-table th {
-  padding: 0.4375rem 0.75rem;
+  padding: 0.375rem 0.625rem;
   text-align: left;
   font-size: 0.6875rem;
   font-weight: 600;
@@ -880,42 +1122,50 @@ watch(storeOpen, (open) => {
   white-space: nowrap;
 }
 .mcp-table td {
-  padding: 0.4375rem 0.75rem;
+  padding: 0.4375rem 0.625rem;
   vertical-align: middle;
 }
-/* 行分隔用整行阴影绘制，不依赖单元格边框合并，任何列宽下都是连续一条线。 */
+.mcp-table .chip {
+  white-space: nowrap;
+}
 .mcp-row {
+  cursor: pointer;
   box-shadow: inset 0 -1px 0 var(--color-desk-line);
   transition: background 140ms cubic-bezier(0.32, 0.72, 0, 1);
 }
-.mcp-row:hover {
+.mcp-row:hover,
+.mcp-row.is-expanded {
   background: var(--color-desk-surface-subtle);
 }
 .mcp-row[data-off='true'] td:not(.mcp-cell-name) {
   color: var(--color-desk-muted);
 }
 .mcp-group-row th {
-  padding: 0.3125rem 0.75rem;
+  padding: 0.25rem 0.625rem;
   background: color-mix(in srgb, var(--color-desk-surface-subtle) 70%, var(--color-desk-surface));
   border-bottom: 1px solid var(--color-desk-line);
   font-size: 0.6875rem;
-  font-weight: 650;
-  letter-spacing: 0.03em;
+  font-weight: 600;
   color: var(--color-desk-muted);
   text-align: left;
 }
-.mcp-group-row__inner {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
 .mcp-cell-name {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  font-weight: 560;
-  white-space: nowrap;
   overflow: hidden;
+  white-space: nowrap;
+}
+.mcp-name-btn {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 580;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
 }
 .mcp-transport {
   display: block;
@@ -924,29 +1174,84 @@ watch(storeOpen, (open) => {
   white-space: nowrap;
   color: var(--color-desk-muted);
 }
+.mcp-num {
+  font-variant-numeric: tabular-nums;
+}
 .mcp-row-actions {
   display: flex;
   justify-content: flex-end;
   gap: 0.25rem;
 }
-/* 状态点沿用既有 status-dot 基础样式，这里只补色调。 */
+.mcp-detail-row td {
+  padding: 0;
+  background: var(--color-desk-canvas-sunken);
+  box-shadow: inset 0 -1px 0 var(--color-desk-line);
+}
+.mcp-detail-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem 0.625rem 2.25rem;
+  font-size: 0.75rem;
+}
+.mcp-detail-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1.125rem;
+  color: var(--color-desk-muted);
+}
+.mcp-detail-meta strong {
+  font-weight: 560;
+  color: var(--color-desk-ink);
+}
+.mcp-detail-error {
+  margin: 0;
+  padding: 0.375rem 0.5625rem;
+  border-radius: var(--radius-desk-sm);
+  background: var(--color-desk-danger-soft);
+  color: var(--color-desk-danger);
+  font-family: var(--font-mono);
+  font-size: 0.71875rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.mcp-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.mcp-tools-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+.mcp-tool-pill {
+  padding: 0.0625rem 0.375rem;
+  border-radius: 4px;
+  border: 1px solid var(--color-desk-line);
+  background: var(--color-desk-surface);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  color: var(--color-desk-ink);
+}
 .mcp-dot-ok {
   background: var(--color-desk-success);
 }
 .mcp-dot-danger {
   background: var(--color-desk-danger);
 }
-.mcp-dot-idle {
-  background: var(--color-desk-line-strong);
+.mcp-dot-warn {
+  background: var(--color-desk-warning);
 }
+.mcp-dot-idle,
 .mcp-dot-off {
   background: var(--color-desk-line-strong);
 }
-/* 开关：纯 CSS 绘制，热区高 20px、宽 34px；禁用时降低不透明度。 */
 .mcp-switch {
   position: relative;
-  width: 2.125rem;
-  height: 1.25rem;
+  width: 2rem;
+  height: 1.125rem;
   flex: none;
   padding: 0;
   border-radius: 999px;
@@ -960,8 +1265,8 @@ watch(storeOpen, (open) => {
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 0.875rem;
-  height: 0.875rem;
+  width: 0.75rem;
+  height: 0.75rem;
   border-radius: 50%;
   background: var(--color-desk-surface);
   box-shadow: 0 1px 2px rgb(0 0 0 / 28%);
@@ -984,8 +1289,8 @@ watch(storeOpen, (open) => {
   outline-offset: 2px;
 }
 .mcp-empty {
-  margin-top: 0.75rem;
-  padding: 1.5rem;
+  margin-top: 0.625rem;
+  padding: 1.25rem;
   border: 1px dashed var(--color-desk-line-strong);
   border-radius: var(--radius-desk-md);
   text-align: center;
@@ -993,110 +1298,73 @@ watch(storeOpen, (open) => {
 }
 .mcp-empty__title {
   font-size: 0.8125rem;
-  font-weight: 620;
+  font-weight: 600;
 }
 .mcp-empty__actions {
   display: flex;
-  flex-wrap: wrap;
   justify-content: center;
+  margin-top: 0.625rem;
+}
+/* 单弹层三视图 */
+.mcp-editor {
+  max-width: 38rem;
+}
+.mcp-catalog-list {
+  display: grid;
   gap: 0.5rem;
-  margin-top: 0.75rem;
-}
-/* 商店：左分类、右卡片；主体滚动复用 scroll-area 的细滚动条与槽位。 */
-.mcp-store {
-  max-width: 46rem;
-}
-.mcp-store__body {
-  display: grid;
-  grid-template-columns: 10rem minmax(0, 1fr);
-  min-height: 20rem;
-  overflow: hidden;
-}
-.mcp-store__nav {
-  display: grid;
-  align-content: start;
-  gap: 2px;
-  padding: 0.625rem;
-  border-right: 1px solid var(--color-desk-line);
-  background: var(--color-desk-surface-subtle);
-}
-.mcp-store__nav-item {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-  padding: 0.375rem 0.5rem;
-  border: 0;
-  border-radius: var(--radius-desk-sm);
-  background: transparent;
-  color: var(--color-desk-muted);
-  font-size: 0.75rem;
-  text-align: left;
-  cursor: pointer;
-  transition: background 140ms cubic-bezier(0.32, 0.72, 0, 1),
-    color 140ms cubic-bezier(0.32, 0.72, 0, 1);
-}
-.mcp-store__nav-item:hover {
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
-}
-.mcp-store__nav-item.is-on {
-  background: var(--color-desk-surface);
-  color: var(--color-desk-ink);
-  font-weight: 600;
-  box-shadow: var(--shadow-desk-raise);
-}
-.mcp-store__main {
-  padding: 0.75rem 0.875rem;
-  max-height: 26rem;
+  max-height: 22rem;
   overflow-y: auto;
 }
-.mcp-store__grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.5625rem;
-}
-.mcp-card {
+.mcp-catalog-item {
   display: flex;
-  flex-direction: column;
-  gap: 0.4375rem;
-  padding: 0.6875rem 0.75rem;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.625rem 0.75rem;
   border: 1px solid var(--color-desk-line);
   border-radius: var(--radius-desk-md);
   background: var(--color-desk-surface);
 }
-.mcp-card__top {
-  display: flex;
-  align-items: center;
-  gap: 0.4375rem;
-}
 .mcp-card__mark {
   display: grid;
   place-items: center;
-  width: 1.25rem;
-  height: 1.25rem;
-  border-radius: 5px;
+  width: 1.75rem;
+  height: 1.75rem;
+  flex: none;
+  border-radius: 6px;
   background: var(--color-desk-accent-soft);
   color: var(--color-desk-accent);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
-.mcp-card__name {
-  font-size: 0.78125rem;
-  font-weight: 620;
-}
-.mcp-card__desc {
+.mcp-catalog-item__info {
   flex: 1;
-  font-size: 0.71875rem;
-  color: var(--color-desk-muted);
+  min-width: 0;
 }
-.mcp-card__foot {
+.mcp-catalog-item__head {
   display: flex;
   align-items: center;
   gap: 0.375rem;
 }
-/* 表单 */
-.mcp-form {
-  max-width: 34rem;
+.mcp-card__name {
+  font-size: 0.8125rem;
+  font-weight: 620;
+}
+.mcp-catalog-item__desc {
+  margin: 0.125rem 0 0;
+  font-size: 0.75rem;
+  color: var(--color-desk-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mcp-form__notice {
+  margin: 0;
+  padding: 0.4375rem 0.625rem;
+  border-left: 2px solid var(--color-desk-accent);
+  border-radius: 0 var(--radius-desk-sm) var(--radius-desk-sm) 0;
+  background: var(--color-desk-surface-subtle);
+  font-size: 0.75rem;
+  color: var(--color-desk-muted);
 }
 .mcp-form__row {
   display: grid;
@@ -1109,18 +1377,41 @@ watch(storeOpen, (open) => {
 .mcp-form__json {
   min-height: 12rem;
 }
+.mcp-form__env-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
 .mcp-form__env {
   display: grid;
   grid-template-columns: 1fr 1.4fr auto;
   gap: 0.375rem;
   align-items: center;
 }
+.mcp-advanced {
+  border-top: 1px solid var(--color-desk-line);
+  padding-top: 0.5rem;
+}
+.mcp-advanced summary {
+  cursor: pointer;
+  font-size: 0.75rem;
+  color: var(--color-desk-muted);
+  user-select: none;
+}
+.mcp-advanced__body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin-top: 0.5rem;
+}
+.mcp-back-btn {
+  margin-right: auto;
+}
 @media (prefers-reduced-motion: reduce) {
   .mcp-cat,
   .mcp-row,
   .mcp-switch,
-  .mcp-switch span,
-  .mcp-store__nav-item {
+  .mcp-switch span {
     transition: none;
   }
 }
