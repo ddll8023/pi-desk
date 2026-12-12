@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责按项目读取会话列表、打开／新建／重载／删除会话、按会话读取历史（页、轮次与原文续段），监督 SDK 宿主、维护运行身份与占用，发送与中止、回退、压缩，投影聊天／工具／历史／活动与用量，管理会话内独立图片资料与编号标注，以及 SDK 扩展对话框、通知和 widget。会话快照面板按「整个会话」聚合状态与回顾、计划、产物、执行活动与来源，嵌在画布右侧留白，与右侧文件树面板互斥：右侧面板占列时整块让位，不并存掠画布宽度；开合按会话键各记一份，不做覆盖式浮层；分组为空不渲染，分组与摘要全空时整块不渲染。
+负责按项目读取会话列表、打开／新建／重载／删除会话、按会话读取历史（页、轮次与原文续段），监督 SDK 宿主、维护运行身份与占用，发送与中止、回退、压缩，投影聊天／工具／历史／活动与用量，管理会话内独立图片资料与编号标注，以及 SDK 扩展对话框、通知和 widget。会话快照面板展示当前执行状态与动作，按整个会话汇总执行计划、文件变更、读取文件、执行活动与参考来源。面板嵌在画布右侧，开合按会话键记忆；右侧文件树占列或画布宽度不足时让位给对话区。空组隐藏；没有会话轮次、没有进行中的任务且各组均为空时隐藏整个快照。
 
 输入坞上方另有后台运行条：把本会话仍在跑的常驻命令（由宿主登记的真实进程，含端口、阶段与退出码）与运行中的子任务合成一行入口，收起只占一行，展开可看最近输出并停止；停止与中止都先确认，会话关闭或换代时宿主尽力终止这些进程，未能确认退出的留给下次启动清理，不让旧会话的服务长期占用端口。
 
@@ -123,8 +123,9 @@
 | `src/renderer/src/sessions/components/ToolResultPreview.vue` | 工具结果的计数口径、命中内容、来源、历史状态与省略提示；只展示投影，不发起额外查询 |
 | `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex、OpenCode Go、Antigravity 账户额度展示、按需读取与手动刷新 |
 | `src/renderer/src/sessions/components/MemoryInjectionDialog.vue` | 记忆注入卡片：四个分段（适用偏好、语气风格、常驻约定、当前项目近况）以 tab 切换，点击条目展开摘要，被截断时记录条目按 ID、画像条目按领域、风格条目按 ID 只读取全文 |
-| `src/renderer/src/sessions/components/SessionArtifactsRail.vue` | 会话快照面板：按整个会话聚合状态与回顾（运行态、最后一条回答首段、结束时刻）、计划（宿主会话级 `plan`，标出提交轮次）、产物（`activity.files` 按最近写入轮次降序）、执行活动（分节：技能、扩展工具、子智能体、MCP）与来源（宿主聚合的网页与检索）；不列 shell 命令与环境信息；每条可跳的条目向左侧对应轮发 `requestJump`，产物开编辑器、网页开内置浏览器；分组为空就不渲染该组，分组与摘要全空时整块不渲染；分组标题整行可折叠（箭头 + `aria-expanded`，右侧显示条目数），折叠状态不持久化；面板高度锁在画布内（相对画布容器的 100% 减上下外边距，按视口算会让底边被裁），头部固定、摘要与分组在内部滚动；与右侧文件树面板互斥，右侧面板占列时不渲染，面板收起后开合按会话键存进界面偏好（`artifactsPanelOpenBySession`，上限 50 个会话），收起态只留 34px 竖向入口；画布窄于 1280px（对账列下限 + 面板宽）时整块不渲染，由 WorkspaceView 实测画布宽度决定 |
-| `src/renderer/src/sessions/session-artifacts.ts` | 会话级快照的纯函数派生：输入宿主累计的 `SessionActivity`（含跨轮计划、来源与文件最近写入轮）、全量工具执行、chat-view 轮视图与环境事实；只做排序、映射跳转锚点与拼接展示文本，不重新推导宿主已聚合的事实 |
+| `src/renderer/src/sessions/components/AntigravitySessionPane.vue` | 按项目挂载的独立 Antigravity ACP 会话面板，不写入 Pi 会话状态 |
+| `src/renderer/src/sessions/components/SessionArtifactsRail.vue` | 会话快照面板：头部固定，区分进行中、已完成、已停止与已失败，运行时显示当前动作。分组在画布内滚动，整行标题可折叠，读取文件默认收起，分组开合不持久化。执行计划标注可定位的提交轮次，以完成数和分段进度条展示进度，高亮当前轮正在执行的任务。文件只作索引，悬浮或聚焦查看路径与读写次数。执行活动按技能、扩展工具、子智能体和 MCP 分节，不列 shell 命令及环境信息；子智能体、MCP 和检索记录有锚点时通过 `requestJump` 定位原轮，网页在内置浏览器打开 |
+| `src/renderer/src/sessions/session-artifacts.ts` | 会话快照的纯函数派生：根据流式与压缩状态、最新轮的助手消息和工具执行判断当前状态；从宿主累计的 `SessionActivity` 和全量工具执行整理会话索引并映射跳转锚点。写入过的文件只列入文件变更，按最近写入轮次倒序、同轮按写入次数降序；仅读取的文件单列。默认展示文件名，同名时补充可区分的最短目录后缀 |
 | `src/renderer/src/sessions/live-status.ts` | 纯展示层实时阶段与 Thinking 意图摘要派生：基于当前轮消息块、`runtimeStore.tools`（按 `toolCallId` 关联运行中工具，含委派工具的子任务活动计数与最近事件时刻）、压缩状态、扩展弹窗等待态与末次活动时间映射分阶段状态及停滞提醒，以 `turn?.startedAt` 为计时基准并在 `conversationKey` 切换时隔离状态，并在本地零 Token 提取英文 Thinking 末段中文意图摘要 |
 | `src/renderer/src/sessions/components/ExtensionDialog.vue` | SDK 扩展交互队列的当前对话 |
 | `src/renderer/src/sessions/components/ExtensionNotificationBar.vue` | 扩展通知展示 |

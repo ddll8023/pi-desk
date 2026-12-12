@@ -1,37 +1,30 @@
 /**
- * 会话级产物快照：把散落在多轮里的执行状态、计划、产物与来源抽出来，供画布右侧的常驻面板一次呈现。
+ * 会话快照：结合运行快照、最新轮次和工具执行派生当前状态，按整个会话整理右侧索引。
+ * 计划、文件读写记录、技能、扩展工具、MCP 与来源取自宿主累计的 `SessionActivity`，
+ * 子智能体取自全量工具执行。这里负责文件分组、展示排序和同名路径区分，不读磁盘、不发请求。
  *
- * 数据来源只有两处：宿主按会话累计的 `SessionActivity`（文件、技能、扩展工具、MCP、按轮归组、会话级计划与来源，
- * 随检查点保存，恢复旧会话仍完整）与全量工具执行 `ToolExecution`（子智能体）。
- * 本模块不读磁盘、不发请求：计划、来源、产物排序都由宿主聚合好，这里只排序、给跳转锚点与拼展示文本，
- * 不从某一条回答或工具参数重新推导全局状态——按轮口径只留给左侧回合头。
- *
- * 每条可用条目都带跳转锚点：锚点是该条执行所属轮的用户消息 id，左侧消息区按同一 key 定位，
- * 因此从这里点一条就能回到产生它的那一轮。锚点缺失时条目仍展示，只是不可跳转。
+ * 子智能体、MCP 与检索记录有锚点时可定位到对应轮的用户消息；网页由内置浏览器打开。
+ * 文件只作索引，不提供跳转。
  */
 import type { SessionActivity, SessionTodoItem, ToolExecution } from '../../../shared/runtime/projection'
 import type { ChatTurnView } from './chat-view'
 
-/** 摘要与命令标签的截断长度：面板是窄栏，超出的部分不带进渲染。 */
-const SUMMARY_CHARS = 160
+/** 子智能体目标在窄栏中的展示长度。 */
 const LABEL_CHARS = 56
 
-/** 会话运行态的展示结论；失败与运行中互斥，优先按失败展示。 */
+/** 当前执行状态与动作，不摘录回答正文。 */
 export interface SessionStatusView {
-  readonly label: string
-  readonly running: boolean
-  readonly failed: boolean
-  /** 最近一条回答的首段正文；没有正文时为 null，不拿标题冒充摘要。 */
-  readonly summary: string | null
-  /** 最近一次结束时刻；缺失时为 null，界面不编造时间。 */
-  readonly updatedAt: number | null
+  readonly label: '进行中' | '已完成' | '已停止' | '已失败'
+  readonly action: string | null
 }
 
-/** 产物文件行：`writes` 是会话内修改次数，排序以最近写入轮次为主、同轮再按次数。 */
+/** 文件索引行：读写次数按会话累计；写入过的文件只列入文件变更，同名时用目录后缀区分。 */
 export interface SessionArtifactFile {
   readonly key: string
   readonly label: string
   readonly writes: number
+  readonly reads: number
+  readonly directory: string | null
 }
 
 export interface SessionSkillRow {
@@ -80,17 +73,20 @@ export interface SessionPlanView {
 export interface SessionArtifactsView {
   readonly status: SessionStatusView
   readonly plan: SessionPlanView
-  readonly files: readonly SessionArtifactFile[]
+  readonly changes: readonly SessionArtifactFile[]
+  readonly reads: readonly SessionArtifactFile[]
   readonly skills: readonly SessionSkillRow[]
   readonly plugins: readonly SessionPluginRow[]
   readonly mcp: readonly SessionMcpRow[]
   readonly agents: readonly SessionAgentRow[]
   readonly sources: readonly SessionSourceRow[]
-  /** 分组与摘要全空：面板据此不渲染。 */
+  /** 无当前轮次、运行活动与索引：面板据此不渲染。 */
   readonly empty: boolean
 }
 
 export interface SessionArtifactsInput {
+  readonly streaming: boolean
+  readonly compacting: boolean
   readonly activity: SessionActivity | null
   readonly turns: readonly ChatTurnView[]
   readonly tools: readonly ToolExecution[]
@@ -103,12 +99,12 @@ export function sessionArtifactsOf(input: SessionArtifactsInput): SessionArtifac
   const turnAnchors = buildTurnAnchors(turns)
   const turnOrder = buildTurnOrder(turns)
 
-  const status = statusOf(turns, tools)
+  const status = statusOf(input)
   const plan: SessionPlanView = {
     items: activity?.plan?.items ?? [],
     turnEntryId: activity?.plan?.turnEntryId ?? null
   }
-  const files = filesOf(activity?.files ?? [], turnOrder)
+  const { changes, reads } = filesOf(activity?.files ?? [], turnOrder)
   const skills: SessionSkillRow[] = (activity?.skills ?? [])
     .map(skill => ({ name: skill.name, source: skill.source, count: skill.count }))
     .sort((left, right) => right.count - left.count)
@@ -119,10 +115,10 @@ export function sessionArtifactsOf(input: SessionArtifactsInput): SessionArtifac
     .sort((left, right) => right.count - left.count)
   const sources = sourcesOf(activity, turnAnchors)
 
-  const empty = plan.items.length === 0 && files.length === 0 && skills.length === 0 && plugins.length === 0
-    && mcp.length === 0 && agents.length === 0 && sources.length === 0 && status.summary === null
+  const empty = plan.items.length === 0 && changes.length === 0 && reads.length === 0 && skills.length === 0 && plugins.length === 0
+    && mcp.length === 0 && agents.length === 0 && sources.length === 0 && turns.length === 0 && status.label !== '进行中'
 
-  return { status, plan, files, skills, plugins, mcp, agents, sources, empty }
+  return { status, plan, changes, reads, skills, plugins, mcp, agents, sources, empty }
 }
 
 /** 工具调用 → 所属轮的用户消息 id：跳转落点与对话导航的轮标识同一口径。 */
@@ -151,7 +147,7 @@ function buildTurnAnchors(turns: readonly ChatTurnView[]): Map<string, string> {
   return anchors
 }
 
-/** 轮次条目 ID → 轮次先后序号：产物按真实写入的先后排序，不按写入次数猜。 */
+/** 将轮次条目 ID 映射为序号，文件变更按最近写入轮次倒序，同轮按写入次数降序。 */
 function buildTurnOrder(turns: readonly ChatTurnView[]): Map<string, number> {
   const order = new Map<string, number>()
   turns.forEach((turn, index) => {
@@ -161,46 +157,51 @@ function buildTurnOrder(turns: readonly ChatTurnView[]): Map<string, number> {
   return order
 }
 
-/** 运行态：只要有工具或回答仍在跑就算进行中；失败按最后一条回答的终止原因判定。 */
-function statusOf(turns: readonly ChatTurnView[], tools: readonly ToolExecution[]): SessionStatusView {
-  let summary: string | null = null
-  let updatedAt: number | null = null
-  let running = tools.some(tool => tool.phase === 'running')
-  let failed = false
-
-  const lastTurn = turns[turns.length - 1]
-  if (lastTurn !== undefined) {
-    for (const message of lastTurn.responses) {
-      const ended = message.generation?.endedAt ?? null
-      if (ended !== null) updatedAt = Math.max(updatedAt ?? 0, ended)
-      if (message.generation?.phase === 'running') running = true
-      if (message.role !== 'assistant') continue
-      if (message.failure !== null || message.stopReason === 'error') failed = true
-      const tail = lastParagraph(message)
-      if (tail !== null) summary = tail
-    }
+/** 流式执行覆盖同轮重试前的错误；结束后只认最新助手消息，不让旧工具覆盖终态。 */
+function statusOf({ turns, tools, streaming, compacting }: SessionArtifactsInput): SessionStatusView {
+  const responses = turns.at(-1)?.responses ?? []
+  const latest = [...responses].reverse().find(message => message.role === 'assistant')
+  if (compacting) return { label: '进行中', action: '正在压缩上下文' }
+  const tool = tools.find(item => item.phase === 'running' && latest?.blocks.some(block =>
+    block.kind === 'toolcall' && block.toolCallId === item.toolCallId))
+  if (streaming || latest?.generation?.phase === 'running' || (tool && latest?.stopReason === 'toolUse')) {
+    return { label: '进行中', action: tool ? `正在执行 ${tool.toolName}` : '正在生成回答' }
   }
-
-  const label = failed ? '已失败' : running ? '进行中' : turns.length === 0 ? '未开始' : '已完成'
-  return { label, running, failed, summary, updatedAt }
+  if (latest?.stopReason === 'aborted') return { label: '已停止', action: null }
+  if (latest?.failure != null || latest?.stopReason === 'error') return { label: '已失败', action: null }
+  if (!latest || latest.generation?.phase === 'interrupted') return { label: '已停止', action: null }
+  return { label: '已完成', action: null }
 }
 
-/** 产物：最近写入的轮次靠前排，同轮按写入次数降序；只读过未写过的文件排到后面。 */
+/** 同一文件只出现一次；同名时逐级补足能区分路径的最短目录后缀。 */
 function filesOf(
   files: SessionActivity['files'],
   turnOrder: ReadonlyMap<string, number>
-): SessionArtifactFile[] {
+): Pick<SessionArtifactsView, 'changes' | 'reads'> {
   const rank = (turn: string | null): number => (turn === null ? -1 : turnOrder.get(turn) ?? -1)
-  return files
-    .map(file => ({
-      key: file.key,
-      label: file.label,
-      writes: file.writes,
-      rank: rank(file.lastWriteTurn)
-    }))
-    .sort((left, right) => right.rank - left.rank || right.writes - left.writes
-      || left.label.localeCompare(right.label, 'zh-Hans-CN'))
-    .map(({ rank: _rank, ...file }) => file)
+  const paths = new Map<string, string[]>()
+  const counts = new Map<string, number>()
+  for (const file of files) {
+    const parts = file.key.split(/[\\/]/)
+    paths.set(file.key, parts)
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const suffix = parts.slice(i).join('/')
+      counts.set(suffix, (counts.get(suffix) ?? 0) + 1)
+    }
+  }
+  const changes: SessionArtifactFile[] = []
+  const reads: SessionArtifactFile[] = []
+  for (const file of [...files].sort((a, b) => rank(b.lastWriteTurn) - rank(a.lastWriteTurn)
+    || b.writes - a.writes || a.label.localeCompare(b.label, 'zh-Hans-CN'))) {
+    const parts = paths.get(file.key) ?? [file.label]
+    let start = parts.length - 1
+    while (start > 0 && counts.get(parts.slice(start).join('/')) !== 1) start--
+    const directory = start === parts.length - 1 ? null : parts.slice(start, -1).join('/') || '/'
+    const row = { key: file.key, label: parts.at(-1) || file.label, directory, reads: file.reads, writes: file.writes }
+    if (file.writes > 0) changes.push(row)
+    else if (file.reads > 0) reads.push(row)
+  }
+  return { changes, reads }
 }
 
 /** MCP：宿主已按服务器归并，界面按「server:tool」逐行展开。 */
@@ -260,25 +261,6 @@ function sourcesOf(activity: SessionActivity | null, turnAnchors: ReadonlyMap<st
     label: source.label,
     anchor: source.turnEntryId === null ? null : turnAnchors.get(source.turnEntryId) ?? null
   }))
-}
-
-/** 一条消息里最后一段非空正文（同一消息可能先工具后结论）。 */
-function lastParagraph(message: ChatTurnView['responses'][number]): string | null {
-  let result: string | null = null
-  for (const block of message.blocks) {
-    if (block.kind !== 'text') continue
-    const text = firstParagraph(block.text)
-    if (text !== null) result = text
-  }
-  return result
-}
-
-/** 首段正文：按空行切段，取第一段并压平换行，超长截断。 */
-function firstParagraph(text: string): string | null {
-  const trimmed = text.trim()
-  if (trimmed === '') return null
-  const paragraph = trimmed.split(/\n\s*\n/)[0] ?? trimmed
-  return clip(paragraph.replace(/\s+/g, ' ').trim(), SUMMARY_CHARS)
 }
 
 function clip(text: string, limit: number): string {
