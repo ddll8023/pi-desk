@@ -264,6 +264,22 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   const lastSessionProject = ref<{ readonly sessionId: string; readonly projectPath: string } | null>(null)
   /** 只跟踪当前前台绑定待覆盖的最高序号，实例、代际或会话变化时一起作废。 */
   let pendingSeq = 0
+  let nextProjectionLog = 0
+
+  /** 状态与增量共用同一追赶目标；不同绑定的序号不可比较。 */
+  function trackProgress(runId: number, runtimeId: number, seq: number): boolean {
+    if (appliedRunId === runId && appliedRuntimeId === runtimeId && seq <= appliedSeq) return false
+    pendingSeq = Math.max(pendingSeq, seq)
+    return true
+  }
+
+  /** 只输出异常时的数值身份与进度，避免大段正文及工具参数进入日志。 */
+  function logProjection(reason: string, runtimeId: number | null, seq: number): void {
+    const now = Date.now()
+    if (now < nextProjectionLog) return
+    nextProjectionLog = now + 5000
+    console.warn('[projection]', reason, { runId: foregroundRunId.value, runtimeId, seq, appliedSeq, pendingSeq })
+  }
   let syncEpoch = 0
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let retryCount = 0
@@ -608,6 +624,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   /** 切换目标时作废旧读取，旧响应不能接管新会话的展示位。 */
   function invalidateSync(): void {
     syncEpoch += 1
+    nextProjectionLog = 0
     projectionSyncPromise = null
     projectionSyncExpectation = undefined
     pendingSeq = 0
@@ -687,6 +704,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         continue
       }
       if (!result.ok) {
+        logProjection('快照读取失败', target.runtimeId, pendingSeq)
         projectionSync.value = 'stale'
         return
       }
@@ -735,15 +753,16 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       return
     }
     const target = currentTarget()
-    if (target === null || target.runtimeId !== batch.runtimeId) return
+    if (target === null || target.runtimeId !== batch.runtimeId) {
+      logProjection('未就绪或绑定不符', batch.runtimeId, batch.seq)
+      return
+    }
     if (logPage.value !== null && !previewMatchesBinding()) {
       baselineNeeded = true
       ackRuntimeProjection(target, batch.seq)
       return
     }
-    if (batch.seq > appliedSeq || appliedRunId !== origin || appliedRuntimeId !== batch.runtimeId) {
-      pendingSeq = Math.max(pendingSeq, batch.seq)
-    }
+    trackProgress(origin, batch.runtimeId, batch.seq)
     if (logPage.value !== null || appliedRunId !== origin || batch.runtimeId !== appliedRuntimeId) {
       // 尚无基准快照，或批次属于其他实例/代际：不能无基准地应用增量。
       void syncProjection(batch.runtimeId)
@@ -759,12 +778,14 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       return
     }
     if (batch.seq !== appliedSeq + 1) {
+      logProjection('批次断序', batch.runtimeId, batch.seq)
       void syncProjection(batch.runtimeId)
       return
     }
 
     const applied = applyUpdates(messages.value, tools.value, batch.updates)
     if (applied === null) {
+      logProjection('增量与本地基准不符', batch.runtimeId, batch.seq)
       projectionSync.value = 'stale'
       void syncProjection(batch.runtimeId)
       return
@@ -925,7 +946,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       // 目标实例未就绪时没有可展示的投影，分片留在表里等它重新就绪。
       if (status.state === 'ready' && logPage.value === null) {
         restoreProjection(status.runId)
-        // 分片的绑定代际与目标一致且未失去同步时，取回的就是权威基准，再读一次整表不会带来新内容。
+        // 绑定匹配且本地已同步的分片可先复用，仍须与就绪状态携带的宿主序号比较。
         reusedSlice = appliedRunId === status.runId && appliedRuntimeId === status.runtimeId
           && projectionSync.value === 'synced'
       } else resetProjection()
@@ -966,9 +987,18 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         lastReadyIdentity.value = { runId: status.runId, runtimeId: status.runtimeId,
           sessionId: status.info?.sessionId ?? null }
       }
-      // 切回实例时，匹配且已同步的分片只免去换实例本身触发的读取。
-      // 换会话、代际不符、同步未收敛、欠基准或同会话预览等待接管时仍需取基准。
-      if (previewMatchesBinding() || sessionChanged || status.runtimeId !== appliedRuntimeId
+      // 状态携带独立水位：即使漏掉最后一批、再无后续增量，也能发现缺口。
+      // 其他会话的预览不借用当前前台水位，待绑定匹配后再由基准接管。
+      const behind = status.runId !== null && status.runtimeId !== null
+        && (logPage.value === null || previewMatchesBinding())
+        && status.projectionSeq !== undefined
+        && trackProgress(status.runId, status.runtimeId, status.projectionSeq)
+      if (behind && appliedRunId === status.runId && appliedRuntimeId === status.runtimeId
+        && projectionSync.value === 'synced') {
+        logProjection('宿主进度领先，补读快照', status.runtimeId, pendingSeq)
+      }
+      // 宿主序号领先时，即使没有后续批次也要补读快照；复用分片只免去换实例本身触发的读取。
+      if (behind || previewMatchesBinding() || sessionChanged || status.runtimeId !== appliedRuntimeId
         || projectionSync.value !== 'synced' || baselineNeeded || (targetChanged && !reusedSlice)) {
         baselineNeeded = false
         void syncProjection(status.runtimeId ?? undefined)

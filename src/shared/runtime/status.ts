@@ -188,6 +188,8 @@ export interface RuntimeStatus {
    * 页面只拿来判断「目录变了要重读能力清单」；旧主进程不带该字段时按 0 处理。
    */
   readonly modelCatalogVersion?: number
+  /** 绑定内已发送的投影序号；无宿主的状态没有进度。 */
+  readonly projectionSeq?: number
 }
 
 export type RuntimeErrorCode =

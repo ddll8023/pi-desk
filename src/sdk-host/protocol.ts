@@ -22,13 +22,9 @@ import type {
 } from '../shared/runtime-api'
 
 /**
- * 版本 23 增加后台任务快照事件、停止请求与输出读取请求。
- * 版本 22 移除子代理策略里按任务类型的模型与思考覆盖；协议字段有变更时同步递增版本。
- * 版本 21 从会话目标移除了执行模式、专家与团队字段。
- * 版本 20 把队列操作收敛到单一查询/重排帧；版本 19 增加运行中排队方式与队列读取帧；
- * 版本 18 在子代理策略中加入默认思考档位和任务覆盖；版本 17 引入子代理模型策略。
+ * 主进程与 SDK 宿主共用的通信协议版本。协议字段变更时同步更新两端的类型与校验，并递增版本。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 23
+export const SDK_HOST_PROTOCOL_VERSION = 24
 /**
  * 队列撤回只回填文本：条数上限是产出端的宽松余量（宿主另按 QUEUE_DEPTH_MAX 收窄入队深度），
  * 单条上限与主进程 Prompt 字节上限同值，因此宿主产出的合法队列不会被这里判成越界帧。
@@ -145,6 +141,8 @@ export interface SdkSessionStatus {
    * 页面只拿来判断「目录变了要重读能力清单」，不参与绑定与执行判定。
    */
   readonly modelCatalogVersion: number
+  /** 当前绑定已发出的最高投影批次序号。 */
+  readonly projectionSeq: number
 }
 
 /** 无活动会话的初始副本，不意味着宿主或模型服务已经建立。 */
@@ -153,7 +151,7 @@ export function emptySdkSessionStatus(): SdkSessionStatus {
     projectPath: null, sessionId: null, sessionFile: null, isIdle: true, isCompacting: false,
     pendingMessages: 0, isBashRunning: false, waitingDialogs: 0, needsHostRebuild: false, lastError: null,
     modelProvider: null, modelId: null, messageCount: 0, usage: null, rate: { average: null },
-    lastErrorDetail: null, resourceIssues: [], modelCatalogVersion: 0 }
+    lastErrorDetail: null, resourceIssues: [], modelCatalogVersion: 0, projectionSeq: 0 }
 }
 
 /** 调用方固定的宿主与绑定身份，防止进程重建后编号重用导致旧动作穿透。 */
@@ -397,12 +395,14 @@ export function isSdkSessionStatus(value: unknown): value is SdkSessionStatus {
     && (value.resourceIssues === undefined
       || (Array.isArray(value.resourceIssues) && value.resourceIssues.length <= RESOURCE_ISSUE_LIMIT
         && value.resourceIssues.every(isResourceIssue)))
-    // 同上：旧宿主不带模型目录刷新代际时允许缺省，由映射层按 0 处理。
+    // 会话状态必须携带已发出的最高投影序号，尚未发出批次时为 0。
+    && isCount(value.projectionSeq)
+    // 旧宿主不带模型目录刷新代际时允许缺省，由映射层按 0 处理。
     && (value.modelCatalogVersion === undefined || isCount(value.modelCatalogVersion))
     && hasKeys(value, ['phase', 'bindingId', 'activityVersion', 'operationId', 'projectPath',
       'sessionId', 'sessionFile', 'isIdle', 'isCompacting', 'pendingMessages', 'isBashRunning', 'waitingDialogs',
       'needsHostRebuild', 'lastError', 'modelProvider', 'modelId', 'messageCount', 'usage', 'rate',
-      'lastErrorDetail', 'resourceIssues', 'modelCatalogVersion'])
+      'lastErrorDetail', 'resourceIssues', 'modelCatalogVersion', 'projectionSeq'])
 }
 /** 中断确认只属于一个具体绑定及执行版本。 */
 function isConfirmation(value: unknown): value is SdkInterruptConfirmation | null {

@@ -323,6 +323,7 @@ export class SdkHostManager {
   /** 当前会话最新用户消息 ID；用于在会话轮次收敛（busy 变为 ready）时为主隔离工作树记录快照。 */
   private lastUserMessageId: string | null = null
   private sessionSnapshot = emptySdkSessionStatus()
+  private nextProjectionDropLog = 0
   private sessionSubmission: string | null = null
   private uncertainOperationId: string | null = null
   /** 历史读取从首次等待前登记；自动回收不能在宿主启动或返回历史期间关闭进程。 */
@@ -1134,19 +1135,35 @@ export class SdkHostManager {
     }
   }
 
+  /** 限频记录投影丢弃原因、路由身份与序号，不写入流式正文。 */
+  private logProjectionDrop(record: HostRecord, event: Extract<SdkHostEvent, { type: 'projection-batch' }>, reason: string): void {
+    const now = Date.now()
+    if (now < this.nextProjectionDropLog) return
+    this.nextProjectionDropLog = now + 5000
+    appendHostLog(`[projection] ${reason} host=${record.hostId} run=${this.options.runId}`
+      + ` binding=${event.bindingId} current=${this.sessionSnapshot.bindingId}`
+      + ` event=${event.seq} received=${record.eventSeq} batch=${event.batch.seq}`)
+  }
+
   /** 同一宿主事件按序消费；UI 与状态使用同一水位，不接受旧绑定的交互。 */
   private handleEvent(record: HostRecord, event: SdkHostEvent): void {
     if (event.type === 'authorize-target') {
       void this.authorizeTarget(record, event)
       return
     }
-    if (event.seq <= record.eventSeq) return
+    if (event.seq <= record.eventSeq) {
+      if (event.type === 'projection-batch') this.logProjectionDrop(record, event, '事件过期')
+      return
+    }
     if (event.type === 'session-state') {
       this.applySessionState(record, event.status, event.seq)
       return
     }
     record.eventSeq = event.seq
-    if (event.bindingId !== this.sessionSnapshot.bindingId) return
+    if (event.bindingId !== this.sessionSnapshot.bindingId) {
+      if (event.type === 'projection-batch') this.logProjectionDrop(record, event, '绑定不符')
+      return
+    }
     if (event.type === 'background-tasks') {
       this.backgroundTasks = event.tasks.map(task => ({ ...task }))
       this.publishBackgroundTasks()

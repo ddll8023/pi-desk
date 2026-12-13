@@ -234,6 +234,7 @@ function mapStatus(host: SdkHostStatus, session: SdkSessionStatus, runId: number
     // 资源装配诊断与会话绑定无关：建立失败时页面也必须能列出冲突来源与工具名。
     // 旧宿主可能不带该字段，归一为空数组，避免下游拿到 undefined。
     resourceIssues: session.resourceIssues ?? [],
+    projectionSeq: state === 'ready' ? session.projectionSeq : 0,
     // 宿主每次刷新插件模型目录都会自增该值：它是页面重读能力清单的触发点。
     modelCatalogVersion: session.modelCatalogVersion ?? 0,
     lastError: failure === null
@@ -243,7 +244,7 @@ function mapStatus(host: SdkHostStatus, session: SdkSessionStatus, runId: number
   }
 }
 
-/** 状态订阅去重：消息推送期间频繁变化的会话状态不需要重复广播给页面，运行实例与 SDK 版本变化必须广播。 */
+/** 状态订阅去重：运行实例、SDK 版本或投影序号变化均须广播，页面据此发现遗漏的增量。 */
 function sameStatus(left: RuntimeStatus, right: RuntimeStatus): boolean {
   return left.state === right.state
     && left.runId === right.runId
@@ -252,6 +253,7 @@ function sameStatus(left: RuntimeStatus, right: RuntimeStatus): boolean {
     && left.sdkVersion === right.sdkVersion
     && left.lastError === right.lastError
     && sameResourceIssues(left.resourceIssues, right.resourceIssues)
+    && left.projectionSeq === right.projectionSeq
     && (left.modelCatalogVersion ?? 0) === (right.modelCatalogVersion ?? 0)
     && left.info?.sessionId === right.info?.sessionId
     && left.info?.isStreaming === right.info?.isStreaming

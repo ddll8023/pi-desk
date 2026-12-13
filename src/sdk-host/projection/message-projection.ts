@@ -160,6 +160,9 @@ export class MessageProjection {
   /** 已发出但未确认的批序号；只用于限制未确认窗口。 */
   private outstanding: number[] = []
   private seq = 0
+
+  /** 最近发出的批次序号；读取进度不能提前冲刷正在合并的增量。 */
+  get emittedSeq(): number { return this.seq }
   private messageSeed = 0
   /** 当前打开的消息；wire 消息没有 id，只能按开始/结束事件配对。 */
   private active: MutableMessage | null = null

@@ -325,6 +325,7 @@ export class SdkSessionRuntime {
   private session: AgentSession | null = null
   private bridge: ExtensionUiBridge | null = null
   private projection: MessageProjection | null = null
+  private progressTimer: ReturnType<typeof setTimeout> | null = null
   private activity: ActivityProjection | null = null
   private activityView: SessionActivity | null = null
   private savedActivityState: ActivityCheckpointState | null = null
@@ -401,6 +402,7 @@ export class SdkSessionRuntime {
       needsHostRebuild: this.needsHostRebuild, lastError: this.lastError, lastErrorDetail: this.lastErrorDetail,
       modelProvider: model.provider, modelId: model.id, messageCount: this.projectedMessageCount,
       usage: this.usage, rate: this.rateSnapshot, resourceIssues: this.resourceIssues.map(issue => ({ ...issue })),
+      projectionSeq: this.projection?.emittedSeq ?? 0,
       modelCatalogVersion: this.modelCatalogVersion
     }
   }
@@ -1016,8 +1018,15 @@ export class SdkSessionRuntime {
     this.options.onBackgroundTasks(bindingId, this.background?.snapshot() ?? [])
   }
 
+  /** 常规状态（含消息结束）已携带最新进度，解绑时也不能留旧回调。 */
+  private cancelProgress(): void {
+    if (this.progressTimer !== null) clearTimeout(this.progressTimer)
+    this.progressTimer = null
+  }
+
   /** 同步读取执行变化；低层 agent_end 不能直接把会话标成空闲。 */
   private publish(): void {
+    this.cancelProgress()
     const busy = this.isBusy()
     const queueCount = this.session?.pendingMessageCount ?? 0
     if ((busy && !this.lastBusy) || queueCount !== this.lastQueueCount) this.activityVersion += 1
@@ -1264,7 +1273,16 @@ export class SdkSessionRuntime {
       this.sdk.initTheme(session.settingsManager.getTheme(), false)
       stage = 'projection'
       const projection = new MessageProjection(bindingId, {
-        onBatch: batch => this.options.onProjectionBatch(bindingId, batch),
+        onBatch: batch => {
+          this.options.onProjectionBatch(bindingId, batch)
+          // 连续文本或工具增量不逐批广播状态；即使只剩最后一批，也要公布其序号。
+          if (this.bindingId !== bindingId || this.progressTimer !== null) return
+          this.progressTimer = setTimeout(() => {
+            this.progressTimer = null
+            if (this.bindingId === bindingId && this.projection !== null) this.publish()
+          }, 500)
+          this.progressTimer.unref()
+        },
         // SDK 会话状态是执行态的权威来源，不再由展示事件反推 isStreaming；消息条数仍取投影。
         onStatusHint: hint => {
           if (hint.messageCount === undefined) return
@@ -1573,6 +1591,7 @@ export class SdkSessionRuntime {
     this.bridge?.invalidate()
     this.bridge = null
     // 投影随绑定代际失效：旧批次不得升到新会话；展示统计同样不能跨代际残留。
+    this.cancelProgress()
     this.projection?.dispose()
     this.projection = null
     this.activity = null
