@@ -1,5 +1,6 @@
 <!-- 设置页：左栏是按分组排列的分节导航，右栏是当前分节的内容；两栏各自滚动，页面本身不滚动。
-     分节清单来自 settings-navigation，这里只做「渲染导航 + 按 id 分发内容」，新增内核设置项不必改模板结构；
+     导航由 settings-navigation 定义。MCP 服务器分节首次访问时挂载独立滚动容器，
+     切换分节时保留列表状态，切换项目时重建或卸载，避免沿用上一项目的筛选和位置。
      能力自己的设置项不占分节：它们收在「插件」分节，分节内部再分两栏——左边是插件列表，右边直接渲染选中项
      自己的设置组件，选中即切换，没有独立的详情页与返回路径。本页仍是插件清单的唯一持有者，两栏不会各读一份
      而出现状态分叉；进入分节时若还没有选中项，清单读成后自动选中第一项，右侧始终有内容。
@@ -17,6 +18,8 @@ import { useSettingsStore } from '../stores/settings'
 import { SETTINGS_NAV_GROUPS } from '../settings-navigation'
 import AppButton from '../../ui/AppButton.vue'
 import ModelSettingsView from '../../providers/components/ModelSettingsView.vue'
+import { useProjectStore } from '../../projects/stores/project'
+import McpServersSection from '../../resources/components/McpServersSection.vue'
 import ResourceView from '../../resources/components/ResourceView.vue'
 import SettingsNavIcon from './SettingsNavIcon.vue'
 import PluginListPane from './PluginListPane.vue'
@@ -27,6 +30,14 @@ const preferencesStore = usePreferencesStore()
 const settingsStore = useSettingsStore()
 const { theme, fontSize } = storeToRefs(preferencesStore)
 const { activeSection, activePluginId } = storeToRefs(settingsStore)
+
+const projectStore = useProjectStore()
+// 首次进入才挂载，切换分节时保留列表与滚动容器；项目变更后不沿用旧页面。
+const mcpVisited = ref(false)
+watch([activeSection, () => projectStore.currentProjectId], ([section, project], previous) => {
+  if (section === 'mcp') mcpVisited.value = true
+  else if (project !== previous?.[1]) mcpVisited.value = false
+}, { immediate: true })
 
 const themeOptions = [
   { value: 'system', label: '跟随系统' },
@@ -190,7 +201,17 @@ watch(
       </div>
     </nav>
 
-    <div class="settings-content scroll-area">
+    <div
+      v-if="mcpVisited"
+      v-show="activeSection === 'mcp'"
+      :key="projectStore.currentProjectId ?? 'mcp-global'"
+      class="settings-content scroll-area"
+    >
+      <div class="settings-page-content">
+        <McpServersSection :active="activeSection === 'mcp'" />
+      </div>
+    </div>
+    <div v-if="activeSection !== 'mcp'" class="settings-content scroll-area">
       <div v-if="activeSection === 'plugins'" class="settings-page-content settings-page-content--plugins">
         <header class="mb-6">
           <h1 class="text-xl font-semibold tracking-tight">插件</h1>

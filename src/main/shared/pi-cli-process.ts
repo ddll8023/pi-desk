@@ -57,26 +57,43 @@ export interface PiCliSpawnOptions {
   readonly cwd: string
   /** RPC 预读需要向运行器写请求；CLI 子命令与版本检查不需要标准输入。 */
   readonly stdin: boolean
-  /** 调用点额外的环境覆盖；agent 目录统一由应用解析结果给出。 */
+  /** 调用点的普通环境覆盖不能指定 agent 目录；隔离目录由主进程单独传入。 */
   readonly env?: NodeJS.ProcessEnv
 }
 
 /**
- * 启动一个受管的一次性入口：用 Electron 自带的 Node 跑入口文件，环境沿用应用解析出的 agent 目录。
+ * 用 Electron 自带的 Node 启动受管入口。默认沿用应用的 agent 目录；
+ * 单台 MCP 检查与编辑生成在组装环境后改用各自的临时目录。
  * 独立进程组使超时终止能连同入口启动的子进程（例如 stdio MCP 服务器、git）一起收敛。
  */
 function spawnManagedEntry(
   entryPath: string,
   args: readonly string[],
-  options: PiCliSpawnOptions
+  options: PiCliSpawnOptions,
+  isolatedAgentDir?: string
 ): ChildProcess {
+  const env = getPiProcessEnvironment({ ELECTRON_RUN_AS_NODE: '1', ...options.env })
+  // 仅草稿检查可在统一环境组装完成后替换目录，不能通过普通 env 覆盖。
+  if (isolatedAgentDir) env.PI_CODING_AGENT_DIR = isolatedAgentDir
   return spawn(process.execPath, [entryPath, ...args], {
     cwd: options.cwd,
-    env: getPiProcessEnvironment({ ELECTRON_RUN_AS_NODE: '1', ...options.env }),
+    env,
     stdio: [options.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
     windowsHide: true
   })
+}
+
+/** 单条草稿不读取正式 agent 目录的配置、信任记录或 OAuth 凭据。 */
+export function spawnMcpDraftCli(cwd: string, agentDir: string): ChildProcess {
+  if (!agentDir) throw new Error('缺少隔离目录')
+  return spawnManagedEntry(getPiCliEntryPath(), ['mcp', 'list', '--json'], { cwd, stdin: false }, agentDir)
+}
+
+/** 仅供编辑时生成临时配置，不允许将其他 CLI 操作转入临时目录。 */
+export function spawnMcpEditCli(args: readonly string[], cwd: string, agentDir: string): ChildProcess {
+  if (!agentDir || args[0] !== 'mcp' || args[1] !== 'add') throw new Error('无效的 MCP 编辑请求')
+  return spawnManagedEntry(getPiCliEntryPath(), args, { cwd, stdin: false }, agentDir)
 }
 
 export function spawnPiCli(args: readonly string[], options: PiCliSpawnOptions): ChildProcess {

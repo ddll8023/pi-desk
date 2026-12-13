@@ -1,10 +1,11 @@
-/** Pi 资源与 MCP 的 IPC：只读资源清单、共享预读（资源、可用模型与默认模型）、启动诊断、MCP 状态、登录/退出/重连、配置列举、服务器探测与中止、MCP 服务器增删与启停，以及只读的记忆注入审计。命令文本由主进程按固定调用点给出。 */
+/** Pi 资源与 MCP 的 IPC：只读资源清单、共享预读（资源、可用模型与默认模型）、启动诊断、MCP 状态、登录/退出/重连、配置列举、全量及单条检查与中止、MCP 服务器增删、编辑与启停，以及只读的记忆注入审计。命令文本由主进程按固定调用点给出。 */
 
 import { app } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import {
   RUNTIME_DIAGNOSTICS_CHANNEL,
   RUNTIME_MCP_ADD_CHANNEL,
+  RUNTIME_MCP_DRAFT_CHANNEL,
   RUNTIME_MCP_COMMAND_CHANNEL,
   RUNTIME_MCP_CONFIG_CHANNEL,
   RUNTIME_MCP_INSPECT_ABORT_CHANNEL,
@@ -16,12 +17,14 @@ import {
   RUNTIME_RESOURCES_CHANNEL,
   RUNTIME_RESOURCE_PREVIEW_CHANNEL,
   isMcpAddRequest,
+  isMcpDraftRequest,
   isResourcePreviewRequest,
   isRuntimeTarget
 } from '../../shared/runtime-api'
 import type {
   McpCommandResult,
   McpConfigResult,
+  McpDraftResult,
   McpInspectionResult,
   McpInspectAbortResult,
   McpMutateResult,
@@ -210,9 +213,8 @@ export function registerResourceHandlers(pageUrl: string): void {
   )
 
   /**
-   * MCP 服务器探测：零参数，主进程用当前项目跑一次固定的 `pi mcp list --json`。
-   * 探测会另起一个 Pi 进程并重新连接所有已启用服务器，不写任何配置文件。
-   * 官方 CLI 不接受信任 flag，探测以未信任项目身份运行，因此这里不做信任拦截。
+   * 全量检查无参数，以当前项目为工作目录执行固定的 `pi mcp list --json`。
+   * Pi 根据正式 agent 目录的信任记录决定项目配置是否参与；不复用前台会话的连接。
    */
   handle(
     RUNTIME_MCP_INSPECT_CHANNEL,
@@ -236,17 +238,45 @@ export function registerResourceHandlers(pageUrl: string): void {
     }
   )
 
-  /** 中止进行中的 MCP 探测：零参数，只终止主进程自己启动的探测进程。 */
+  /** 草稿可启动本地进程，必须校验页面、请求和当前项目的信任决定。 */
+  handle(RUNTIME_MCP_DRAFT_CHANNEL, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<McpDraftResult> => {
+    if (!isTrustedCaller(event, pageUrl)) return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面检查连接。' } }
+    const request = args[0]
+    if (args.length !== 1 || !isMcpDraftRequest(request)) {
+      return { ok: false, error: { code: 'INVALID_REQUEST', message: '服务器配置无效。' } }
+    }
+    const path = projectManager.currentProjectPath()
+    if (!path) return { ok: false, error: { code: 'INVALID_PROJECT_PATH', message: '请先选择项目。' } }
+    const cancel = () => { mcpInspection.abort(request.id) }
+    event.sender.once('destroyed', cancel)
+    event.sender.once('render-process-gone', cancel)
+    try {
+      const result = await mcpInspection.checkDraft(path, request, async () => {
+        const trust = await resolveTrustForCurrentProject()
+        return !trust.requiresPrompt && trust.decision === 'trusted' && projectManager.currentProjectPath() === path
+      })
+      if (projectManager.currentProjectPath() !== path) {
+        return { ok: false, error: { code: 'INVALID_PROJECT_PATH', message: '项目已切换，已丢弃检查结果。' } }
+      }
+      return result
+    } finally {
+      event.sender.off('destroyed', cancel)
+      event.sender.off('render-process-gone', cancel)
+    }
+  })
+
+  /** 不带参数中止全量探测；草稿仅按对应标识终止。 */
   handle(
     RUNTIME_MCP_INSPECT_ABORT_CHANNEL,
     (event: IpcMainInvokeEvent, ...args: unknown[]): McpInspectAbortResult => {
       if (!isTrustedCaller(event, pageUrl)) {
         return mcpInspectionAbortFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
       }
-      if (args.length !== 0) {
-        return mcpInspectionAbortFailure('INVALID_REQUEST', '中止探测接口不接受参数。')
+      if (args.length === 0) return mcpInspection.abort()
+      if (args.length !== 1 || typeof args[0] !== 'string' || !/^[a-f0-9-]{36}$/i.test(args[0])) {
+        return mcpInspectionAbortFailure('INVALID_REQUEST', '检查标识无效。')
       }
-      return mcpInspection.abort()
+      return mcpInspection.abort(args[0])
     }
   )
 
@@ -283,8 +313,8 @@ export function registerResourceHandlers(pageUrl: string): void {
   )
 
   /**
-   * 新增或替换一条 MCP 服务器：页面只能给出受校验的字段，命令与开关由主进程拼出。
-   * v1 固定写全局配置；项目级 `.pi/mcp.json` 仍只读展示，因此不接受本地/项目作用域参数。
+   * 页面只提交经过校验的配置字段。仅新增时拒绝同名覆盖；编辑时由主进程隔离生成并合并写回。
+   * 写入目标固定为全局配置，项目级配置只读。
    */
   handle(
     RUNTIME_MCP_ADD_CHANNEL,

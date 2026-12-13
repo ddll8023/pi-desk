@@ -2,26 +2,31 @@
  * MCP 服务器探测与取消：另起一次性官方 CLI 进程（`pi mcp list --json`）连接并报告服务器状态。
  *
  * 这不是运行中会话的查询：探测进程会自行连接每个已启用服务器（stdio 服务器会被再启动一次，
- * 并在该次连接关闭时随之结束），因此结果只反映探测那一刻。探测只读，不写任何配置文件。
- * 探测进程始终以未信任项目身份运行，项目级 `.pi/mcp.json` 由 Pi 忽略并在 `note` 里说明。
+ * 并在该次连接关闭时随之结束），因此结果只反映探测那一刻。全量探测沿用正式目录；
+ * 单条检查只向独立临时目录写入草稿，不继承正式目录的项目信任与凭据。
  *
  * 同一时刻只允许一次探测：并发调用按参数拒绝，不排队也不合并；探测句柄经 `activeProbe` 暴露给
  * `abort()`，使超时与用户取消共用同一条终止链，且不依赖任何会话后端状态。
  */
 import type { ChildProcess } from 'node:child_process'
 import type {
+  McpDraftRequest,
+  McpDraftResult,
   McpInspection,
   McpInspectionResult,
   McpInspectAbortResult,
   McpServerReport,
   RuntimeErrorCode
 } from '../../shared/runtime-api'
-import { spawnPiCli } from '../shared/pi-cli-process'
+import { readMcpConfigListing } from './mcp-config-reader'
+import { classifyMcpError, mcpSensitivity } from './mcp-sensitive'
+import { inspectDraft } from './mcp-draft-inspection'
+import { spawnMcpDraftCli, spawnPiCli } from '../shared/pi-cli-process'
 import { terminateProcessTree } from '../../shared-process/process-tree-termination'
 
 /**
- * MCP 服务器探测的等待上限：官方 CLI 会依次连接所有已启用服务器，
- * 每个服务器自身还有超时，因此明显长于单个命令。
+ * CLI 进程的等待上限。全量检查并发连接已启用服务器，单条检查只加载临时配置。
+ * 取消与超时共用终止链，发送强制终止信号后仍等进程关闭。
  */
 const MCP_INSPECT_TIMEOUT_MS = 120_000
 
@@ -31,8 +36,6 @@ const MCP_INSPECT_KILL_GRACE_MS = 3_000
 /** 探测输出的字符数上限；超限按协议错误处理，不无界缓存。 */
 const MCP_INSPECT_MAX_OUTPUT_CHARS = 2_097_152
 
-/** 探测失败时保留的 stderr 尾部字符数；只用于诊断，不作为结果的一部分。 */
-const MCP_INSPECT_STDERR_TAIL_CHARS = 600
 
 /** 可分类的探测失败，由 `inspect` 统一转换为结果对象。 */
 class McpInspectionFailure extends Error {
@@ -44,7 +47,7 @@ class McpInspectionFailure extends Error {
   }
 }
 
-/** 任意值转纯文本条目；官方 CLI 的 errors 是字符串数组，其他形状也如实展示而不丢弃。 */
+/** 仅在主进程内归一化 CLI 错误条目；全量报告按条目数返回固定提示，不透传原文。 */
 function toTextList(value: unknown): string[] {
   if (!Array.isArray(value)) return []
   return value.map((item) => (typeof item === 'string' ? item : String(item)))
@@ -109,38 +112,34 @@ function parseMcpInspection(stdout: string): Omit<McpInspection, 'inspectedAt'> 
 interface McpListProbeResult {
   readonly exitCode: number
   readonly stdout: string
-  readonly stderrTail: string
 }
 
 /**
  * 执行固定的 `pi mcp list --json` 并收集输出。
  *
- * 参数是固定的，页面无法传入命令文本：官方 CLI 不接受信任 flag（`--approve` 会被 `mcp` 子命令拒绝，
- * 且与 `--json` 不能共存），因此探测始终以未信任项目身份运行：项目级 `.pi/mcp.json` 由 Pi 忽略，
- * 并在输出的 `note` 里说明。这也意味着探测结果可能与运行中会话（已信任项目）看到的服务器不同。
+ * 页面不能指定 CLI 命令。全量检查使用正式 agent 目录，Pi 按该目录中的信任记录决定是否加载项目配置。
+ * 单条检查由桌面核对项目信任后使用独立目录，不继承正式目录的配置、信任记录和 OAuth 凭据。
  * 退出码只如实回传，不在此判定成败。
  * `onStart` 在进程启动后同步给出中止入口，供调用方在超时、用户取消时终止进程树。
  */
 function runMcpListProbe(
   projectPath: string,
-  onStart: (abort: (message: string) => void) => void
+  onStart: (abort: (message: string) => void) => void,
+  agentDir?: string
 ): Promise<McpListProbeResult> {
   const args = ['mcp', 'list', '--json']
 
   return new Promise((resolve, reject) => {
     let child: ChildProcess
     try {
-      child = spawnPiCli(args, { cwd: projectPath, stdin: false })
-    } catch (error) {
-      reject(new McpInspectionFailure(
-        'RUNTIME_SPAWN_FAILED',
-        `无法启动 MCP 探测进程：${error instanceof Error ? error.message : String(error)}`
-      ))
+      child = agentDir ? spawnMcpDraftCli(projectPath, agentDir) : spawnPiCli(args, { cwd: projectPath, stdin: false })
+    } catch {
+      reject(new McpInspectionFailure('RUNTIME_SPAWN_FAILED', '无法启动 MCP 探测进程。'))
       return
     }
 
     let stdout = ''
-    let stderr = ''
+    let pendingFailure: McpInspectionFailure | null = null
     let settled = false
     let forceTimer: NodeJS.Timeout | null = null
 
@@ -164,33 +163,42 @@ function runMcpListProbe(
      * 退出码与中止原因由调用方决定，因为超时与用户取消共用同一条终止链。
      */
     function abortProbe(code: RuntimeErrorCode, message: string): void {
-      fail(new McpInspectionFailure(code, message))
+      if (settled || pendingFailure) return
+      pendingFailure = new McpInspectionFailure(code, message)
+      clearTimeout(timer)
       terminateProcessTree(child, 'SIGTERM')
-      forceTimer = setTimeout(() => terminateProcessTree(child, 'SIGKILL'), MCP_INSPECT_KILL_GRACE_MS)
+      // 发出强制信号不代表进程退出；只由 close 释放探测槽及临时目录。
+      forceTimer = setTimeout(() => {
+        if (!settled) terminateProcessTree(child, 'SIGKILL')
+      }, MCP_INSPECT_KILL_GRACE_MS)
     }
 
     child.stdout?.on('data', (chunk: string) => {
-      if (settled) return
+      if (settled || pendingFailure) return
       stdout += chunk
       if (stdout.length > MCP_INSPECT_MAX_OUTPUT_CHARS) {
         stdout = ''
-        fail(new McpInspectionFailure('RUNTIME_PROTOCOL_ERROR', 'MCP 探测输出超出长度上限。'))
+        abortProbe('RUNTIME_PROTOCOL_ERROR', 'MCP 探测输出超出长度上限。')
       }
     })
-    child.stderr?.on('data', (chunk: string) => {
-      stderr = (stderr + chunk).slice(-MCP_INSPECT_STDERR_TAIL_CHARS)
-    })
+    // 消费管道但不保留可能包含凭据的 stderr。
+    child.stderr?.resume()
 
     const timer = setTimeout(() => {
       abortProbe('RUNTIME_TIMEOUT', 'MCP 探测超时，结果未知。')
     }, MCP_INSPECT_TIMEOUT_MS)
 
-    child.once('error', (error) => {
-      fail(new McpInspectionFailure('RUNTIME_SPAWN_FAILED', `MCP 探测进程启动失败：${error.message}`))
+    child.once('error', () => {
+      if (child.pid === undefined) fail(new McpInspectionFailure('RUNTIME_SPAWN_FAILED', '无法启动 MCP 探测进程。'))
+      else abortProbe('RUNTIME_EXITED', 'MCP 探测进程异常。')
     })
 
     child.once('close', (code, signal) => {
       if (settled) return
+      if (pendingFailure) {
+        fail(pendingFailure)
+        return
+      }
       settled = true
       cleanup()
       if (code === null) {
@@ -200,7 +208,7 @@ function runMcpListProbe(
         ))
         return
       }
-      resolve({ exitCode: code, stdout, stderrTail: stderr })
+      resolve({ exitCode: code, stdout })
     })
 
     // 在所有回调就位后再交出中止入口：调用方只会在稍后使用它，此时定时器与状态都已初始化。
@@ -209,12 +217,11 @@ function runMcpListProbe(
 }
 
 export class McpInspectionManager {
-  private activeProbe: { readonly projectPath: string; readonly abort: (message: string) => void } | null = null
+  private activeProbe: { readonly draftId?: string; readonly projectPath: string; readonly abort: (message: string) => void } | null = null
 
   /**
-   * 探测当前项目的 MCP 服务器：以当前项目为工作目录执行固定的 `pi mcp list --json`。
-   * 并发调用按参数拒绝，不排队也不合并。
-   * 退出码 1 表示有配置错误或已启用服务器未连接，仍按成功返回；其他退出码按失败处理。
+   * 以当前项目为工作目录执行全量检查，与草稿检查互斥。正常退出或 CLI 报告部分失败时解析结果；
+   * 按名称和来源匹配配置以过滤工具名，返回分类错误，不传递原始命令、地址和诊断文本。
    */
   async inspect(projectPath: string): Promise<McpInspectionResult> {
     if (this.activeProbe !== null) {
@@ -232,18 +239,29 @@ export class McpInspectionManager {
         this.activeProbe = { projectPath, abort }
       })
       if (probe.exitCode !== 0 && probe.exitCode !== 1) {
-        const detail = probe.stderrTail.trim().split('\n').slice(-1)[0] ?? ''
-        throw new McpInspectionFailure(
-          'RUNTIME_COMMAND_REJECTED',
-          `MCP 探测进程以退出码 ${probe.exitCode} 结束。${detail}`
-        )
+        throw new McpInspectionFailure('RUNTIME_COMMAND_REJECTED', 'MCP 探测进程异常退出，未取得报告。')
       }
       const inspection = parseMcpInspection(probe.stdout)
       if (inspection === null) {
         throw new McpInspectionFailure('RUNTIME_PROTOCOL_ERROR', 'MCP 探测输出不是约定的 JSON 结构。')
       }
-      // 时刻在这里落定：它描述的是本次探测结束的时刻，不是 Pi 的报告字段。
-      return { ok: true, data: { ...inspection, inspectedAt: Date.now() } }
+      // CLI 输出中的 transport、错误和工具覆盖表都可能携带凭据。按来源匹配后再投影。
+      const listing = await readMcpConfigListing(projectPath, false)
+      const configs = new Map(listing.servers.map(item => [item.name, item]))
+      const servers = inspection.servers.map(row => {
+        const config = configs.get(row.name)
+        const tools = config && config.source === row.source && !config.authReadOnly
+          ? mcpSensitivity(config).safeTools(row.tools) : []
+        const visible = new Set(tools)
+        const toolExposure = row.toolExposure
+          ? Object.fromEntries(Object.entries(row.toolExposure).filter(([key]) => visible.has(key))) : null
+        return { ...row, transport: '', tools, toolExposure, error: row.error ? classifyMcpError(row.error)[1] : null }
+      })
+      return { ok: true, data: {
+        servers, inspectedAt: Date.now(),
+        configErrors: inspection.configErrors.map(() => 'MCP 配置无效。'),
+        note: inspection.note ? '独立检查与当前会话的配置范围可能不同。' : null
+      } }
     } catch (error) {
       const failure = error instanceof McpInspectionFailure
         ? error
@@ -254,10 +272,39 @@ export class McpInspectionManager {
     }
   }
 
-  /** 终止进行中的探测；没有进行中的探测时不产生任何副作用。 */
-  abort(): McpInspectAbortResult {
+  /** 从信任检查起占用同一探测槽，准备期间取消也不得再启动 CLI。 */
+  async checkDraft(projectPath: string, request: McpDraftRequest, trusted: () => Promise<boolean>): Promise<McpDraftResult> {
+    if (this.activeProbe) return { ok: false, error: { code: 'INVALID_REQUEST', message: '已有连接检查正在进行。' } }
+    let cancelled = false
+    let stop: ((message: string) => void) | undefined
+    this.activeProbe = {
+      projectPath, draftId: request.id,
+      abort: message => { cancelled = true; stop?.(message) }
+    }
+    try {
+      if (!await trusted()) return { ok: false, error: { code: 'FORBIDDEN', message: '请在受信任的当前项目中检查连接。' } }
+      const data = await inspectDraft(request.server, projectPath, async directory => {
+        if (cancelled || !await trusted() || cancelled) return null
+        const probe = await runMcpListProbe(projectPath, abort => { stop = abort }, directory)
+        if (probe.exitCode !== 0 && probe.exitCode !== 1) return null
+        return parseMcpInspection(probe.stdout)
+      })
+      if (cancelled) return { ok: false, error: { code: 'RUNTIME_EXITED', message: '已取消检查。' } }
+      return { ok: true, data }
+    } catch (error) {
+      const code = error instanceof McpInspectionFailure ? error.code : 'INTERNAL_ERROR'
+      const message = cancelled ? '已取消检查。' : code === 'RUNTIME_TIMEOUT' ? '连接检查超时。'
+        : code === 'RUNTIME_SPAWN_FAILED' ? '无法启动 Pi 检查进程。' : '连接检查或临时目录清理失败。'
+      return { ok: false, error: { code, message } }
+    } finally {
+      this.activeProbe = null
+    }
+  }
+
+  /** 不让过期的取消请求干扰全量探测或另一份草稿。 */
+  abort(draftId?: string): McpInspectAbortResult {
     const probe = this.activeProbe
-    if (probe === null) return { ok: true, data: { aborted: false } }
+    if (probe === null || probe.draftId !== draftId) return { ok: true, data: { aborted: false } }
     probe.abort('MCP 探测已被取消。')
     return { ok: true, data: { aborted: true } }
   }

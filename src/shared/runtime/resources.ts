@@ -137,10 +137,8 @@ export type McpStatusResult =
   | { readonly ok: false; readonly error: RuntimeError }
 
 /**
- * `pi mcp list --json` 报告的一个 MCP 服务器。
- *
- * `scope`、`exposure`、`state` 按纯文本透传：官方可能新增取值，页面只对已知取值给中文标签，
- * 未知取值原样展示，不猜测含义。`override` 是项目级条目覆盖同名用户级条目时的来源路径。
+ * 官方 MCP 报告的桌面投影。全量检查跨进程返回前按配置来源过滤工具及覆盖表，
+ * 清空传输摘要并将错误转为分类提示。探测状态不代表当前会话状态。
  */
 export interface McpServerReport {
   readonly name: string
@@ -151,23 +149,21 @@ export interface McpServerReport {
   readonly override: string | null
   readonly enabled: boolean
   readonly exposure: string
-  /** 启动命令或 URL，由官方 CLI 汇总给出。 */
+  /** 仅在主进程解析阶段包含 CLI 传输摘要；全量检查返回页面时为空字符串。 */
   readonly transport: string
   readonly state: string
   readonly tools: readonly string[]
-  /** 与服务器默认 exposure 不同的逐工具 exposure；无差异为 null。 */
+  /** 全量检查仅保留可展示工具的暴露策略；无覆盖时为 null，过滤后可为空对象。 */
   readonly toolExposure: Readonly<Record<string, string>> | null
   /** 该服务器是否提供资源；官方 CLI 只报告有无，不报告资源与模板数量。 */
   readonly hasResources: boolean
-  /** 非 connected 状态下官方给出的错误文本；无错误为 null。 */
+  /** 全量检查返回安全分类提示，无错误时为 null。 */
   readonly error: string | null
 }
 
 /**
- * 一次 MCP 服务器探测结果。探测是只读的：官方 CLI 只连接并读取状态，不写任何配置文件。
- * `configErrors` 是被官方跳过条目的原因文本，`note` 是项目未信任等原因的部分忽略说明。
- * `inspectedAt` 是 Desktop 结束本次探测的时刻（纪元毫秒），不是 Pi 字段：Pi 不报告时间，
- * 界面只用于说明「这些状态是什么时候测的」。
+ * 全量检查使用独立连接，不修改服务器配置。configErrors 以固定提示保留错误项数，
+ * note 只提示检查范围差异；inspectedAt 是桌面生成报告的时间（纪元毫秒）。
  */
 export interface McpInspection {
   readonly servers: readonly McpServerReport[]
@@ -197,13 +193,17 @@ export interface McpConfigServer {
   readonly command: string | null
   /** 配置里显式写出的 args 字符串数组；未写为空数组。 */
   readonly args: readonly string[]
+  /** 原始工作目录由 Pi 在会话中解析。 */
+  readonly cwd: string | null
   /** 配置里显式写出的 env 键值对；未写为空对象，不展开变量。 */
   readonly env: Readonly<Record<string, string>>
   /** 配置里显式写出的 HTTP url；未写或非 HTTP 为 null。 */
   readonly url: string | null
   /** 配置里显式写出的 HTTP headers 键值对；未写为空对象。 */
   readonly headers: Readonly<Record<string, string>>
-  /** 配置里显式写出的 bearerTokenEnvVar；未写为 null。 */
+  readonly oauth: McpOAuth | null
+  readonly authReadOnly: boolean
+  /** 显式配置或从 Bearer 请求头提取的变量名。 */
   readonly bearerTokenEnvVar: string | null
   /** 配置里显式写出的说明文本；未写为 null，不从模板或探测结果补。 */
   readonly description: string | null
@@ -229,7 +229,7 @@ export type McpConfigResult =
   | { readonly ok: true; readonly data: McpConfigListing }
   | { readonly ok: false; readonly error: RuntimeError }
 
-/** 中止探测的结果；`aborted` 为 false 表示当时没有进行中的探测。 */
+/** aborted 表示是否向匹配的探测发出中止请求；无任务或标识不匹配时为 false，不表示进程退出。 */
 export type McpInspectAbortResult =
   | { readonly ok: true; readonly data: { readonly aborted: boolean } }
   | { readonly ok: false; readonly error: RuntimeError }
@@ -261,8 +261,82 @@ export interface McpCatalogEntry {
   readonly requires: string | null
 }
 
-/** 新增或替换一条服务器的请求；字段与 `pi mcp add` 的开关一一对应。 */
+/** 仅允许 CLI 能无损写回的 OAuth 字段；密钥只接受环境变量引用。 */
+export interface McpOAuth {
+  readonly clientId?: string
+  readonly clientSecret?: string
+  readonly callbackPort?: number
+  readonly clientRegistration?: 'auto' | 'cimd' | 'dcr'
+}
+
+/** 预注册与显式动态注册互斥，未知字段不得在覆盖写入时丢失。 */
+export function isMcpOAuth(value: unknown): value is McpOAuth {
+  if (!isRecord(value) || Array.isArray(value)
+    || Object.keys(value).some(key => !['clientId', 'clientSecret', 'callbackPort', 'clientRegistration'].includes(key))) return false
+  const { clientId, clientSecret, callbackPort, clientRegistration } = value
+  return (clientId === undefined || (typeof clientId === 'string' && clientId.trim() !== '' && !/[\r\n\0]/.test(clientId)))
+    && (clientSecret === undefined || (clientId !== undefined && typeof clientSecret === 'string' && /^\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(clientSecret)))
+    && (callbackPort === undefined || (typeof callbackPort === 'number' && Number.isInteger(callbackPort) && callbackPort > 0 && callbackPort <= 65535))
+    && (clientRegistration === undefined || clientRegistration === 'auto'
+      || (clientId === undefined && (clientRegistration === 'cimd' || clientRegistration === 'dcr')))
+}
+
+/** 表单、导入、IPC 与覆盖写入共用同一认证边界。 */
+export function isMcpHttpAuth(headers: unknown, bearer: unknown, oauth: unknown): boolean {
+  if (!isStringRecord(headers) || Array.isArray(headers)) return false
+  const auth = Object.entries(headers).filter(([key]) => key.trim().toLowerCase() === 'authorization')
+  if (auth.length > 1 || auth.some(([key, val]) => key !== key.trim() || !/^Bearer\s+\S+$/i.test(val))) return false
+  if (bearer !== null && (typeof bearer !== 'string' || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(bearer) || auth.length)) return false
+  return oauth === null || (auth.length === 0 && bearer === null && isMcpOAuth(oauth))
+}
+
+/** 草稿检查沿用添加请求；标识用于防止过期取消误杀下一次检查。 */
+export interface McpDraftRequest {
+  readonly id: string
+  readonly server: McpAddRequest
+}
+
+const draftStates = ['connected', 'needs-auth', 'invalid', 'missing-env', 'missing-command',
+  'missing-directory', 'unauthorized', 'forbidden', 'timeout', 'exited', 'failed'] as const
+
+export interface McpDraftReport {
+  readonly state: typeof draftStates[number]
+  readonly elapsedMs: number
+  readonly tools: readonly string[]
+  readonly message: string
+}
+
+export type McpDraftResult =
+  | { readonly ok: true; readonly data: McpDraftReport }
+  | { readonly ok: false; readonly error: RuntimeError }
+
+/** 表单、导入和 IPC 共用地址边界，不允许在 URL 内嵌认证信息。 */
+export function isMcpHttpUrl(value: unknown): value is string {
+  if (typeof value !== 'string' || !/^https?:\/\/[^/\\?#\s]/i.test(value) || /[\s\\]/.test(value)) return false
+  try {
+    const url = new URL(value)
+    return !!url.hostname && !url.username && !url.password && !/^https?:\/\/[^/?#]*@/i.test(value)
+  } catch { return false }
+}
+
+export function isMcpDraftRequest(value: unknown): value is McpDraftRequest {
+  return isRecord(value) && typeof value.id === 'string' && /^[a-f0-9-]{36}$/i.test(value.id)
+    && isMcpAddRequest(value.server)
+}
+
+export function isMcpDraftResult(value: unknown): value is McpDraftResult {
+  if (!isRecord(value)) return false
+  if (value.ok !== true) return isRuntimeErrorResult(value)
+  const data = value.data
+  return isRecord(data) && draftStates.some(state => state === data.state)
+    && typeof data.message === 'string' && isStringArray(data.tools)
+    && typeof data.elapsedMs === 'number' && Number.isSafeInteger(data.elapsedMs) && data.elapsedMs >= 0
+}
+
+/** 新增、编辑及草稿检查共用的配置载荷。连接字段供 Pi 使用，createOnly 仅控制桌面写入。 */
 export interface McpAddRequest {
+  /** true 只新增，false 只编辑；未指定时按同名条目是否存在决定。 */
+  readonly createOnly?: boolean
   readonly name: string
   readonly transport:
     | {
@@ -277,6 +351,7 @@ export interface McpAddRequest {
         readonly url: string
         readonly headers: Readonly<Record<string, string>>
         readonly bearerTokenEnvVar: string | null
+        readonly oauth: McpOAuth | null
       }
   readonly exposure: string | null
   readonly description: string | null
@@ -1115,9 +1190,12 @@ function isMcpConfigServer(value: unknown): value is McpConfigServer {
     && (value.transport === null || typeof value.transport === 'string')
     && (value.command === null || typeof value.command === 'string')
     && isStringArray(value.args)
+    && (value.cwd === null || typeof value.cwd === 'string')
     && isStringRecord(value.env)
     && (value.url === null || typeof value.url === 'string')
     && isStringRecord(value.headers)
+    && typeof value.authReadOnly === 'boolean'
+    && (value.oauth === null || isMcpOAuth(value.oauth))
     && (value.bearerTokenEnvVar === null || typeof value.bearerTokenEnvVar === 'string')
     && (value.override === null || typeof value.override === 'string')
     && (value.description === null || typeof value.description === 'string')
@@ -1173,11 +1251,12 @@ function isStringRecord(value: unknown): value is Record<string, string> {
 }
 
 /**
- * 新增请求校验：服务器名、传输方式与必填字段先在本层卡住，主进程再按 Pi 的规则复核。
- * 与 `pi mcp add` 的开关对应；`exposure` 只接受 Pi 认可的四个值。
+ * 校验名称、连接字段及仅新增标识；传输与暴露方式遵循 Pi 的配置约束。
+ * 是否允许覆盖及原配置能否安全合并由主进程依据磁盘内容判定。
  */
 export function isMcpAddRequest(value: unknown): value is McpAddRequest {
   if (!isRecord(value)) return false
+  if (value.createOnly !== undefined && typeof value.createOnly !== 'boolean') return false
   if (typeof value.name !== 'string' || !MCP_SERVER_NAME.test(value.name)) return false
   if (value.exposure !== null && (typeof value.exposure !== 'string' || !MCP_EXPOSURES.includes(value.exposure))) return false
   if (value.description !== null && typeof value.description !== 'string') return false
@@ -1190,9 +1269,8 @@ export function isMcpAddRequest(value: unknown): value is McpAddRequest {
       && isStringRecord(transport.env)
   }
   if (transport.kind === 'http') {
-    if (typeof transport.url !== 'string' || !/^https?:\/\//i.test(transport.url)) return false
-    return isStringRecord(transport.headers)
-      && (transport.bearerTokenEnvVar === null || typeof transport.bearerTokenEnvVar === 'string')
+    if (!isMcpHttpUrl(transport.url)) return false
+    return !('auth' in transport) && isMcpHttpAuth(transport.headers, transport.bearerTokenEnvVar, transport.oauth)
   }
   return false
 }

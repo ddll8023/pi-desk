@@ -1,22 +1,19 @@
 /**
- * MCP 配置写入：新增与删除交给官方 `pi mcp add/remove`，只有 `enabled` 由这里直接改 mcp.json
- * （Pi 没有对应的启用/停用子命令，这是唯一由桌面写配置的字段）。
- *
- * 边界：
- * - 命令参数由本模块按请求拼出，页面只能给出受限字段；不把页面文本当命令行。
- * - 写 `enabled` 前取同一把文件锁，保留文件其它内容与原有缩进；不解析 `${VAR}`、不重算 Pi 的校验与合并。
- * - 启用（`enabled: true`）时删除该字段而不是写 `true`，与 Pi 的 `updateMcpServerConfig` 语义一致。
- * - 命令非零退出时如实回传 stderr 尾部，不猜测失败原因。
+ * MCP 新增和删除交给官方 CLI；编辑先让 CLI 在隔离目录生成配置，再持锁合并。
+ * 只替换表单负责的字段，保留启停、超时、工具策略和其它配置；不展开凭据引用。
  */
-import { readFile, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { McpAddRequest, McpMutateResult } from '../../shared/runtime/resources'
 import type { RuntimeErrorCode } from '../../shared/runtime/status'
 import { getPiAgentDir } from '../shared/pi-paths'
 import { withFileLock } from '../shared/file-lock'
-import { spawnPiCli } from '../shared/pi-cli-process'
+import { readMcpAuth } from './mcp-config-reader'
+import { spawnMcpEditCli, spawnPiCli } from '../shared/pi-cli-process'
 
-/** `pi mcp add` 可能触发 npx 拉包，等待预算明显长于本地命令。 */
+/** 配置写入子命令的等待上限；添加配置不等于启动对应服务器。 */
 const MCP_MUTATE_TIMEOUT_MS = 90_000
 /** 失败时保留的 stderr 尾部字符数；只用于诊断。 */
 const STDERR_TAIL_CHARS = 800
@@ -41,6 +38,11 @@ function buildAddArgs(request: McpAddRequest): string[] {
   const transport = request.transport
   if (transport.kind === 'http') {
     args.push('--url', transport.url)
+    const oauth = transport.oauth
+    if (oauth?.clientId) args.push('--oauth-client-id', oauth.clientId)
+    if (oauth?.clientSecret) args.push('--oauth-client-secret', oauth.clientSecret)
+    if (oauth?.callbackPort) args.push('--oauth-callback-port', String(oauth.callbackPort))
+    if (oauth?.clientRegistration) args.push('--oauth-client-registration', oauth.clientRegistration)
     for (const [key, value] of Object.entries(transport.headers)) args.push('--header', `${key}=${value}`)
     if (transport.bearerTokenEnvVar !== null) {
       args.push('--bearer-token-env-var', transport.bearerTokenEnvVar)
@@ -61,12 +63,12 @@ interface CommandOutcome {
   readonly stderrTail: string
 }
 
-/** 执行一次固定的 mcp 子命令并等待退出；超时按失败处理并终止进程树。 */
-function runMcpCommand(args: readonly string[], cwd: string): Promise<CommandOutcome> {
+/** 执行固定的 MCP 子命令。超时向 CLI 子进程请求终止并返回失败，不据此断言写入结果。 */
+function runMcpCommand(args: readonly string[], cwd: string, agentDir?: string): Promise<CommandOutcome> {
   return new Promise<CommandOutcome>((resolve, reject) => {
     let child: ReturnType<typeof spawnPiCli>
     try {
-      child = spawnPiCli(args, { cwd, stdin: false })
+      child = agentDir ? spawnMcpEditCli(args, cwd, agentDir) : spawnPiCli(args, { cwd, stdin: false })
     } catch (error) {
       reject(new McpWriteFailure(
         'RUNTIME_SPAWN_FAILED',
@@ -106,18 +108,78 @@ function runMcpCommand(args: readonly string[], cwd: string): Promise<CommandOut
   })
 }
 
-/** 读全局 mcp.json 里的服务器名单；文件缺失或不可解析时按「没有」处理，由 CLI 自行报错。 */
-async function readGlobalServerNames(): Promise<Set<string>> {
+function isObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function readDocument(text: string): Record<string, unknown> {
   try {
-    const text = await readFile(join(getPiAgentDir(), CONFIG_FILE_NAME), 'utf8')
-    const parsed: unknown = JSON.parse(text)
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return new Set()
-    const servers = (parsed as { mcpServers?: unknown }).mcpServers
-    if (typeof servers !== 'object' || servers === null || Array.isArray(servers)) return new Set()
-    return new Set(Object.keys(servers))
+    const doc: unknown = JSON.parse(text)
+    if (isObject(doc) && (doc.mcpServers === undefined || isObject(doc.mcpServers))) return doc
   } catch {
-    return new Set()
+    // JSON 解析错误可回显密钥附近的原文，只返回固定提示。
   }
+  throw new McpWriteFailure('INVALID_REQUEST', '配置文件格式无效，未修改 mcp.json。')
+}
+
+const editableFields = ['command', 'args', 'env', 'cwd', 'url', 'headers', 'bearerTokenEnvVar', 'oauth', 'description', 'exposure']
+
+/** 原始配置未交给 CLI 覆盖；临时输出必须对应同一服务器，且不能把无法表达的认证降级。 */
+async function generateEntry(request: McpAddRequest, cwd: string): Promise<Record<string, unknown>> {
+  const dir = await mkdtemp(join(tmpdir(), 'pi-desk-mcp-edit-'))
+  try {
+    const result = await runMcpCommand(buildAddArgs(request), cwd, dir)
+    if (result.exitCode !== 0) throw new McpWriteFailure('RUNTIME_COMMAND_REJECTED', 'Pi 拒绝了编辑后的配置，原配置未修改。')
+    const doc = readDocument(await readFile(join(dir, CONFIG_FILE_NAME), 'utf8'))
+    const servers = doc.mcpServers
+    const entry = isObject(servers) && Object.hasOwn(servers, request.name) ? servers[request.name] : null
+    if (!isObject(entry) || readMcpAuth(entry).authReadOnly
+      || (request.transport.kind === 'stdio' ? entry.command !== request.transport.command : entry.url !== request.transport.url)) {
+      throw new McpWriteFailure('INVALID_REQUEST', '无法确认 Pi 生成的连接配置，原配置未修改。')
+    }
+    return entry
+  } finally {
+    await rm(dir, { recursive: true, force: true, maxRetries: 3 })
+  }
+}
+
+/** 先在同一目录准备完整内容，锁内复核原文，失败时不截断用户配置。 */
+async function mergeEntry(file: string, before: string, request: McpAddRequest, cwd: string): Promise<void> {
+  const doc = readDocument(before)
+  const servers = doc.mcpServers
+  if (!isObject(servers) || !Object.hasOwn(servers, request.name)) {
+    throw new McpWriteFailure('INVALID_REQUEST', '原服务器已不存在，请刷新列表。')
+  }
+  const original = servers[request.name]
+  if (!isObject(original) || readMcpAuth(original).authReadOnly
+    || (typeof original.url === 'string') === (typeof original.command === 'string')
+    || (original.args !== undefined && (!Array.isArray(original.args) || !original.args.every(v => typeof v === 'string')))
+    || (original.env !== undefined && (!isObject(original.env) || !Object.values(original.env).every(v => typeof v === 'string')))
+    || (original.cwd !== undefined && typeof original.cwd !== 'string')) {
+    throw new McpWriteFailure('INVALID_REQUEST', '原连接字段无法无损回填，请直接编辑全局 mcp.json。')
+  }
+  const generated = await generateEntry(request, cwd)
+  const next = { ...original }
+  for (const field of editableFields) delete next[field]
+  if (original.type !== undefined) {
+    const types = typeof original.url === 'string' ? ['http', 'streamable-http'] : ['stdio']
+    if (!types.includes(String(original.type))) throw new McpWriteFailure('INVALID_REQUEST', '原传输类型无法安全合并。')
+    if ((typeof original.url === 'string') !== (request.transport.kind === 'http')) delete next.type
+  }
+  if (original.exposure === undefined && generated.exposure === 'codemode') delete generated.exposure
+  servers[request.name] = { ...next, ...generated }
+  await withFileLock(file, async () => {
+    const info = await lstat(file)
+    if (!info.isFile() || info.nlink !== 1) throw new McpWriteFailure('INVALID_REQUEST', '无法安全替换链接文件，请在原文件中编辑。')
+    const temp = file + '.' + randomUUID() + '.tmp'
+    try {
+      await writeFile(temp, JSON.stringify(doc, null, detectIndent(before)) + '\n', { flag: 'wx', mode: 0o600 })
+      if (await readFile(file, 'utf8') !== before) throw new McpWriteFailure('INVALID_REQUEST', '配置已被其它操作修改，请重新打开编辑器。')
+      await rename(temp, file)
+    } finally {
+      await rm(temp, { force: true })
+    }
+  })
 }
 
 function fail(error: unknown): McpMutateResult {
@@ -130,20 +192,40 @@ function fail(error: unknown): McpMutateResult {
   }
 }
 
+// 串行化桌面端的检查与添加，避免两个并发请求同时通过同名检查；不嵌套持有 SDK 文件锁。
+let pendingAdd = Promise.resolve()
+
 /**
- * 新增或替换一条服务器。`cwd` 只用于命令的工作目录，与写入位置无关（v1 固定写全局配置）。
- * `replaced` 由写入前的名单判断，不依赖 CLI 的输出措辞。
+ * 仅写全局配置。新增直接调用官方 CLI；编辑在隔离目录生成条目，再持锁合并并替换文件。
+ * `cwd` 是 CLI 工作目录；`replaced` 依据写入前的同名检查，不解析 CLI 输出。
  */
 export async function addMcpServer(request: McpAddRequest, cwd: string): Promise<McpMutateResult> {
+  const result = pendingAdd.then(() => writeServer(request, cwd))
+  pendingAdd = result.then(() => undefined, () => undefined)
+  return result
+}
+
+async function writeServer(request: McpAddRequest, cwd: string): Promise<McpMutateResult> {
   if (!SERVER_NAME.test(request.name)) {
     return { ok: false, error: { code: 'INVALID_REQUEST', message: '服务器名只能包含字母、数字、下划线与连字符。' } }
   }
   try {
-    const existed = (await readGlobalServerNames()).has(request.name)
-    const outcome = await runMcpCommand(buildAddArgs(request), cwd)
-    if (outcome.exitCode !== 0) {
-      const detail = outcome.stderrTail || outcome.stdout || `退出码 ${outcome.exitCode}`
-      return { ok: false, error: { code: 'RUNTIME_COMMAND_REJECTED', message: `Pi 拒绝了这次写入：${detail}` } }
+    const file = join(getPiAgentDir(), CONFIG_FILE_NAME)
+    const before = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return '{}'
+      throw error
+    })
+    const servers = readDocument(before).mcpServers
+    const existed = isObject(servers) && Object.hasOwn(servers, request.name)
+    const conflict = isObject(servers) && Object.keys(servers).some(key => key.replaceAll('-', '_') === request.name.replaceAll('-', '_'))
+    if (conflict && (request.createOnly || !existed)) {
+      return { ok: false, error: { code: 'INVALID_REQUEST', message: '同名服务器已存在，请修改名称。' } }
+    }
+    if (existed || request.createOnly === false) {
+      await mergeEntry(file, before, request, cwd)
+    } else {
+      const outcome = await runMcpCommand(buildAddArgs(request), cwd)
+      if (outcome.exitCode !== 0) throw new McpWriteFailure('RUNTIME_COMMAND_REJECTED', 'Pi 拒绝了这次写入，请检查配置。')
     }
     return { ok: true, data: { name: request.name, replaced: existed } }
   } catch (error) {

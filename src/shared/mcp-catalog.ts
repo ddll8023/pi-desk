@@ -7,6 +7,9 @@
  */
 import type { McpCatalogEntry } from './runtime/resources'
 
+/** 仅跳转到 GitHub 官方细粒度令牌创建页，不在地址中携带凭据。 */
+export const GITHUB_PAT_URL = 'https://github.com/settings/personal-access-tokens/new'
+
 /** 按界面分组顺序排列：目前两项都属于平台类。 */
 export const MCP_CATALOG: readonly McpCatalogEntry[] = [
   {
@@ -20,7 +23,7 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
     url: 'https://api.githubcopilot.com/mcp/',
     envKeys: [],
     bearerTokenEnvVar: 'GITHUB_TOKEN',
-    requires: '需准备个人访问令牌（PAT）'
+    requires: '使用 GitHub 个人访问令牌，仅授予所需仓库和权限。'
   },
   {
     id: 'feishu',
@@ -33,7 +36,7 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
     url: null,
     envKeys: [],
     bearerTokenEnvVar: null,
-    requires: '把 -a/-s 换成创建应用后的 App ID 与 App Secret；args 里不展开变量，这两个值会明文写入 mcp.json，介意可改用 -c 指向自管配置'
+    requires: 'App ID 和 App Secret 将明文写入全局 mcp.json。'
   }
 ]
 

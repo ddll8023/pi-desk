@@ -16,11 +16,13 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
  * @param open 弹层展开状态，用于驱动聚焦、归还与背景隔离的生命周期
  * @param panel 弹层面板节点，`Tab` 循环与背景锁都以它为中心
  * @param initialFocus 打开时的落焦点，缺省退到首个可交互元素，再退到面板本身
+ * @param focusOptions 可选聚焦策略，供需要保持背景滚动位置的弹窗使用
  */
 export function useDialogFocus(
   open: () => boolean,
   panel: Ref<HTMLElement | null>,
-  initialFocus?: () => HTMLElement | null | undefined
+  initialFocus?: () => HTMLElement | null | undefined,
+  focusOptions?: FocusOptions
 ): void {
   const inerted = new Set<HTMLElement>()
   let restoreTo: HTMLElement | null = null
@@ -79,14 +81,14 @@ export function useDialogFocus(
         panel.value?.addEventListener('keydown', onKeydown)
         lockBackground()
         const target = initialFocus?.() ?? focusableItems()[0] ?? panel.value
-        target?.focus()
+        target?.focus(focusOptions)
       })
       return
     }
     panel.value?.removeEventListener('keydown', onKeydown)
     unlockBackground()
     // 触发元素可能随视图卸载（如切走的会话行），已脱离文档时不再抢焦点。
-    if (restoreTo !== null && restoreTo.isConnected) restoreTo.focus()
+    if (restoreTo !== null && restoreTo.isConnected) restoreTo.focus(focusOptions)
     restoreTo = null
   }, { immediate: true })
 

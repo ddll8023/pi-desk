@@ -78,7 +78,7 @@
 | 文件 | 共享职责 | 已知消费者 |
 | --- | --- | --- |
 | `src/main/shared/managed-entry-runner.ts` | 一次性入口输出分帧、超时、退出判定、单飞执行槽 | 版本检查、扩展更新、运行时安装 |
-| `src/main/shared/pi-cli-process.ts` | 固定产物定位与启动，只返回子进程句柄 | 资源预读、MCP 探测、版本与更新编排 |
+| `src/main/shared/pi-cli-process.ts` | 启动受管入口，MCP 单台检查与编辑生成使用独立 agent 目录 | 资源预读、MCP 配置与检查、版本与更新编排 |
 | `src/main/shared/pi-paths.ts` | 固定产品自有 agent 目录、只读共享目录与受管环境；注入 SDK 入口 | 会话文件、配置、认证、SDK 宿主、辅助入口与首启导入 |
 | `src/main/shared/shell-path.ts` | 图形界面启动时补齐登录 shell 的 PATH | 应用启动与后续外部命令 |
 | `src/shared-process/process-tree-termination.ts` | 跨平台进程树终止 | 受管入口、资源探测、认证及终端守护进程 |
@@ -93,7 +93,7 @@
 
 | 文件 | 职责与已知使用者 |
 | --- | --- |
-| `src/main/shared/file-lock.ts` | Pi 配置写入的文件锁边界；供应商条目、模型参数覆盖、默认模型与压缩预算管理使用 |
+| `src/main/shared/file-lock.ts` | Pi 配置写入的文件锁边界；用于供应商条目、模型参数覆盖、默认模型、压缩预算，以及 MCP 编辑合并与启停 |
 | `src/main/shared/external-url.ts` | 受控 http(s) 外链打开；主进程桌面外链接口及认证流程使用 |
 | `src/shared/desktop-api.ts` | 应用信息、外链请求及跨域基础错误；各域契约引用错误定义 |
 | `src/shared/dev-server.ts` | 从传入环境值解析开发端口；构建配置与主进程页面地址共用 |

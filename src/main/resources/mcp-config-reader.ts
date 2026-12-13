@@ -11,6 +11,7 @@
 import { readFile, stat } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import type { McpConfigListing, McpConfigServer } from '../../shared/runtime-api'
+import { isMcpHttpAuth, isMcpOAuth } from '../../shared/runtime/resources'
 import { getPiAgentDir } from '../shared/pi-paths'
 
 /** 与 Pi 一致：项目级配置固定放在 `<项目>/.pi/mcp.json`。 */
@@ -103,6 +104,11 @@ function readText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 }
 
+/** 工作目录中的首尾空格属于实际路径。 */
+function readCwd(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+
 /** 浅层提取字符串参数数组，供表单回填使用。 */
 function readArgs(value: unknown): readonly string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : []
@@ -128,6 +134,12 @@ function readBearerEnvVar(value: Record<string, unknown>, headers: Readonly<Reco
   return match?.[1] ?? null
 }
 
+/** 不能安全回填的认证只标记为只读，不将原始 OAuth 对象交给渲染层。 */
+export function readMcpAuth(value: Record<string, unknown>): Pick<McpConfigServer, 'oauth' | 'authReadOnly'> {
+  const authReadOnly = 'auth' in value || !isMcpHttpAuth(value.headers ?? {}, value.bearerTokenEnvVar ?? null, value.oauth ?? null)
+  return { authReadOnly, oauth: !authReadOnly && isMcpOAuth(value.oauth) ? value.oauth : null }
+}
+
 function truncate(text: string): string {
   return text.length > MAX_TRANSPORT_CHARS ? `${text.slice(0, MAX_TRANSPORT_CHARS)}…` : text
 }
@@ -140,7 +152,11 @@ function readTransport(value: Record<string, unknown>): string | null {
   if (typeof value.url === 'string' && value.url.trim() !== '') return truncate(value.url.trim())
   if (typeof value.command === 'string' && value.command.trim() !== '') {
     const args = Array.isArray(value.args) ? value.args.filter((arg) => typeof arg === 'string') : []
-    return truncate([value.command.trim(), ...args].join(' '))
+    // 飞书预设将密钥作为 -s 参数传给 CLI，列表摘要不能展示原值。
+    const visible = args.includes('@larksuiteoapi/lark-mcp')
+      ? args.map((arg, i) => args[i - 1] === '-s' ? '••••••' : arg)
+      : args
+    return truncate([value.command.trim(), ...visible].join(' '))
   }
   return null
 }
@@ -174,9 +190,11 @@ export async function readMcpConfigListing(
       transport: readTransport(value),
       command: readText(value.command),
       args: readArgs(value.args),
+      cwd: readCwd(value.cwd),
       env: readEnv(value.env),
       url: readText(value.url),
       headers,
+      ...readMcpAuth(value),
       bearerTokenEnvVar: readBearerEnvVar(value, headers),
       description: readText(value.description),
       exposure: readText(value.exposure),
@@ -211,9 +229,11 @@ export async function readMcpConfigListing(
         transport: readTransport(value),
         command: readText(value.command),
         args: readArgs(value.args),
+        cwd: readCwd(value.cwd),
         env: readEnv(value.env),
         url: readText(value.url),
         headers,
+        ...readMcpAuth(value),
         bearerTokenEnvVar: readBearerEnvVar(value, headers),
         description: readText(value.description),
         exposure: readText(value.exposure),

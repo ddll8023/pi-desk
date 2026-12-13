@@ -1,9 +1,11 @@
-/** 封装 Pi 资源清单、启动前资源与模型共享预读、启动诊断、MCP 配置列举与探测、服务器增删与启停及连接动作；把桥接缺失与通信异常转换为展示结果。 */
+/** 封装 Pi 资源清单、启动前资源与模型共享预读、启动诊断、MCP 配置列举、全量与单台检查、服务器增删、编辑与启停及连接动作；把桥接缺失与通信异常转换为展示结果。 */
 import type {
   McpAddRequest,
   McpCommandAction,
   McpCommandResult,
   McpConfigResult,
+  McpDraftRequest,
+  McpDraftResult,
   McpInspectionResult,
   McpInspectAbortResult,
   McpMutateResult,
@@ -108,7 +110,7 @@ export async function getMcpConfig(): Promise<McpConfigResult> {
   }
 }
 
-/** MCP 服务器探测：零参数；命令、工作目录与信任决定都由主进程决定。 */
+/** 全量检查无参数，主进程指定项目目录，官方 CLI 依据正式 agent 目录中的信任记录加载配置。 */
 export async function inspectMcpServers(): Promise<McpInspectionResult> {
   const bridge = window.desktop
   if (!bridge || typeof bridge.inspectRuntimeMcpServers !== 'function') return unavailable()
@@ -119,12 +121,23 @@ export async function inspectMcpServers(): Promise<McpInspectionResult> {
   }
 }
 
-/** 中止进行中的 MCP 探测；零参数，只终止主进程自己启动的探测进程。 */
-export async function abortMcpInspection(): Promise<McpInspectAbortResult> {
+/** 不将包含草稿内容的桥接异常回显给页面。 */
+export async function inspectMcpDraft(request: McpDraftRequest): Promise<McpDraftResult> {
+  const bridge = window.desktop
+  if (!bridge?.inspectRuntimeMcpDraft) return unavailable()
+  try {
+    return await bridge.inspectRuntimeMcpDraft(request)
+  } catch {
+    return { ok: false, error: { code: 'BRIDGE_CALL_FAILED', message: '无法取得连接检查结果。' } }
+  }
+}
+
+/** 草稿按标识取消；不带标识只取消列表探测。 */
+export async function abortMcpInspection(draftId?: string): Promise<McpInspectAbortResult> {
   const bridge = window.desktop
   if (!bridge || typeof bridge.abortRuntimeMcpInspection !== 'function') return unavailable()
   try {
-    return await bridge.abortRuntimeMcpInspection()
+    return await bridge.abortRuntimeMcpInspection(draftId)
   } catch (error) {
     return callFailed(error)
   }

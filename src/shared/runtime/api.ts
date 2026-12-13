@@ -6,7 +6,7 @@
 import type { CapabilitiesResult } from './models'
 import type { MemoryInjectionResult } from './memory'
 import type { BackgroundOutputRequest, BackgroundOutputResult, BackgroundStopRequest, BackgroundTasksResult, BackgroundTasksSnapshot } from './background'
-import type { McpAddRequest, McpCommandAction, McpCommandResult, McpConfigResult, McpInspectAbortResult, McpInspectionResult, McpMutateResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
+import type { McpDraftRequest, McpDraftResult, McpAddRequest, McpCommandAction, McpCommandResult, McpConfigResult, McpInspectAbortResult, McpInspectionResult, McpMutateResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
 import type { ProjectionBatch, ProjectionResult } from './projection'
 import type { PromptBehavior, PromptImageInput, PromptResult, QueueAction, QueueViewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
 
@@ -72,16 +72,18 @@ export interface RuntimeApi {
    * 不连接服务器、不写配置文件，项目级配置是否生效由主进程按信任决定回传。
    */
   readonly getRuntimeMcpConfig: () => Promise<McpConfigResult>
-  /** 新增或替换一条 MCP 服务器：主进程拼出固定的 `pi mcp add` 命令，v1 固定写全局配置。 */
+  /** 新增通过官方 CLI 写入全局配置；编辑先隔离生成条目，再由主进程持锁合并。 */
   readonly addRuntimeMcpServer: (request: McpAddRequest) => Promise<McpMutateResult>
   /** 删除一条 MCP 服务器：主进程执行 `pi mcp remove`，只接受服务器名。 */
   readonly removeRuntimeMcpServer: (name: string) => Promise<McpMutateResult>
   /** 启用或停用一条 MCP 服务器：Pi 无对应命令，主进程改 mcp.json 的 `enabled` 字段。 */
   readonly setRuntimeMcpServerEnabled: (name: string, enabled: boolean) => Promise<McpMutateResult>
-  /** MCP 服务器状态探测：零参数，主进程用当前项目与信任决定执行固定的 `pi mcp list --json`。 */
+  /** 在受信项目中检查单台服务器（表单草稿或已保存条目），不复用正式目录的登录凭据。 */
+  readonly inspectRuntimeMcpDraft: (request: McpDraftRequest) => Promise<McpDraftResult>
+  /** 全量探测沿用正式目录，不接受自定义命令。 */
   readonly inspectRuntimeMcpServers: () => Promise<McpInspectionResult>
-  /** 中止进行中的 MCP 探测；零参数，没有进行中的探测时返回 `aborted: false`。 */
-  readonly abortRuntimeMcpInspection: () => Promise<McpInspectAbortResult>
+  /** 省略标识只中止全量检查；提供标识只中止匹配的单台检查，未匹配时返回 aborted: false。 */
+  readonly abortRuntimeMcpInspection: (draftId?: string) => Promise<McpInspectAbortResult>
   /** 确认目标运行实例已应用到的最高序号；即发即忘，结果不影响页面。 */
   readonly ackRuntimeProjection: (target: RuntimeTarget, seq: number) => void
   /** 订阅状态变化；返回释放函数，页面卸载时必须调用。 */

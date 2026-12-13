@@ -1,9 +1,5 @@
-<!-- Pi 资源视图：一页四区——资源清单、MCP 服务器、Pi 运行目录、默认折叠的排障区。
-     资源清单在 Runtime 就绪时来自当前会话已加载的扩展、提示词与技能；未就绪时用一次性 Pi 进程的磁盘预读（只含 Skill），
-     并如实标注来源。MCP 列表的骨架来自 Pi 的 mcp.json（只读浅层读取，不连接服务器、未启动也可读），
-     连接状态与工具由官方 CLI 的 `pi mcp list --json` 探测按名叠加；探测会另起一个 Pi 进程重连服务器，
-     因此只在用户显式请求时执行。增删与启停由 McpServersSection 收集字段、主进程执行官方命令并改 enabled；
-     本视图自身不解析、不生成也不修改 Pi 的配置文件。启动诊断与逃生入口说明收在排障区。 -->
+<!-- Pi 资源视图：资源清单、Pi 运行目录与排障区。运行时就绪后展示会话资源，
+     未就绪时展示磁盘预读的技能；不直接修改 Pi 配置文件。 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -14,7 +10,6 @@ import { useSessionStore } from '../../sessions/stores/session'
 import { copyText } from '../../ui/clipboard'
 import AppButton from '../../ui/AppButton.vue'
 import AgentHomeSection from './AgentHomeSection.vue'
-import McpServersSection from './McpServersSection.vue'
 
 const resourceStore = useResourceStore()
 const sessionStore = useSessionStore()
@@ -193,7 +188,7 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
       <h1 class="text-xl font-semibold tracking-tight">Pi 资源</h1>
     </header>
 
-    <!-- 资源：清单来源与 MCP 一样只有一个当前生效的口径，未启动时才降级为磁盘预读。 -->
+    <!-- 资源：清单只展示当前生效的来源，未启动时才降级为磁盘预读。 -->
     <section class="settings-section space-y-4" aria-labelledby="resource-list-title">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 id="resource-list-title" class="panel-section-title">资源</h2>
@@ -299,8 +294,6 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
       </template>
     </section>
 
-    <!-- MCP 服务器：表格、分类筛选、商店与配置弹窗在独立组件里；写入路径见 mcp-config-writer.ts。 -->
-    <McpServersSection />
 
     <!-- 排障：默认折叠，只在真的需要时展开；正常使用时这一区不占视觉权重。 -->
     <details class="fold-group">

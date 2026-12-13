@@ -47,19 +47,18 @@ export const RUNTIME_MCP_STATUS_CHANNEL = 'desktop:runtime-mcp-status'
 export const RUNTIME_MEMORY_INJECTION_CHANNEL = 'desktop:runtime-memory-injection'
 /** MCP 服务器 OAuth 登录、退出与重连；只接受受校验的服务器名，命令文本由主进程拼出。 */
 export const RUNTIME_MCP_COMMAND_CHANNEL = 'desktop:runtime-mcp-command'
-/**
- * 只读：用官方 CLI 的 `pi mcp list --json` 探测每个 MCP 服务器的连接状态、工具与错误。
- * 它与运行中的 Runtime 是两套独立连接（stdio 服务器会被再启动一次），因此只在用户显式请求时执行。
- */
+/** 单台检查：请求携带标识与服务器配置，使用独立临时目录。 */
+export const RUNTIME_MCP_DRAFT_CHANNEL = 'desktop:runtime-mcp-draft'
+/** 全量检查：无参数，官方 CLI 按正式 agent 目录及项目信任记录独立连接已启用服务器。 */
 export const RUNTIME_MCP_INSPECT_CHANNEL = 'desktop:runtime-mcp-inspect'
-/** 零参数：中止一次进行中的 MCP 探测；没有进行中的探测时不做任何事。 */
+/** 中止请求：不带标识匹配全量检查，携带标识匹配对应的单台检查。 */
 export const RUNTIME_MCP_INSPECT_ABORT_CHANNEL = 'desktop:runtime-mcp-inspect-abort'
 /**
  * 只读：列举 Pi 的 mcp.json 里配置的服务器（全局与项目两处），不连接服务器、不写配置文件。
  * `pi mcp list` 没有「只列举不连接」的模式，因此列表来源是配置文件本身，连接状态仍由探测补充。
  */
 export const RUNTIME_MCP_CONFIG_CHANNEL = 'desktop:runtime-mcp-config'
-/** 新增或替换一条服务器：主进程拼出固定的 `pi mcp add` 命令，页面只能给出受限字段。 */
+/** 全局服务器写入：仅新增拒绝重名；编辑隔离生成后持锁合并。 */
 export const RUNTIME_MCP_ADD_CHANNEL = 'desktop:runtime-mcp-add'
 /** 删除一条服务器：主进程执行 `pi mcp remove`，只接受服务器名。 */
 export const RUNTIME_MCP_REMOVE_CHANNEL = 'desktop:runtime-mcp-remove'
