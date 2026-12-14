@@ -159,15 +159,13 @@ function resolveStreamingPhase(
   return { phase: 'streaming', label: '运行中' }
 }
 
-/** 从当前轮用户消息读取真实轮次开始时刻，缺失时退回当前本地时刻。 */
-function currentTurnStartedAt(messages: readonly ProjectionMessage[]): number {
+/** 只认最后一条用户消息的轮次；快照未到时不借用上一轮或切页时间。 */
+function currentTurnTiming(messages: readonly ProjectionMessage[]): ProjectionMessage['turn'] {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const msg = messages[i]
-    if (msg?.role === 'user') {
-      return msg.turn?.startedAt ?? Date.now()
-    }
+    if (msg?.role === 'user') return msg.turn
   }
-  return Date.now()
+  return null
 }
 
 /**
@@ -181,7 +179,7 @@ export function useSessionLiveStatus(): ComputedRef<LiveStatusView> {
   const { dialogs } = storeToRefs(extensionUiStore)
   const conversationKey = computed(() => runtimeStore.conversationKey)
 
-  const turnStartedAt = ref<number | null>(null)
+  const timing = computed(() => currentTurnTiming(messages.value))
   const lastEventAt = ref<number>(Date.now())
   const lastFinishedAt = ref<number | null>(null)
   const lastDurationMs = ref<number | null>(null)
@@ -226,23 +224,21 @@ export function useSessionLiveStatus(): ComputedRef<LiveStatusView> {
     const prevKey = prev?.[0]
     const prevActive = prev?.[1] ?? false
     const now = Date.now()
-    // 切换会话或标签页时重置上一会话的计时与完成窗口，避免跨会话串台。
+    // 切换会话或标签页时只重置完成提示窗口和最近活动时间，运行时长仍按当前轮的实际开始时间计算。
     if (prevKey !== undefined && nextKey !== prevKey) {
       lastFinishedAt.value = null
       lastDurationMs.value = null
       lastEventAt.value = now
-      turnStartedAt.value = active ? currentTurnStartedAt(messages.value) : null
       return
     }
     if (active && !prevActive) {
-      turnStartedAt.value = currentTurnStartedAt(messages.value)
       lastEventAt.value = now
       lastFinishedAt.value = null
       lastDurationMs.value = null
     } else if (!active && prevActive) {
       lastFinishedAt.value = now
-      lastDurationMs.value = turnStartedAt.value !== null ? Math.max(0, now - turnStartedAt.value) : null
-      turnStartedAt.value = null
+      const turn = timing.value
+      lastDurationMs.value = turn ? Math.max(0, (turn.endedAt ?? now) - turn.startedAt) : null
     }
   }, { immediate: true })
 
@@ -291,7 +287,9 @@ export function useSessionLiveStatus(): ComputedRef<LiveStatusView> {
         dialogs.value.length > 0,
         stalled
       )
-      const elapsed = turnStartedAt.value !== null ? Math.max(0, now.value - turnStartedAt.value) : null
+      // 流式状态可能先于本轮投影到达，不展示上一轮已结束的计时。
+      const turn = timing.value
+      const elapsed = turn?.endedAt === null ? Math.max(0, now.value - turn.startedAt) : null
       return {
         phase: resolved.phase,
         label: resolved.label,
