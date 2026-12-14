@@ -82,6 +82,7 @@ export function createMemoryExtension(): ExtensionFactory {
       return undefined
     })
 
+    // 启动时只重置状态；确认本轮允许注入后再发起远程读取。
     pi.on('session_start', (_event, ctx) => { runtime.reset(ctx) })
     pi.on('session_before_switch', (_event, ctx) => { runtime.reset(ctx) })
     pi.on('session_before_fork', (_event, ctx) => { runtime.reset(ctx) })

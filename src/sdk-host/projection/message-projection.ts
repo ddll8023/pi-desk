@@ -115,6 +115,8 @@ export interface ProjectionStatusHint {
 }
 
 export interface ProjectionCallbacks {
+  /** 区分历史替换、内容收缩与未确认窗口耗尽。 */
+  readonly onResync?: (outstanding: number, reason: 'history' | 'limit' | 'window') => void
   readonly onBatch: (batch: ProjectionBatch) => void
   readonly onStatusHint: (hint: ProjectionStatusHint) => void
   /** 交出刚结束的展示消息；条目 ID 由调用方在官方持久化边界之后回填。 */
@@ -171,7 +173,7 @@ export class MessageProjection {
   private flushTimer: NodeJS.Timeout | null = null
   private droppedMessages = 0
   private truncated = false
-  private needsResync = false
+  private needsResync: 'history' | 'limit' | null = null
   private disposed = false
   private rebuilding = false
   private readonly toolProjection: ToolProjection
@@ -322,7 +324,7 @@ export class MessageProjection {
     this.toolProjection.reset()
     this.historyRevision = revision
     this.seedProjectedHistory(page)
-    this.needsResync = true
+    this.needsResync = 'history'
     this.flush()
   }
 
@@ -388,7 +390,7 @@ export class MessageProjection {
     } finally {
       this.rebuilding = false
     }
-    this.needsResync = true
+    this.needsResync = 'history'
     this.callbacks.onStatusHint({ messageCount: this.messages.length })
     this.flush()
     return true
@@ -880,8 +882,9 @@ export class MessageProjection {
     if (this.disposed) return
 
     if (this.needsResync || this.outstanding.length >= MAX_UNACKED_BATCHES) {
+      this.callbacks.onResync?.(this.outstanding.length, this.needsResync ?? 'window')
       // 累计增量已作废：渲染端必须以快照为准。
-      this.needsResync = false
+      this.needsResync = null
       this.pending = []
       this.outstanding = []
       this.emit([], true)
@@ -912,13 +915,20 @@ export class MessageProjection {
    */
   private enforceLimits(): void {
     let changed = this.dropNonUserOverflow()
-    if (this.totalChars() > MAX_TOTAL_CHARS) changed = this.shrinkProcessDetail() || changed
-    if (this.totalChars() > MAX_TOTAL_CHARS) changed = this.compactAssistantText() || changed
-    if (this.totalChars() > MAX_TOTAL_CHARS) changed = this.dropOldestNonUser() || changed
+    let total = this.totalChars()
+    if (total > MAX_TOTAL_CHARS && this.shrinkProcessDetail(total)) {
+      changed = true
+      total = this.totalChars()
+    }
+    if (total > MAX_TOTAL_CHARS && this.compactAssistantText(total)) {
+      changed = true
+      total = this.totalChars()
+    }
+    if (total > MAX_TOTAL_CHARS) changed = this.dropOldestNonUser(total) || changed
     if (!changed) return
     // 回答被整条移出窗口时，用户消息仍提供本轮原文回读入口。
     for (const message of this.messages) if (message.role === 'user') message.recoverable = true
-    this.needsResync = true
+    this.needsResync = 'limit'
     this.flush()
   }
 
@@ -947,8 +957,7 @@ export class MessageProjection {
    * 界面本来就把 Thinking 与工具调用各自折叠展示，这部分体积最不影响阅读；工具条目本身由 ToolProjection 自己限界。
    * 正在生成的消息不收缩：流式事件还会继续往它的块里追加，改它只会让块反复重建。
    */
-  private shrinkProcessDetail(): boolean {
-    let total = this.totalChars()
+  private shrinkProcessDetail(total: number): boolean {
     let changed = false
     for (const message of this.messages) {
       if (total <= MAX_TOTAL_CHARS) break
@@ -976,8 +985,7 @@ export class MessageProjection {
   }
 
   /** 旧 AI 正文只留开头：回答仍可辨认，长文体积不再无界；正在生成的消息同样不动。 */
-  private compactAssistantText(): boolean {
-    let total = this.totalChars()
+  private compactAssistantText(total: number): boolean {
     let changed = false
     for (const message of this.messages) {
       if (total <= MAX_TOTAL_CHARS) break
@@ -995,8 +1003,7 @@ export class MessageProjection {
   }
 
   /** 最后手段：丢弃最旧的 AI 消息，用户输入与其余回答保持不动。 */
-  private dropOldestNonUser(): boolean {
-    let total = this.totalChars()
+  private dropOldestNonUser(total: number): boolean {
     let dropped = 0
     while (total > MAX_TOTAL_CHARS) {
       const index = this.oldestDroppableIndex()

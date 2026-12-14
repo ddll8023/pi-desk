@@ -1,6 +1,7 @@
 <!-- 消息、Thinking 与技能卡正文共用的安全 Markdown 展示，公式在清洗后由 KaTeX 就地渲染；流式输出时支持挂载呼吸打字光标；复制代码或链接就地反馈，不导航、不调用桌面桥接。 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { sample } from '../sessions/services/performance'
 import { copyText } from './clipboard'
 import { renderMarkdown } from './markdown'
 import { renderMathInto } from './markdown-math'
@@ -10,7 +11,24 @@ const props = defineProps<{
   readonly streaming?: boolean
 }>()
 
-const html = computed(() => renderMarkdown(props.text))
+// 只合并同一段的流式追加；替换、回退与结束立即提交，始终走同一清洗入口。
+const source = ref(props.text)
+let pending: ReturnType<typeof setTimeout> | undefined
+function flushText(): void {
+  if (pending !== undefined) clearTimeout(pending)
+  pending = undefined
+  source.value = props.text
+}
+watch([() => props.text, () => props.streaming], ([text, streaming], [previous]) => {
+  if (!streaming || !previous || !text.startsWith(previous)) flushText()
+  else pending ??= setTimeout(flushText, 64)
+})
+const html = computed(() => {
+  const start = performance.now()
+  const result = renderMarkdown(source.value)
+  sample('markdown', performance.now() - start)
+  return result
+})
 /** 正文容器；v-html 写入后由它定位公式占位元素。 */
 const body = ref<HTMLElement | null>(null)
 const copyNotice = ref('')
@@ -25,13 +43,16 @@ watch(() => props.text, () => {
 })
 
 onBeforeUnmount(() => {
+  if (pending !== undefined) clearTimeout(pending)
   copyRevision += 1
 })
 
 /** 只在 DOM 已写入本次 html 之后渲染公式；占位元素不在本次结果里时不做任何事。 */
 function renderMath(): void {
   if (body.value === null) return
+  const start = performance.now()
   renderMathInto(body.value)
+  sample('math', performance.now() - start)
 }
 
 watch(html, renderMath, { flush: 'post' })

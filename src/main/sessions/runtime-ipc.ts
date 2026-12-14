@@ -16,6 +16,7 @@ import {
   RUNTIME_PROMPT_CHANNEL,
   RUNTIME_QUEUE_CHANNEL,
   RUNTIME_REWIND_CHANNEL,
+  SESSION_TRACE_CHANNEL, isSessionTrace,
   RUNTIME_PROJECTION_ACK_CHANNEL,
   RUNTIME_PROJECTION_CHANNEL,
   RUNTIME_STATUS_CHANNEL,
@@ -43,6 +44,7 @@ import type {
 } from '../../shared/runtime-api'
 import { handle } from '../ipc/dispatch'
 import { isTrustedCaller } from '../ipc/dispatch'
+import { saveSessionTrace } from './performance-recorder'
 import { sdkRuntime } from '../services'
 
 export function runtimeFailure(code: RuntimeErrorCode, message: string): RuntimeResult {
@@ -330,6 +332,12 @@ export function registerRuntimeHandlers(pageUrl: string): void {
       return sdkRuntime.getProjection(args[0])
     }
   )
+
+  handle(SESSION_TRACE_CHANNEL, (event: IpcMainInvokeEvent, ...args: unknown[]): void => {
+    if (isTrustedCaller(event, pageUrl) && args.length === 1 && isSessionTrace(args[0])) {
+      saveSessionTrace(args[0])
+    }
+  })
 
   /** 应用确认只控制未确认通知窗口；参数不合法时忽略，不回传结果。 */
   handle(

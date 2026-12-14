@@ -16,6 +16,7 @@ import { EXTENSION_UI_EVENT } from '../shared/extension-ui-api'
 import type { ExtensionUiSnapshot } from '../shared/extension-ui-api'
 import { AUTH_FLOW_EVENT } from '../shared/auth-api'
 import type { AuthFlowSnapshot } from '../shared/auth-api'
+import { recordSession } from './sessions/performance-recorder'
 import { RUNTIME_BACKGROUND_EVENT, RUNTIME_PROJECTION_EVENT, RUNTIME_STATUS_EVENT } from '../shared/runtime-api'
 import type { BackgroundTasksSnapshot, ProjectionBatch, RuntimeStatus } from '../shared/runtime-api'
 import {
@@ -121,6 +122,7 @@ export function broadcastRuntimeProjection(batch: ProjectionBatch): void {
   const contents = target.webContents
   if (contents.isDestroyed()) return
   contents.send(RUNTIME_PROJECTION_EVENT, batch)
+  recordSession('forward', batch.runId ?? 0, batch.runtimeId, batch.seq)
 }
 
 /** 后台任务快照只发给当前唯一可信窗口；界面只展示当前会话的后台项。 */

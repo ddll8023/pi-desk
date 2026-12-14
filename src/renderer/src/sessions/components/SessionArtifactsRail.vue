@@ -6,7 +6,6 @@ import { useRuntimeStore } from '../stores/runtime'
 import { useChatNavigationStore } from '../stores/chat-navigation'
 import { useSessionViewStore } from '../stores/session-view'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
-import { createChatViewCache } from '../chat-view'
 import { sessionArtifactsOf } from '../session-artifacts'
 import AppTooltip from '../../ui/AppTooltip.vue'
 
@@ -15,9 +14,7 @@ const emit = defineEmits<{ (event: 'toggle'): void }>()
 const chatNavigation = useChatNavigationStore()
 const sessionView = useSessionViewStore()
 const tabs = useWorkspaceTabsStore()
-const { displayMessages, displayTools, activity, view: runtime } = storeToRefs(useRuntimeStore())
-const cache = createChatViewCache()
-const turns = computed(() => cache.toTurns(displayMessages.value, displayTools.value))
+const { turns, displayTools, activity, view: runtime } = storeToRefs(useRuntimeStore())
 const view = computed(() => {
   const info = runtime.value.phase === 'ready' ? runtime.value.snapshot.info : null
   return sessionArtifactsOf({

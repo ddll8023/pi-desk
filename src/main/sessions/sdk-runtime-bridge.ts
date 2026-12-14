@@ -21,6 +21,7 @@
  * 池中宿主不登记运行实例，打开已有会话时按会话接管、新建会话时按项目接管，
  * 进程内缓存与检查点因此可以继续复用。
  */
+import { recordSession } from './performance-recorder'
 import { HOST_IDLE_RECLAIM_MS, SdkHostError, SDK_HOST_FAILURE_MESSAGES } from './sdk-host-manager'
 import type { SdkHostErrorCode, SdkHostManager, SdkHostStatus } from './sdk-host-manager'
 import { turnSnapshotService } from '../services'
@@ -926,9 +927,14 @@ export class SdkRuntimeBridge {
     // 已建立的进程，首个新对话才不必再付一次完整冷启动。
     if (owner.sessionId === null) {
       const warm = this.options.logHosts.take(owner.projectPath)
-      if (warm !== null) return this.adoptHost(warm)
+      if (warm !== null) {
+        const adopted = this.adoptHost(warm)
+        recordSession('warm', adopted.runId)
+        return adopted
+      }
     }
     const runId = this.options.runs.allocateRunId()
+    recordSession('cold', runId)
     const host = this.options.createHost(runId)
     this.options.prepareHost(host)
     const record = this.options.runs.registerRun(runId, host)
@@ -1191,7 +1197,10 @@ export class SdkRuntimeBridge {
       if (projectPath === null || workspaceId === null) return { ok: false, error: TARGET_CHANGED_ERROR }
       await this.options.workspaces.authorize(projectPath, workspaceId)
       if (this.matchedRun(target)?.bindingId !== matched.bindingId) return { ok: false, error: TARGET_CHANGED_ERROR }
-      return { ok: true, data: { disposition: await matched.run.owner.prompt(message, images, behavior) } }
+      const started = Date.now()
+      const disposition = await matched.run.owner.prompt(message, images, behavior)
+      recordSession('accepted', target.runId, target.runtimeId ?? 0, 0, Date.now() - started)
+      return { ok: true, data: { disposition } }
     } catch (error) {
       return { ok: false, error: runtimeErrorOf(error) }
     } finally {

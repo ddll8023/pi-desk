@@ -22,8 +22,10 @@ const STYLE_POINTS_MAX = 2_000
 const STYLE_NOTE_RESERVE = 96
 /** 审计条目里每条注入记录的摘要长度：只够辨认，全文按需读取。 */
 const AUDIT_EXCERPT_CHARS = 240
-/** 常驻背景 API 的请求超时。 */
-const RESIDENT_TIMEOUT = 3_000
+/** 画像、风格、常驻三段并发读取共用的等待预算。 */
+const BACKGROUND_TIMEOUT = 3_000
+type BackgroundSection = { value: string; available: boolean; entries: JsonObject[] }
+
 interface State {
   cwd: string
   sessionId: string
@@ -35,6 +37,13 @@ interface State {
   controller: AbortController
   /** 创建该状态的桌面配置版本；版本变化时整个状态与缓存作废。 */
   hostRevision: number
+  /** 仅复用尚未结束的同代请求；保存、刷新和关闭都使其失效。 */
+  loading?: {
+    controller: AbortController
+    profiles: Promise<BackgroundSection>
+    styles: Promise<BackgroundSection>
+    resident: Promise<{ resident: string; notes: string }>
+  } | undefined
   profiles?: { signature: string; value: string; entries: JsonObject[] } | undefined
   /** 常驻背景（约定与近况）的合并结算结果：一次成功即本会话复用。 */
   pool?: { resident: string; notes: string } | undefined
@@ -70,6 +79,8 @@ interface InjectionSegments {
 }
 /** 清空背景结算结果：保存、刷新与会话关闭共用同一份失效口径。 */
 function clearBackground(state: State): void {
+  state.loading?.controller.abort()
+  state.loading = undefined
   state.profiles = undefined
   state.styles = undefined
   state.styleAttempts = undefined
@@ -325,11 +336,8 @@ export class MemoryRuntime {
     if ((state.poolAttempts ?? 0) >= 2) return { resident: '', notes: '' }
     state.poolAttempts = (state.poolAttempts ?? 0) + 1
     const projectId = this.projectId(state.cwd)
-    const controller = new AbortController()
-    const signal = AbortSignal.any([lease.signal, controller.signal])
-    const timer = setTimeout(() => controller.abort(), RESIDENT_TIMEOUT)
     try {
-      const data = await this.engine.resident(projectId, signal)
+      const data = await this.engine.resident(projectId, lease.signal)
       lease.assert()
       const expanded = array(data.expanded).map(value => object(value))
       const indexLines = array(data.index_lines).map(value => object(value))
@@ -370,7 +378,7 @@ export class MemoryRuntime {
       state.poolStats = { status: 'unavailable', reason: errorText(error),
         resident: { status: 'unavailable' }, notes: { status: 'unavailable' } }
       return { resident: '', notes: '' }
-    } finally { clearTimeout(timer) }
+    }
   }
 
   /** 段级失败只在所属段内给出稳定说明，避免动态报错文本跨请求改写系统提示前缀；明细留存 stats。 */
@@ -543,11 +551,29 @@ export class MemoryRuntime {
     return '记忆背景本次未注入：当前请求要求不使用记忆，disabled_by=request。'
   }
 
+  /** 三段共用一次等待预算。网络超时由各段独立降级，租约取消仍向上抛出。 */
+  private loadSections(lease: Lease): NonNullable<State['loading']> {
+    const state = lease.state
+    if (state.loading) return state.loading
+    state.signature = undefined
+    const controller = new AbortController()
+    const signal = AbortSignal.any([lease.signal, controller.signal, AbortSignal.timeout(BACKGROUND_TIMEOUT)])
+    const request: Lease = { state, signal, assert: () => {
+      lease.assert()
+      controller.signal.throwIfAborted()
+    } }
+    const loading = { controller, profiles: this.profileSection(request),
+      styles: this.styleSection(request), resident: this.residentPool(request) }
+    state.loading = loading
+    void Promise.allSettled([loading.profiles, loading.styles, loading.resident]).then(() => {
+      if (state.loading === loading) state.loading = undefined
+    })
+    return loading
+  }
+
   async background(ctx: ExtensionContext): Promise<string | null> {
     const lease = this.lease(ctx, undefined, true)
     lease.state.injection = undefined
-    // 每轮重置共用的签名 Promise，避免沿用上一轮的结果。
-    lease.state.signature = undefined
     if (!this.config.available) {
       const reason = this.config.unavailableReason ?? '资源缺失'
       this.recordSkip(lease.state, 'unavailable', reason)
@@ -564,15 +590,18 @@ export class MemoryRuntime {
       // 各段记的是并发完成时刻（相对装配开始），不可相加，用于看出哪一段是最后一段。
       const assemblyStartedAt = Date.now()
       const finished: Record<string, number> = {}
+      const loading = this.loadSections(lease)
+      finished.poolHit = Number(lease.state.pool !== undefined)
       const markDone = (name: string): void => { finished[name] = Date.now() - assemblyStartedAt }
       const [profiles, styleBlock, pool] = await Promise.all([
-        this.profileSection(lease).then(result => { markDone('profiles'); return result }),
-        this.styleSection(lease).then(result => { markDone('styles'); return result }),
-        this.residentPool(lease).then(result => { markDone('resident'); return result })
+        loading.profiles.then(result => { markDone('profiles'); return result }),
+        loading.styles.then(result => { markDone('styles'); return result }),
+        loading.resident.then(result => { markDone('resident'); return result })
       ])
       markDone('total')
       logBackgroundTiming(finished)
       lease.assert()
+      loading.controller.signal.throwIfAborted()
       const stats = lease.state.poolStats ?? {}
       const residentStats = record(stats.resident)
       const notesStats = record(stats.notes)

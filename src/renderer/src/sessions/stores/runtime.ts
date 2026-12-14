@@ -3,7 +3,8 @@
  * 只做组合与顺序编排，不持有状态也不含业务判定；切片之间不互相 import，反向影响由这里晚绑定。
  */
 import { defineStore } from 'pinia'
-import { watch } from 'vue'
+import { computed, watch } from 'vue'
+import { createChatViewCache } from '../chat-view'
 import type { WatchStopHandle } from 'vue'
 import { useAuthStore } from '../../providers/stores/auth'
 import { useProjectStore } from '../../projects/stores/project'
@@ -38,6 +39,9 @@ export const useRuntimeStore = defineStore('runtime', () => {
       projectListLoading: useProjectStore().view.phase === 'loading'
     })
   })
+  // 聊天列表与快照共享一次分组，不在两个组件分别遍历消息。
+  const cache = createChatViewCache()
+  const turns = computed(() => cache.toTurns(core.displayMessages.value, core.displayTools.value))
   const modelDisplay = createRuntimeModelDisplay({ lifecycle, availableModels: modelSlice.availableModels })
   // 会话状态收敛后同步转交模型侧影响：切片之间不 import，绑定只在组合根发生一次。
   core.bindStatusEffects((context) => modelSlice.applyStatusEffects(context))
@@ -129,6 +133,7 @@ export const useRuntimeStore = defineStore('runtime', () => {
     previewThinkingLevel: modelSlice.previewThinkingLevel,
     messages: core.messages,
     tools: core.tools,
+    turns,
     displayMessages: core.displayMessages,
     displayTools: core.displayTools,
     history: core.history,

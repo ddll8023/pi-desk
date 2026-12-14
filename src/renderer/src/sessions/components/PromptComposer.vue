@@ -4,6 +4,7 @@
      Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、技能、常用消息；常用消息一行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条））；中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（提交清单后出现）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
+import { beginResponse, sample } from '../services/performance'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { cloneImageAnnotations, hasImageAnnotations, imageAnnotationError } from '../../../../shared/image-annotation'
 import type { ImageAnnotationDocument } from '../../../../shared/image-annotation'
@@ -64,6 +65,7 @@ let startupTabKey: string | null = null
  * 本次派发的排队方式：按待发送输入的唯一编号临时记录，只在派发时读取一次。
  * 不进入草稿持久化，也不改会话状态——排队语义完全由宿主按此值决定。
  */
+const submittedAt = new Map<number, number>()
 const promptBehaviors = new Map<number, PromptBehavior>()
 const submitting = ref(false)
 /** 记忆注入卡片：`/memory status` 在桌面打开它，带参数时仍走扩展命令的文本输出。 */
@@ -1179,6 +1181,8 @@ async function submit(steer = false): Promise<void> {
   const pending = sessionViewStore.beginPendingPrompt(projectPath, tabKey, sessionViewStore.key,
     { draft: draft.value, images: [...pendingImages.value] })
   if (pending === null) return
+  submittedAt.set(pending.id, Date.now())
+  sample('submit', 0, 0, 0, 0, pending.id)
   if (steer) promptBehaviors.set(pending.id, 'steer')
   // 运行中带图片提交会把图片放进官方队列；重排无法重入图片，先标记以禁用单条操作。
   if (runtimeInfo.value?.isStreaming === true && pendingImages.value.length > 0) queueHasImages.value = true
@@ -1208,6 +1212,7 @@ async function submit(steer = false): Promise<void> {
 
 /** 恢复时合并后续草稿；离开原标签后的迟到失败只能写回原输入身份。 */
 function restorePendingPrompt(id: number): void {
+  if (submittedAt.delete(id)) sample('cancel', 0, 0, 0, 0, id)
   const pending = sessionViewStore.takePendingPrompt(id)
   // 排队意图随本次提交失效：恢复后的输入一律按缺省 followUp 重新提交。
   promptBehaviors.delete(id)
@@ -1239,6 +1244,7 @@ function cancelStartup(beforeInputSwitch = false): void {
     // 连同启动期间的新草稿一起留在原标签，回来后再交回输入；不再自动发送。
     // 本次提交没有发出，插队意图随之作废，避免恢复后再提交时沿用。
     promptBehaviors.delete(id)
+    if (submittedAt.delete(id)) sample('cancel', 0, 0, 0, 0, id)
     sessionViewStore.updatePendingPrompt(id, { phase: 'cancelled', input: {
       draft: [pending.input.draft, draft.value].filter(Boolean).join('\n'),
       images: [...pending.input.images, ...pendingImages.value]
@@ -1303,10 +1309,12 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
     showCommandHint('当前模型不支持图片，提示词和图片资料已保留。')
     return
   }
+  const previousUserIds = runtimeStore.messages.filter(message => message.role === 'user').map(message => message.id)
+  let cancelTiming: (() => void) | undefined
   sessionViewStore.updatePendingPrompt(id, { phase: 'sending', inputKey: originKey,
     target: target.runId === null ? null : { runId: target.runId, runtimeId: target.runtimeId },
     sessionId: target.info?.sessionId ?? null,
-    previousUserIds: runtimeStore.messages.filter(message => message.role === 'user').map(message => message.id) })
+    previousUserIds })
   submitting.value = true
   preparingPrompt.value = true
   // 在切走前记住权威消息已经到达，迟到的失败不能把已发送输入恢复成可重复发送的草稿。
@@ -1333,7 +1341,15 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
     // 排队方式只按本次提交读取一次；缺省 followUp，让运行中的输入等当前 run 结束。
     const behavior = promptBehaviors.get(id) ?? 'followUp'
     promptBehaviors.delete(id)
+    const at = submittedAt.get(id) ?? Date.now()
+    submittedAt.delete(id)
+    const run = target.runId ?? 0
+    const binding = target.runtimeId ?? 0
+    sample('prepared', Date.now() - at, run, binding, 0, id)
+    if (!target.info?.isStreaming && run && binding) cancelTiming = beginResponse(run, binding, id, at, previousUserIds)
     const result = await runtimeStore.send(pending.input.draft, images, behavior)
+    if (result?.ok) sample('accepted', Date.now() - at, run, binding, 0, id)
+    if (!result?.ok || result.data.disposition !== 'started') cancelTiming?.()
     if (firstSelection !== null && (result?.ok || projected)) sessionViewStore.clearFirstSelection(firstSelection.key)
     if (result?.ok) {
       if (result.data.disposition === 'handled' && pending.input.images.length > 0) {
@@ -1349,6 +1365,7 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
     }
     if (mounted && props.active && workspaceTabsStore.activeTab === pending.tabKey) editor.value?.focus()
   } catch (error) {
+    cancelTiming?.()
     if (projected) {
       if (firstSelection !== null) sessionViewStore.clearFirstSelection(firstSelection.key)
       sessionViewStore.finishPendingPrompt(id)

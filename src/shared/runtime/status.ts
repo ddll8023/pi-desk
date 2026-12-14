@@ -23,6 +23,7 @@ export const RUNTIME_BACKGROUND_OUTPUT_CHANNEL = 'desktop:runtime-background-out
 /** 主进程到渲染进程的单向后台任务快照通知，payload 是 BackgroundTasksSnapshot。 */
 export const RUNTIME_BACKGROUND_EVENT = 'desktop:runtime-background-changed'
 export const RUNTIME_PROJECTION_CHANNEL = 'desktop:runtime-projection'
+export const SESSION_TRACE_CHANNEL = 'desktop:session-performance'
 export const RUNTIME_PROJECTION_ACK_CHANNEL = 'desktop:runtime-projection-ack'
 export const RUNTIME_CAPABILITIES_CHANNEL = 'desktop:runtime-capabilities'
 export const RUNTIME_SET_MODEL_CHANNEL = 'desktop:runtime-set-model'

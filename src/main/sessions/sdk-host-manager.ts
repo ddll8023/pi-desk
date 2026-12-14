@@ -1,6 +1,7 @@
 /** 监督单个 SDK 宿主与内部会话请求，持有安全状态和交互镜像；不重放操作，页面契约映射在 sdk-runtime-bridge。 */
 import { randomUUID } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+import { recordSession, releaseProgress } from './performance-recorder'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { app, utilityProcess } from 'electron'
 import type { UtilityProcess } from 'electron'
@@ -669,6 +670,7 @@ export class SdkHostManager {
 
   /** 取基准快照与确认增量：超时或失效时保留旧镜像，不假装已同步。 */
   async refreshProjection(): Promise<ProjectionSnapshot> {
+    const requested = Date.now()
     const record = this.requireHost(true)
     const bindingId = this.sessionSnapshot.bindingId
     if (bindingId === null) throw new SdkHostError('STALE_SESSION', FAILURE_MESSAGES.STALE_SESSION)
@@ -676,6 +678,7 @@ export class SdkHostManager {
       requestId: randomUUID(), type: 'projection-snapshot', bindingId }, SESSION_TIMEOUT_MS)
     if (frame.type !== 'projection-result') throw new SdkHostError('HOST_PROTOCOL_ERROR', 'SDK 投影快照不符合契约。')
     if (this.sessionSnapshot.bindingId === bindingId) {
+      recordSession('snapshot', this.options.runId, bindingId, frame.projection.seq, Date.now() - requested)
       this.projection = frame.projection
       for (const msg of frame.projection.messages) {
         if (msg.role === 'user') this.lastUserMessageId = msg.id
@@ -715,6 +718,7 @@ export class SdkHostManager {
     if (bindingId === null) throw new SdkHostError('STALE_SESSION', FAILURE_MESSAGES.STALE_SESSION)
     const frame = await this.request(record, { version: SDK_HOST_PROTOCOL_VERSION, hostId: record.hostId,
       requestId: randomUUID(), type: 'projection-ack', bindingId, seq }, SESSION_TIMEOUT_MS)
+    if (frame.type === 'ack-result') recordSession('ack', this.options.runId, bindingId, seq)
     if (frame.type !== 'ack-result') throw new SdkHostError('HOST_PROTOCOL_ERROR', 'SDK 投影确认不符合契约。')
   }
 
@@ -1037,6 +1041,7 @@ export class SdkHostManager {
       }
       current.established = true
       current.ready = true
+      recordSession('start', this.options.runId, 0, 0, Date.now() - startedAt)
       appendHostLog(`[timing] source=main hostId=${current.hostId} stage=host-start`
         + ` spawn=${spawnedAt - startedAt} memory-config=${configuredAt - spawnedAt}`
         + ` initialize=${initializedAt - configuredAt} handshake=${Date.now() - initializedAt}`)
@@ -1192,6 +1197,7 @@ export class SdkHostManager {
     const sessionLost = status.phase === 'invalid' || status.phase === 'empty'
       || status.phase === 'failed' || status.phase === 'blocked'
     if (previous.bindingId !== status.bindingId || sessionLost) {
+      releaseProgress(this.options.runId)
       // 换代或会话失效：旧绑定的后台进程已由宿主终止，页面不能继续显示它们。
       this.backgroundTasks = []
       this.publishBackgroundTasks()
@@ -1276,6 +1282,7 @@ export class SdkHostManager {
    * 也不用“未就绪”顶替崩溃，避免页面把真实原因读成 HOST_NOT_READY。
    */
   private invalidateSession(dropBinding = false): void {
+    releaseProgress(this.options.runId)
     this.sessionSnapshot = { ...this.sessionSnapshot, phase: 'invalid', operationId: null,
       bindingId: dropBinding ? null : this.sessionSnapshot.bindingId,
       isIdle: false, isCompacting: false, waitingDialogs: 0, needsHostRebuild: true, lastError: null }
@@ -1290,6 +1297,7 @@ export class SdkHostManager {
 
   /** 批次转发给订阅方并记录最新用户消息身份；主进程不重算投影，也不重发旧代际批次。 */
   private publishProjection(batch: ProjectionBatch): void {
+    recordSession(batch.resyncRequired ? 'resync' : 'host', this.options.runId, batch.runtimeId, batch.seq)
     if (Array.isArray(batch.updates)) {
       for (const update of batch.updates) {
         if (update.kind === 'message' && update.message.role === 'user') {
@@ -1388,6 +1396,7 @@ export class SdkHostManager {
   private closeHost(record: HostRecord, graceful = true): Promise<void> {
     if (record.exited) return Promise.resolve()
     if (record.closePromise !== null) return record.closePromise
+    if (this.active === record) releaseProgress(this.options.runId)
     record.closing = true
     record.intentionalExit = true
     record.ready = false

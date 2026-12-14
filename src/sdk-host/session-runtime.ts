@@ -7,7 +7,7 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import type { AgentSession, AgentSessionEvent, AgentSessionRuntime, ExtensionCommandContextActions, ExtensionFactory, InlineExtension, SessionStats } from '@earendil-works/pi-coding-agent'
 import { ExtensionUiBridge } from './extension-ui-bridge'
 import { prepareProductResources } from './product-resources'
-import { logHostTiming } from './host-timing'
+import { logHostTiming, logStreamTiming } from './host-timing'
 import type { MemoryConfigurationHolder } from './memory-configuration'
 import { ImageAnnotationContext } from './image-annotations'
 // 上一轮改动面作为请求尾部 context 注入，不改输入与 transcript。
@@ -325,6 +325,9 @@ export class SdkSessionRuntime {
   private session: AgentSession | null = null
   private bridge: ExtensionUiBridge | null = null
   private projection: MessageProjection | null = null
+  private requestAt = 0
+  private firstUpdateAt = 0
+  private lastStreamLog = 0
   private progressTimer: ReturnType<typeof setTimeout> | null = null
   private activity: ActivityProjection | null = null
   private activityView: SessionActivity | null = null
@@ -1113,6 +1116,10 @@ export class SdkSessionRuntime {
       const extensionFactories: InlineExtension[] = [
           // 产品工具时机段留在静态提示分段，需求理解在每轮开始以隐藏消息追加。
           { name: PROMPT_HINTS_EXTENSION_NAME, builtin: true, replaceable: true, factory: pi => {
+            pi.on('before_provider_request', () => {
+              this.requestAt = Date.now()
+              this.firstUpdateAt = 0
+            })
             pi.on('before_agent_start', event => {
               // 记忆、委派与后台命令工具随应用提供，其他宿主没有；使用时机写进分段，不写全局 AGENTS.md。
               const productSection = productToolsSection({
@@ -1201,6 +1208,7 @@ export class SdkSessionRuntime {
       const result = await this.sdk.createAgentSessionFromServices({ services, sessionManager,
         scopedModels: scope.scopedModels, ...(sessionStartEvent === undefined ? {} : { sessionStartEvent }) })
       logHostTiming('session-create', {
+        hostId: this.options.hostId,
         definitions: definitionsAt - assemblyStartedAt, resources: resourcesAt - definitionsAt,
         services: servicesAt - resourcesAt, modelScope: scopeAt - servicesAt, session: Date.now() - scopeAt
       })
@@ -1263,6 +1271,7 @@ export class SdkSessionRuntime {
       this.publish()
       throw new SdkSessionFailure('SESSION_BIND_FAILED')
     }
+    this.firstUpdateAt = this.requestAt = 0
     this.bindingId = generation
     this.activityVersion += 1
     const bindingId = this.bindingId
@@ -1273,6 +1282,12 @@ export class SdkSessionRuntime {
       this.sdk.initTheme(session.settingsManager.getTheme(), false)
       stage = 'projection'
       const projection = new MessageProjection(bindingId, {
+        onResync: (outstanding, reason) => {
+          if (Date.now() - this.lastStreamLog < 3000) return
+          this.lastStreamLog = Date.now()
+          logStreamTiming(this.options.hostId, bindingId, { outstanding, [reason]: 1,
+            seq: this.projection?.emittedSeq ?? 0, requestAt: this.requestAt, firstUpdateAt: this.firstUpdateAt })
+        },
         onBatch: batch => {
           this.options.onProjectionBatch(bindingId, batch)
           // 连续文本或工具增量不逐批广播状态；即使只剩最后一批，也要公布其序号。
@@ -1399,7 +1414,7 @@ export class SdkSessionRuntime {
       this.valid = true
       this.phase = 'bound'
       // 绑定包含主题、投影、历史、活动与扩展求值：页面到 bound 才可提交，这段与首条消息的等待直接相关。
-      logHostTiming('session-bind', { total: Date.now() - bindStartedAt })
+      logHostTiming('session-bind', { hostId: this.options.hostId, binding: bindingId, total: Date.now() - bindStartedAt })
       this.publish()
       // 绑定完成即补读一次会话统计：恢复历史时页面同样需要已有用量，不能等下一次输出。
       this.scheduleUsageRefresh()
@@ -1496,6 +1511,13 @@ export class SdkSessionRuntime {
     if (event.type === 'message_start') {
       if (isAssistantMessage(event.message)) this.rate?.begin(Date.now())
     } else if (event.type === 'message_update') {
+      if (this.requestAt && !this.firstUpdateAt) {
+        this.firstUpdateAt = Date.now()
+        if (this.firstUpdateAt - this.requestAt >= 3000) {
+          logStreamTiming(this.options.hostId, bindingId, { requestAt: this.requestAt,
+            firstUpdateAt: this.firstUpdateAt, seq: this.projection?.emittedSeq ?? 0 })
+        }
+      }
       this.scheduleUsageRefresh()
     } else if (event.type === 'message_end') {
       if (isAssistantMessage(event.message)) this.rate?.settle(readAssistantOutput(event.message), Date.now())

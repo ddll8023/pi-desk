@@ -5,6 +5,7 @@
  * 其中增量合并（`shared/runtime/projection-reducer.ts`）与手机网页共用；模型能力、模型切换与展示偏好
  * 由 `runtime-models` 与 `runtime-model-display` 持有，本切片只经 `bindStatusEffects` 在状态收敛时通知它们。
  */
+import { applied as traceApplied, pruneResponses, sample, selectProjection } from '../services/performance'
 import { computed, ref, shallowRef } from 'vue'
 import { applyProjectionUpdates as applyUpdates } from '../../../../shared/runtime/projection-reducer'
 import type { ComputedRef, Ref } from 'vue'
@@ -645,6 +646,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     const epoch = syncEpoch
     const delay = 100 * 4 ** retryCount
     retryCount += 1
+    sample('retry', retryCount, target.runId, target.runtimeId ?? 0, pendingSeq)
     retryTimer = setTimeout(() => {
       retryTimer = null
       if (epoch === syncEpoch) void syncProjection(target.runtimeId ?? undefined)
@@ -694,6 +696,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         return
       }
       const sessionId = view.value.phase === 'ready' ? view.value.snapshot.info?.sessionId ?? null : null
+      const snapshotAt = Date.now()
       const result = await getRuntimeProjection(target)
       const current = currentTarget()
       const currentSessionId = view.value.phase === 'ready' ? view.value.snapshot.info?.sessionId ?? null : null
@@ -724,6 +727,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       appliedRunId = target.runId
       appliedRuntimeId = snapshot.runtimeId
       appliedSeq = snapshot.seq
+      sample('snapshot', Date.now() - snapshotAt, target.runId, snapshot.runtimeId ?? 0, snapshot.seq)
       const sameBranch = sameBinding && history.value.revision === (snapshot.history?.revision ?? 0)
       if (!sameBranch) history.value = { ...emptyHistory(), revision: snapshot.history?.revision ?? 0 }
       if (!sameBranch || history.value.pages.length === 0) history.value.before = snapshot.history?.before ?? null
@@ -734,7 +738,10 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       droppedMessages.value = snapshot.droppedMessages
       droppedTools.value = snapshot.droppedTools
       settleProjection()
-      if (snapshot.runtimeId !== null) ackRuntimeProjection(target, snapshot.seq)
+      if (snapshot.runtimeId !== null) {
+        traceApplied(target.runId, snapshot.runtimeId, snapshot.seq, snapshot.messages, true)
+        ackRuntimeProjection(target, snapshot.seq)
+      }
       // 基准接管展示位；未覆盖的序号仍由同步链追赶。
       if (previewMatchesBinding()) retirePreview()
       return
@@ -748,6 +755,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   function applyBatch(batch: ProjectionBatch): void {
     const origin = batch.runId ?? foregroundRunId.value
     if (origin === null) return
+    sample('receive', batch.updates.length, origin, batch.runtimeId, batch.seq)
     if (origin !== foregroundRunId.value) {
       applyBackgroundBatch(origin, batch)
       return
@@ -796,6 +804,8 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       if (update.kind === 'activity') activity.value = update.activity
     }
     appliedSeq = batch.seq
+    traceApplied(origin, batch.runtimeId, batch.seq, applied.messages, true,
+      batch.updates.some(update => update.kind !== 'activity'))
     settleProjection()
     ackRuntimeProjection(target, appliedSeq)
   }
@@ -869,6 +879,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
 
   /** 运行实例消失（释放、移除或退出）后丢弃它的分片，不让已结束实例的内容留在内存里。 */
   function pruneSlices(active: ReadonlySet<number>): void {
+    pruneResponses(active)
     for (const runId of [...backgroundProjections.keys()]) {
       if (!active.has(runId)) backgroundProjections.delete(runId)
     }
@@ -905,6 +916,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       if (update.kind === 'activity') slice.activity = update.activity
     }
     slice.appliedSeq = batch.seq
+    traceApplied(runId, batch.runtimeId, batch.seq, applied.messages, false)
     slice.sync = 'synced'
     ackRuntimeProjection(target, slice.appliedSeq)
   }
@@ -942,14 +954,21 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     // 前台换实例：把上一个实例的投影留底，再取回目标实例的分片；同一实例内换代由下面的重取收敛。
     let reusedSlice = false
     if (previousRunId !== status.runId) {
+      sample('switch', appliedSeq, previousRunId ?? 0, appliedRuntimeId ?? 0, pendingSeq)
       if (previousRunId !== null) stashProjection(previousRunId)
       // 目标实例未就绪时没有可展示的投影，分片留在表里等它重新就绪。
       if (status.state === 'ready' && logPage.value === null) {
         restoreProjection(status.runId)
+        sample('switch', appliedSeq, status.runId ?? 0, status.runtimeId ?? 0, status.projectionSeq ?? 0)
         // 绑定匹配且本地已同步的分片可先复用，仍须与就绪状态携带的宿主序号比较。
         reusedSlice = appliedRunId === status.runId && appliedRuntimeId === status.runtimeId
           && projectionSync.value === 'synced'
       } else resetProjection()
+    }
+    if (targetChanged || sessionChanged) {
+      if (status.state === 'ready' && logPage.value === null) {
+        selectProjection(status.runId, status.runtimeId, appliedRuntimeId === status.runtimeId ? appliedSeq : 0)
+      } else selectProjection(null, null)
     }
     if (targetChanged) preparingPrompt.value = false
     // 只有换了前台实例才作废进行中的回退：回退自身会换会话与绑定代际，不能把自己的结果判成过期。
@@ -1048,6 +1067,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     appliedRunId = null
     appliedRuntimeId = null
     appliedSeq = 0
+    selectProjection(null, null)
     logPage.value = page
     logSessionId.value = target.sessionId
     logProjectPath.value = target.projectPath
@@ -1093,6 +1113,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     foregroundRunId.value = null
     appliedRunId = null
     backgroundProjections.clear()
+    pruneResponses(new Set<number>())
     lastReadyIdentity.value = null
     statusSessionId.value = null
     rewindRequest += 1

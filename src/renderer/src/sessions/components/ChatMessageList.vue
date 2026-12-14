@@ -8,7 +8,8 @@
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { createChatViewCache, userMessagePayload } from '../chat-view'
+import { observeSession, sample, viewUpdated } from '../services/performance'
+import { userMessagePayload } from '../chat-view'
 import { runtimeStageText } from '../runtime-stage-text'
 import { formatElapsedClock, useSessionLiveStatus } from '../live-status'
 import type { ChatMessageView, ChatTurnView, UserMessagePayload } from '../chat-view'
@@ -39,7 +40,7 @@ const sessionStore = useSessionStore()
 const sessionViewStore = useSessionViewStore()
 const chatNavigation = useChatNavigationStore()
 const sessionBranchStore = useSessionBranchStore()
-const { view: runtimeView, displayMessages: messages, displayTools: tools, history, projectionSync, projectionTruncated, droppedMessages, droppedTools,
+const { view: runtimeView, turns, history, projectionSync, projectionTruncated, droppedMessages, droppedTools,
   promptView, preparingPrompt, modelSwitchView, rewindView } = storeToRefs(runtimeStore)
 /** 会话视图的稳定键：宿主被回收（挂起）时仍指向同一会话，消息组件不重建。 */
 const conversationKey = computed(() => runtimeStore.conversationKey)
@@ -85,10 +86,7 @@ let pendingAnchor: SessionReading['anchor'] = undefined
 let scrollFrame: number | null = null
 let navFrame: number | null = null
 let resizeObserver: ResizeObserver | null = null
-/** 投影映射缓存：流式期间每个批次只重建真正变化的条目，见 chat-view.ts。 */
-const viewCache = createChatViewCache()
-
-const turns = computed(() => viewCache.toTurns(messages.value, tools.value))
+let stopObserving: (() => void) | undefined
 const pendingPrompt = computed(() => sessionViewStore.pendingPrompt)
 const showPendingPrompt = computed(() => pendingPrompt.value !== null
   && !sessionViewStore.hasPendingMessage(pendingPrompt.value))
@@ -784,11 +782,13 @@ function consumeNavigationJump(): void {
 watch(() => chatNavigation.pending, consumeNavigationJump, { flush: 'post' })
 
 function onLayoutChange(): void {
+  const started = performance.now()
   applyPendingRestore()
   // 内容或视口变化时重判：位置已在底部就恢复跟随，不依赖下一个 scroll 事件。
   reattachIfAtBottom()
   scheduleScrollToBottom()
   scheduleNavigationUpdate()
+  sample('layout', performance.now() - started)
 }
 
 function startNewSession(): void {
@@ -798,6 +798,12 @@ function startNewSession(): void {
 }
 
 /** 回读详情替换摘要也会改变视口上方高度，DOM更新前保留稳定轮锚点。 */
+watch(turns, () => {
+  const view = runtimeView.value
+  if (!props.hidden && view.phase === 'ready' && !logActive.value) {
+    viewUpdated(view.snapshot.runId, view.snapshot.runtimeId)
+  }
+}, { flush: 'post' })
 watch(turns, () => withAnchoredLayout(() => {}), { flush: 'pre' })
 
 /** DOM 更新与实际尺寸变化都同步粘底与顶部栏跳转；会话切换清除上一次阅读目标。 */
@@ -818,6 +824,7 @@ watch(conversationKey, () => {
 }, { flush: 'post' })
 
 onMounted(() => {
+  stopObserving = observeSession(() => !props.hidden)
   // 视图重建（例如从设置页返回）时取回当前会话的阅读位置；没有留底时保持默认贴底。
   applySessionReading(sessionViewStore.key, null)
   resizeObserver = new ResizeObserver(onLayoutChange)
@@ -830,6 +837,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  stopObserving?.()
   // 视图卸载（例如切到设置页）时按会话留底；这里已读不到 DOM，用最后一次已知的滚动位置。
   if (isSessionKey(sessionViewStore.key)) sessionViewStore.saveReading(sessionViewStore.key, currentReading())
   if (refillNoticeTimer !== null) clearTimeout(refillNoticeTimer)

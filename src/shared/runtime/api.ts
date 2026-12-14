@@ -84,6 +84,8 @@ export interface RuntimeApi {
   readonly inspectRuntimeMcpServers: () => Promise<McpInspectionResult>
   /** 省略标识只中止全量检查；提供标识只中止匹配的单台检查，未匹配时返回 aborted: false。 */
   readonly abortRuntimeMcpInspection: (draftId?: string) => Promise<McpInspectAbortResult>
+  /** 异常时仅上报有限的数值时间线。 */
+  readonly reportSessionTrace: (rows: readonly import('./performance').SessionSample[]) => void
   /** 确认目标运行实例已应用到的最高序号；即发即忘，结果不影响页面。 */
   readonly ackRuntimeProjection: (target: RuntimeTarget, seq: number) => void
   /** 订阅状态变化；返回释放函数，页面卸载时必须调用。 */
