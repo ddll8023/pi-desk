@@ -42,7 +42,7 @@ const selectedProviderId = ref<string | null>(null)
 const selectedModelIdentity = ref<ModelIdentity | null>(null)
 const providerSettingsOpen = ref(false)
 const providerSettingsId = ref<string | null>(null)
-const editor = ref<{ mode: 'create' | 'edit'; providerId: string; initialRawText: string } | null>(null)
+const editor = ref<{ mode: 'create' | 'edit'; providerId: string; initialRawText: string; pullOnOpen?: boolean } | null>(null)
 const authTarget = ref<{ providerId: string; name: string; method: AuthMethod } | null>(null)
 const authDialogOpen = ref(false)
 const authStarting = ref(false)
@@ -346,12 +346,13 @@ function startCreate(presetId = ''): void {
   providerSettingsOpen.value = false
   void nextTick(() => { editor.value = { mode: 'create', providerId: presetId, initialRawText: INITIAL_RAW_TEXT } })
 }
-function startEdit(row: ProviderRow): void {
+/** 仅从端点拉取入口进入时自动请求，普通编辑不联网。 */
+function startEdit(row: ProviderRow, pullOnOpen = false): void {
   if (row.entry === null) return
   modelsConfigStore.clearActionError()
   notice.value = null
   providerSettingsOpen.value = false
-  void nextTick(() => { editor.value = { mode: 'edit', providerId: row.id, initialRawText: row.entry?.json ?? '' } })
+  void nextTick(() => { editor.value = { mode: 'edit', providerId: row.id, initialRawText: row.entry?.json ?? '', pullOnOpen } })
 }
 function startEditOverlay(row: ProviderRow): void {
   const entry = modelsConfigStore.overlayEntries.find(item => item.id === row.id)
@@ -423,7 +424,9 @@ function refreshAll(): void {
   void runtimeStore.refreshModelPreview(true)
 }
 
+/** 自定义端点先导入草稿；内置目录交给 Pi 刷新。 */
 async function onRefreshModels(row: ProviderRow): Promise<void> {
+  if (row.entry !== null) return startEdit(row, true)
   if (refreshingProviderId.value !== null) return
   refreshingProviderId.value = row.id
   notice.value = null
@@ -674,6 +677,7 @@ onUnmounted(() => authStore.dispose())
       :mode="editor?.mode ?? 'create'"
       :provider-id="editor?.providerId ?? ''"
       :initial-raw-text="editor?.initialRawText ?? ''"
+      :pull-on-open="editor?.pullOnOpen ?? false"
       :existing-provider-ids="existingProviderIds"
       @saved="onSaved"
       @cancel="cancelEditor"

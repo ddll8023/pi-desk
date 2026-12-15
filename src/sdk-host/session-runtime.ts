@@ -520,12 +520,12 @@ export class SdkSessionRuntime {
   }
 
   /**
-   * 只取消指定子任务：未在当前绑定内的标识直接忽略，不抛错也不影响当前轮。
+   * 只取消指定子任务：全部未命中时沿用任务不存在的失败通道，不中断当前轮。
    * 是否真的停下仍由工具快照的终态表达，本方法只负责把请求送到对应委派。
    */
   async cancelSubAgents(bindingId: number, taskIds: readonly string[]): Promise<void> {
     if (bindingId !== this.bindingId || !this.valid) throw new SdkSessionFailure('STALE_SESSION')
-    this.subAgentControl.cancel(taskIds)
+    if (this.subAgentControl.cancel(taskIds) === 0) throw new SdkSessionFailure('SESSION_NOT_FOUND')
   }
 
   /** 投影快照只在已绑定代际有效；未绑定时返回 null，不由宿主凭空造空基准。 */

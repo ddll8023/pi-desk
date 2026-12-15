@@ -47,7 +47,7 @@ const commands = computed<readonly BackgroundTaskView[]>(() => store.liveTasksOf
 const delegateGroups = computed<readonly DelegateGroup[]>(() => {
   const groups: DelegateGroup[] = []
   for (const tool of runtime.tools) {
-    if (tool.subAgents.length === 0) continue
+    if (tool.phase !== 'running' || tool.subAgents.length === 0) continue
     if (!tool.subAgents.some(isLiveAgent)) continue
     groups.push({ key: tool.toolCallId, views: tool.subAgents })
   }
@@ -131,8 +131,8 @@ const dialogTaskId = ref<string | null>(null)
 
 /** 弹窗内容跟随投影刷新，不在打开瞬间冻结一份拷贝。 */
 const dialogViews = computed<readonly SubAgentView[]>(() => {
-  const group = delegateGroups.value.find(item => item.views.some(agent => agent.taskId === dialogTaskId.value))
-  return group?.views ?? []
+  const group = runtime.tools.find(tool => tool.subAgents.some(agent => agent.taskId === dialogTaskId.value))
+  return group?.subAgents ?? []
 })
 
 function openAgentDialog(view: SubAgentView): void {
@@ -145,7 +145,7 @@ function openAgentDialog(view: SubAgentView): void {
 /** 停止与中止共用同一个确认框，按待处理动作分派。 */
 type PendingStop =
   | { readonly kind: 'command'; readonly taskId: string; readonly command: string; readonly label: string }
-  | { readonly kind: 'agent'; readonly taskId: string; readonly objective: string }
+  | { readonly kind: 'agent'; readonly taskId: string; readonly objective: string; readonly startedAt: number | null }
 const pendingStop = ref<PendingStop | null>(null)
 const confirmOpen = computed(() => pendingStop.value !== null)
 const stopping = ref(false)
@@ -167,7 +167,7 @@ const confirmCopy = computed(() => {
     title: '中止子任务',
     description: '将请求停止这个子任务；已产生的输出与结论保留。',
     detail: pending.objective,
-    confirmLabel: '中止'
+    confirmLabel: stopping.value ? '正在中止…' : '中止'
   }
 })
 
@@ -176,7 +176,9 @@ function askStopCommand(task: BackgroundTaskView): void {
 }
 
 function askStopAgent(view: SubAgentView): void {
-  pendingStop.value = { kind: 'agent', taskId: view.taskId, objective: view.objective }
+  if (stopping.value || view.phase === 'cancelling') return
+  stopError.value = null
+  pendingStop.value = { kind: 'agent', taskId: view.taskId, objective: view.objective, startedAt: view.startedAt }
 }
 
 /** 取消确认：同时清掉上一次的失败原因，避免下次打开还挂着旧错误。 */
@@ -189,7 +191,7 @@ async function confirmStop(): Promise<void> {
   const pending = pendingStop.value
   const current = target.value
   if (pending === null || stopping.value) return
-  // 目标已失效：关掉确认框并说明原因，不让按钮点了没反应。
+  // 目标已失效时保留确认框，就地说明未发出停止请求的原因。
   if (current === null) {
     stopError.value = '当前会话已不在可操作状态，未发出停止请求。'
     return
@@ -206,9 +208,16 @@ async function confirmStop(): Promise<void> {
       }
     } else {
       // 中止只发请求：真正的终态由工具快照给出，这里不改写阶段。
-      await runtime.cancelSubAgents([pending.taskId])
+      const agent = liveAgents.value.find(item => item.taskId === pending.taskId &&
+        (pending.startedAt === null || item.startedAt === pending.startedAt))
+      if (!agent) { stopError.value = '该子任务已结束。'; return }
+      if (agent.phase !== 'cancelling') {
+        const result = await runtime.cancelSubAgents([pending.taskId])
+        if (pendingStop.value !== pending) return
+        if (!result.ok) { stopError.value = result.error.message; return }
+      }
     }
-    pendingStop.value = null
+    if (pendingStop.value === pending) pendingStop.value = null
   } finally {
     stopping.value = false
   }
@@ -245,6 +254,9 @@ onMounted(() => {
 })
 // 状态广播会整体替换 runtime.view，按对象监听会让每次广播都重发一次请求；只认两个原始值。
 watch([runId, runtimeId], ([nextRun, nextRuntime]) => {
+  cancelStop()
+  dialogOpen.value = false
+  dialogTaskId.value = null
   if (nextRun === null || nextRuntime === null) return
   void store.refresh({ runId: nextRun, runtimeId: nextRuntime })
 })
@@ -322,7 +334,9 @@ onBeforeUnmount(() => { store.dispose() })
             </button>
             <span class="bg-status">{{ PHASE_LABELS[agent.phase] }}</span>
             <span v-if="agentDuration(agent) !== null" class="bg-dur">{{ agentDuration(agent) }}</span>
-            <AppButton variant="compact" @click="askStopAgent(agent)">中止</AppButton>
+            <AppButton variant="compact" :disabled="stopping || agent.phase === 'cancelling'" @click="askStopAgent(agent)">
+              {{ agent.phase === 'cancelling' || (stopping && pendingStop?.taskId === agent.taskId) ? '正在中止…' : '中止' }}
+            </AppButton>
           </div>
         </template>
 

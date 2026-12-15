@@ -48,7 +48,7 @@ type TaskType = typeof TASK_TYPES[number]
  * 产品里的 ffgrep/ffind 不会随子进程加载；调研任务的联网只读工具由产品 agent 目录中的 pi-web-access 扩展经 `-e` 提供（首启从共享目录导入），与主会话的调研链路一致。
  * 预算按实测取值：单次工具调用约 5.5s，审查任务在 150s 内跑完 27 次调用仍未收敛，
  * 故审查与调研各给 600s（约 110 次调用余量）、文档给 360s（多一次读写往返）、查询给 240s。
- * 放宽预算会让子代理倾向用满，因此不另加无进展截断，中止交给卡片上的停止入口。
+ * 放宽预算会让子代理倾向用满，因此不另加无进展截断。手动中止时，排队任务跳过派发，运行中的任务只请求停止对应子进程。
  * 预算同时写进请求的 constraints，子代理不再按更短的时间自我规划。
  */
 const TASK_PROFILES: Record<TaskType, { skill: string; tools: readonly string[]; timeoutMs: number }> = {
@@ -562,10 +562,11 @@ class AgentTrace {
       transcriptTotal,
       usage: this.usageTotals,
       // 三项都截到契约上限：校验层超限就整份丢弃，不能指望它帮忙截断。
-      summary: extra.summary === undefined || extra.summary === null ? null : extra.summary.slice(0, SUMMARY_LIMIT),
+      // 只有工具调用的消息可能留下空正文；空串会让整份终态快照失效。
+      summary: extra.summary?.trim() ? extra.summary.slice(0, SUMMARY_LIMIT) : null,
       errorCode: extra.errorCode === undefined || extra.errorCode === null ? null : extra.errorCode.slice(0, 64),
       errorMessage: extra.errorMessage === undefined || extra.errorMessage === null ? null : extra.errorMessage.slice(0, 400),
-      pending: (extra.pending ?? []).slice(0, 6).map(item => item.slice(0, 240)),
+      pending: (extra.pending ?? []).filter(item => item.trim()).slice(0, 6).map(item => item.slice(0, 240)),
       writes: [...this.writes]
     }
   }
@@ -1050,6 +1051,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         readonly spec: TaskSpec
         readonly trace: AgentTrace
         phase: SnapshotPhase
+        cancelWorker?: () => void
         extra: TraceExtra
         result: Record<string, unknown> | null
       }
@@ -1153,14 +1155,9 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           },
           () => { state.phase = 'cancelling'; publish() },
           workerEnvExtra)
-        // 定向取消：只停这一项的进程，同批其他任务继续运行。
-        const untrack = control.track([spec.taskId], () => {
-          if (state.phase !== 'running' && state.phase !== 'cancelling') return
-          state.phase = 'cancelling'
-          publish()
-          worker.cancel()
-        })
-        const outcome = await worker.done.finally(untrack)
+        // worker 自身负责发布取消开始事件，避免重复覆盖快照。
+        state.cancelWorker = () => worker.cancel()
+        const outcome = await worker.done
         const elapsed = Date.now() - taskStart
         if (outcome.timedOut) {
           // 超时不能只回一句 timeout：已发生的活动、最后一次工具与已写入文件是主代理判断进度的唯一依据。
@@ -1216,13 +1213,38 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         state.extra = status === 'success' ? extra : { ...extra, errorCode: status === 'partial' ? 'partial' : 'error' }
         return { ...record, metadata: { elapsed_ms: elapsed, tokens_used: usage.totalTokens } }
       }
-      publish()
-      await runWithConcurrency(states, BATCH_CONCURRENCY, async state => {
-        state.phase = 'running'
+      // 首次发布前登记，排队时取消的任务不再启动子进程。
+      const registrations = new Map<TaskState, () => void>()
+      try {
+        for (const state of states) {
+          const { taskId, type } = state.spec
+          registrations.set(state, control.track([taskId], () => {
+            if (state.phase === 'running') {
+              state.cancelWorker?.()
+            } else if (state.phase === 'queued') {
+              const message = '子任务已在派发前中止。'
+              state.phase = 'aborted'
+              state.extra = { errorCode: 'cancelled', errorMessage: message }
+              state.result = failure(type, taskId, 'cancelled', message, 0)
+              registrations.get(state)?.()
+              registrations.delete(state)
+              publish()
+            }
+          }))
+        }
         publish()
-        state.result = await runTask(state)
-        publish()
-      })
+        await runWithConcurrency(states, BATCH_CONCURRENCY, async state => {
+          if (state.phase !== 'queued') return
+          state.phase = 'running'
+          publish()
+          state.result = await runTask(state)
+          registrations.get(state)?.()
+          registrations.delete(state)
+          publish()
+        })
+      } finally {
+        for (const untrack of registrations.values()) untrack()
+      }
       const elapsed = Date.now() - startedAt
       const views = states.map(state => state.trace.view(state.phase, state.extra))
       const payloads = states.map(state => state.result

@@ -57,6 +57,16 @@ const MAX_TOOL_ENTRIES = 100
 /** 本模块消费的事件类别；调用方据此决定是立即刷新还是走批次节拍。 */
 export type ToolEventKind = 'start' | 'update' | 'end' | 'none'
 
+/** 按任务合并终态。缺失结果只表示未能确认结论，不能继续计时或推断进程已退出。 */
+function settleSubAgents(previous: readonly SubAgentView[], ended: readonly SubAgentView[], endedAt: number | null): SubAgentView[] {
+  const byId = new Map(previous.map(view => [view.taskId, view]))
+  for (const view of ended) byId.set(view.taskId, view)
+  return Array.from(byId.values(), view => {
+    if (view.phase !== 'running' && view.phase !== 'queued' && view.phase !== 'cancelling') return view
+    return { ...view, phase: 'failed' as const, endedAt, errorCode: 'missing_result', errorMessage: '委派已结束，未收到该子任务的有效终态。' }
+  })
+}
+
 /** 只承认 `content` 为字符串或内容块数组的官方形状；其他形状退化为无文本，不猜测结构。 */
 interface ExtractedText {
   readonly text: string
@@ -425,6 +435,7 @@ export class ToolProjection {
     for (const entry of this.entries) {
       if (entry.phase !== 'running') continue
       entry.phase = 'unknown'
+      entry.subAgents = settleSubAgents(entry.subAgents, [], Date.now())
       this.emit(entry)
     }
   }
@@ -486,7 +497,7 @@ export class ToolProjection {
     this.applyNonText(entry, extracted)
     entry.outputPath = readOutputPath(seed.result)
     entry.diff = extractDiff(entry.toolName, entry.argsText, seed.result)
-    entry.subAgents = readSubAgentViews(seed.result)
+    entry.subAgents = settleSubAgents([], readSubAgentViews(seed.result), seed.endedAt)
     entry.card = readPresentCard(seed.result)
     entry.presentation = { ...entry.presentation,
       result: summarizeToolResult(entry.toolName, seed.result, { isError: seed.isError, text: extracted.text }) }
@@ -495,7 +506,7 @@ export class ToolProjection {
 
   private startExecution(payload: Record<string, unknown>): ToolEventKind {
     const entry = this.ensureEntry(payload, 'running', Date.now())
-    if (entry === null) return 'none'
+    if (entry === null || entry.phase !== 'running') return 'none'
     // 重复的开始事件只刷新字段；已有 diff 一并重置，避免残留上一轮结果。
     entry.diff = null
     entry.outputPath = null
@@ -509,7 +520,7 @@ export class ToolProjection {
 
   private updateExecution(payload: Record<string, unknown>): ToolEventKind {
     const entry = this.ensureEntry(payload, 'running', Date.now())
-    if (entry === null) return 'none'
+    if (entry === null || entry.phase !== 'running') return 'none'
     this.applyArgs(entry, payload.args)
     const partial = extractResultText(payload.partialResult)
     this.setText(entry, partial, 'partial')
@@ -540,9 +551,7 @@ export class ToolProjection {
     this.setText(entry, result, 'result')
     this.applyNonText(entry, result)
     entry.diff = extractDiff(entry.toolName, entry.argsText, payload.result)
-    // 最终结果没带快照时保留最后一次进度快照，避免卡片在结束时变成空白。
-    const ended = readSubAgentViews(payload.result)
-    if (ended.length > 0) entry.subAgents = ended
+    entry.subAgents = settleSubAgents(entry.subAgents, readSubAgentViews(payload.result), entry.endedAt)
     const endedCard = readPresentCard(payload.result)
     if (endedCard !== null) entry.card = endedCard
     entry.presentation = { ...entry.presentation,

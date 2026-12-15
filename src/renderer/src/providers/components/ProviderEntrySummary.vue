@@ -1,4 +1,4 @@
-<!-- models.json 条目摘要：展示「指向哪里、有哪些模型」的关键字段并提供编辑与从云端刷新模型入口，
+<!-- models.json 条目摘要：展示「指向哪里、有哪些模型」的关键字段并提供内置目录刷新与自定义端点拉取入口，
      完整编辑在弹窗里进行。内置供应商提供覆盖配置入口，条目文本来自 models.json 快照。 -->
 <script setup lang="ts">
 import { computed } from 'vue'
@@ -65,6 +65,9 @@ const summary = computed(() => {
         <p class="provider-entry-summary__message">
           使用 Pi 内置默认端点与模型定义。如需覆盖 Base URL 或模型列表，可添加自定义配置。
         </p>
+        <AppButton variant="compact" :disabled="busy || refreshing" @click="emit('refresh-models')">
+          {{ refreshing ? '正在刷新…' : '刷新模型目录' }}
+        </AppButton>
         <AppButton variant="ghost" :disabled="busy" @click="emit('create')">
           自定义端点配置
         </AppButton>
@@ -94,7 +97,7 @@ const summary = computed(() => {
           :disabled="busy || props.refreshing"
           @click="emit('refresh-models')"
         >
-          {{ props.refreshing ? '正在刷新…' : '从云端刷新模型' }}
+          从端点拉取模型
         </AppButton>
       </div>
     </template>

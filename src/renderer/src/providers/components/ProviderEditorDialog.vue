@@ -18,6 +18,8 @@ const props = defineProps<{
   readonly providerId: string
   /** 条目的初始 JSON 文本；新建时由父级给出初始模板。 */
   readonly initialRawText: string
+  /** 从供应商设置直接进入模型候选列表。 */
+  readonly pullOnOpen?: boolean
   /** models.json 里已存在的供应商 ID；新建时用它拦下重名。 */
   readonly existingProviderIds: readonly string[]
 }>()
@@ -135,6 +137,7 @@ onUnmounted(() => {
                   :mode="mode"
                   :provider-id="providerId"
                   :initial-raw-text="initialRawText"
+                  :pull-on-open="pullOnOpen ?? false"
                   :existing-provider-ids="existingProviderIds"
                   @saved="emit('saved', $event)"
                 />

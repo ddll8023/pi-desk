@@ -523,6 +523,8 @@ async function handleRequest(request: AuthHelperRequest): Promise<void> {
           const mr = await loaded.ModelRuntime.create({
             authPath: join(agentDir, 'auth.json'),
             modelsPath: join(agentDir, 'models.json'),
+            // 由下方 refresh 指定范围，避免创建时先联网刷新全部供应商。
+            refreshOnCreate: false,
             allowModelNetwork: true,
             signal: controller.signal
           })

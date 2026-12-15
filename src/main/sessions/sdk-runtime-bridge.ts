@@ -1159,7 +1159,7 @@ export class SdkRuntimeBridge {
     }
   }
 
-  /** 取消指定子任务：目标与任务标识都在主进程核对后才转发给宿主。 */
+  /** 取消指定子任务：主进程核对运行实例与绑定，宿主在对应绑定的登记表中匹配任务标识。 */
   async cancelSubAgents(request: RuntimeSubAgentCancelRequest): Promise<RuntimeResult> {
     const matched = this.matchedRun(request.target)
     if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }

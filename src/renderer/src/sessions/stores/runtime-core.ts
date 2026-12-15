@@ -194,7 +194,7 @@ export interface RuntimeCore {
   compact(instructions: string | null): Promise<CompactOutcome>
   stopOperation(): Promise<void>
   /** 只取消给定子任务；不动当前轮与其他任务，终态仍由工具快照决定。 */
-  cancelSubAgents(taskIds: readonly string[]): Promise<void>
+  cancelSubAgents(taskIds: readonly string[]): Promise<RuntimeResult>
   applyStatus(status: RuntimeStatus): void
   reset(): void
 }
@@ -544,14 +544,19 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   }
 
   /**
-   * 只取消指定子任务：不动当前轮与其他任务；成功只表示请求已送达，
-   * 卡片真正的「已中断」由工具快照的终态决定。
+   * 只取消指定子任务，不中断当前轮。目标失效、标识列表为空或请求失败时，返回错误供界面展示。
+   * 成功表示宿主已向至少一个匹配任务转发请求，是否已中断仍以工具快照为准。
    */
-  async function cancelSubAgents(taskIds: readonly string[]): Promise<void> {
-    if (taskIds.length === 0) return
+  async function cancelSubAgents(taskIds: readonly string[]): Promise<RuntimeResult> {
     const target = currentTarget()
-    if (target === null) return
-    await cancelRuntimeSubAgents(target, taskIds)
+    if (target === null || taskIds.length === 0) {
+      return { ok: false, error: { code: 'RUNTIME_NOT_READY', message: '当前会话或子任务不可用，未发出中止请求。' } }
+    }
+    const result = await cancelRuntimeSubAgents(target, taskIds)
+    if (!result.ok && result.error.code === 'RUNTIME_NOT_READY') {
+      return { ok: false, error: { ...result.error, message: '子任务已结束或会话不可用，未能中止。' } }
+    }
+    return result
   }
 
   /**

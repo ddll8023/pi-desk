@@ -5,9 +5,9 @@
      本区块只提交这一个条目，不提供 modelOverrides 的专用表单（仍可在原始 JSON 里编辑）；
      保存与取消按钮由抽屉底栏承载，这里把提交入口、校验结论与脏状态暴露给抽屉。 -->
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { MODELS_CONFIG_SECRET_SENTINEL } from '../../../../shared/models-config-api'
+import { MODELS_CONFIG_SECRET_SENTINEL, type ModelsConfigFetchedModel } from '../../../../shared/models-config-api'
 import { useModelsConfigStore } from '../stores/models-config'
 import { fetchEndpointModels } from '../services/models-config'
 import AppButton from '../../ui/AppButton.vue'
@@ -20,6 +20,8 @@ const props = defineProps<{
   providerId: string
   /** 条目的初始 JSON 文本；它是本区块内所有表单字段的事实来源。 */
   initialRawText: string
+  /** 仅在用户从设置中主动拉取时启用。 */
+  pullOnOpen?: boolean
   /** models.json 里已存在的供应商 ID；新建时用它拦下重名。 */
   existingProviderIds: readonly string[]
 }>()
@@ -60,7 +62,7 @@ const sections = [
   { id: 'models', label: '模型定义' },
   { id: 'json', label: '高级 JSON' }
 ] as const
-const activeSection = ref<(typeof sections)[number]['id']>('connection')
+const activeSection = ref<(typeof sections)[number]['id']>(props.pullOnOpen ? 'models' : 'connection')
 const modelQuery = ref('')
 const focusedModelIndex = ref<number | null>(null)
 
@@ -272,17 +274,70 @@ function removeModel(index: number): void {
   })
 }
 
-/** 从端点自动探测并填充模型列表。 */
+const candidates = ref<ModelsConfigFetchedModel[]>([])
+const candidateQuery = ref('')
+const selectedIds = ref(new Set<string>())
+const existingIds = computed(() => new Set(modelList.value.flatMap(item =>
+  isRecord(item) && typeof item.id === 'string' ? [item.id.trim()] : []
+)))
+const visibleCandidates = computed(() => {
+  const query = candidateQuery.value.trim().toLowerCase()
+  return candidates.value.filter(item => !query || item.id.toLowerCase().includes(query) || item.name?.toLowerCase().includes(query))
+})
+const selectable = computed(() => visibleCandidates.value.filter(item => !existingIds.value.has(item.id)))
+const allSelected = computed(() => selectable.value.length > 0 && selectable.value.every(item => selectedIds.value.has(item.id)))
+let requestVersion = 0
+
+/** 全选只影响筛选结果，不清除其他搜索词下的选择。 */
+function toggleVisible(): void {
+  const remove = allSelected.value
+  for (const { id } of selectable.value) {
+    if (remove) selectedIds.value.delete(id)
+    else selectedIds.value.add(id)
+  }
+}
+
+/** 草稿变更后，不再接收旧连接返回的候选。 */
+function clearCandidates(): void {
+  requestVersion++
+  fetchingModels.value = false
+  candidates.value = []
+  selectedIds.value.clear()
+  candidateQuery.value = ''
+  fetchModelsNotice.value = null
+  fetchModelsError.value = null
+}
+watch([rawText, providerId], clearCandidates, { flush: 'sync' })
+
+/** 只追加新模型；新建时替换唯一的空白占位行，不重建已有模型。 */
+function importSelected(): void {
+  const additions = candidates.value.filter(item => selectedIds.value.has(item.id) && !existingIds.value.has(item.id))
+  if (!additions.length || !formReady.value || busy.value) return
+  updateDraft(draft => {
+    const list = modelList.value
+    const first = list[0]
+    const placeholder = props.mode === 'create' && list.length === 1 && isRecord(first) && first.id === '' && Object.keys(first).length === 1
+    draft.models = placeholder ? additions : [...list, ...additions]
+  })
+  modelQuery.value = ''
+  fetchModelsNotice.value = `已将 ${additions.length} 个模型加入草稿，保存供应商后生效。`
+}
+
+onMounted(() => {
+  if (props.pullOnOpen && props.mode === 'edit') void onFetchEndpointModels()
+})
+
+/** 拉取只生成候选，不直接修改条目。 */
 async function onFetchEndpointModels(): Promise<void> {
+  if (fetchingModels.value || !formReady.value || busy.value) return
+  clearCandidates()
+  const version = requestVersion
   const url = baseUrl.value.trim()
   if (url === '') {
     fetchModelsError.value = '请先输入 Base URL，再拉取模型。'
-    fetchModelsNotice.value = null
     return
   }
   fetchingModels.value = true
-  fetchModelsNotice.value = null
-  fetchModelsError.value = null
 
   const headersObj: Record<string, string> = {}
   for (const row of headerDraft.value) {
@@ -298,45 +353,20 @@ async function onFetchEndpointModels(): Promise<void> {
     ...(requestedProviderId !== '' ? { providerId: requestedProviderId } : {})
   })
 
+  if (version !== requestVersion) return
   fetchingModels.value = false
   if (!result.ok) {
     fetchModelsError.value = result.error.message
     return
   }
 
-  if (result.models.length === 0) {
-    fetchModelsError.value = '端点未返回任何可用模型。'
-    return
+  const unique = new Map<string, ModelsConfigFetchedModel>()
+  for (const model of result.models) {
+    const id = model.id.trim()
+    if (id && !unique.has(id)) unique.set(id, model.name ? { id, name: model.name } : { id })
   }
-
-  updateDraft((draft) => {
-    const existingList = Array.isArray(draft.models) ? [...draft.models] : []
-    const existingMap = new Map<string, Record<string, unknown>>()
-    for (const item of existingList) {
-      if (isRecord(item) && typeof item.id === 'string' && item.id.trim() !== '') {
-        existingMap.set(item.id.trim(), item)
-      }
-    }
-    const nextList: Record<string, unknown>[] = []
-    for (const fetched of result.models) {
-      const prev = existingMap.get(fetched.id)
-      if (prev !== undefined) {
-        nextList.push(prev)
-        existingMap.delete(fetched.id)
-      } else {
-        nextList.push({
-          id: fetched.id,
-          ...(fetched.name ? { name: fetched.name } : {})
-        })
-      }
-    }
-    for (const remaining of existingMap.values()) {
-      nextList.push(remaining)
-    }
-    draft.models = nextList
-  })
-
-  fetchModelsNotice.value = `已成功拉取 ${result.models.length} 个模型。`
+  candidates.value = [...unique.values()]
+  if (!unique.size) fetchModelsError.value = '端点未返回任何可用模型。'
 }
 
 function readHeaderRows(): { name: string; value: string }[] {
@@ -388,6 +418,8 @@ function removeHeader(index: number): void {
 /** 保存被阻止时的原因；为空表示可以保存。 */
 const saveBlockReason = computed<string | null>(() => {
   if (jsonError.value !== null) return '先修正 JSON 才能保存。'
+  if (fetchingModels.value) return '正在拉取模型…'
+  if (selectedIds.value.size) return '请先导入所选模型或取消选择。'
 
   const id = providerId.value.trim()
   if (id === '') return '供应商 ID 不能为空。'
@@ -547,14 +579,47 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
         <div class="flex items-center gap-2">
           <AppButton
             variant="compact"
-            :disabled="!formReady || fetchingModels"
+            :disabled="!formReady || fetchingModels || busy || selectedIds.size > 0"
             @click="onFetchEndpointModels"
           >
             {{ fetchingModels ? '正在拉取…' : '从端点拉取模型' }}
           </AppButton>
-          <AppButton variant="compact" :disabled="!formReady" @click="addModel">添加模型</AppButton>
+          <AppButton v-if="!candidates.length" variant="compact" :disabled="!formReady || fetchingModels" @click="addModel">添加模型</AppButton>
         </div>
       </div>
+      <section v-if="candidates.length" class="grid gap-3" aria-label="端点模型候选">
+        <input v-model="candidateQuery" type="search" class="text-control" aria-label="搜索候选模型" placeholder="搜索模型 ID 或显示名">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <button type="button" role="checkbox" class="check-cell" :disabled="!selectable.length"
+            :aria-checked="allSelected ? true : selectable.some(item => selectedIds.has(item.id)) ? 'mixed' : false" @click="toggleVisible">
+            <span class="check-mark" :class="{ 'is-on': allSelected }" aria-hidden="true">
+              <svg v-if="allSelected" viewBox="0 0 12 12"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+              <span v-else-if="selectable.some(item => selectedIds.has(item.id))">−</span>
+            </span>
+            全选当前未添加模型
+          </button>
+          <span class="hint-text tabular-nums" role="status">共 {{ candidates.length }} 个，已选 {{ selectedIds.size }} 个</span>
+        </div>
+        <div class="scroll-area grid max-h-[45vh] gap-1 overflow-y-auto">
+          <p v-if="!visibleCandidates.length" class="hint-text">没有匹配的模型。</p>
+          <button v-for="item in visibleCandidates" :key="item.id" type="button" role="checkbox"
+            class="check-cell w-full py-1 text-left" :disabled="existingIds.has(item.id)"
+            :aria-checked="existingIds.has(item.id) || selectedIds.has(item.id)"
+            @click="selectedIds.has(item.id) ? selectedIds.delete(item.id) : selectedIds.add(item.id)">
+            <span class="check-mark" :class="{ 'is-on': existingIds.has(item.id) || selectedIds.has(item.id) }" aria-hidden="true">
+              <svg v-if="existingIds.has(item.id) || selectedIds.has(item.id)" viewBox="0 0 12 12"><path d="M2.5 6.4 4.9 8.8 9.5 3.6" /></svg>
+            </span>
+            <span class="min-w-0 break-all font-mono">{{ item.id }}</span>
+            <span v-if="item.name && item.name !== item.id" class="hint-text break-words">{{ item.name }}</span>
+            <span v-if="existingIds.has(item.id)" class="hint-text ml-auto shrink-0">已添加</span>
+          </button>
+        </div>
+        <div class="flex justify-end gap-2">
+          <AppButton type="button" @click="clearCandidates">取消</AppButton>
+          <AppButton type="button" variant="primary" :disabled="!selectedIds.size || busy" @click="importSelected">导入所选模型</AppButton>
+        </div>
+      </section>
+      <template v-else>
       <label class="mb-3 grid gap-1">
         <span class="field-label">筛选模型</span>
         <input v-model="modelQuery" type="search" class="text-control" placeholder="模型 ID 或显示名">
@@ -656,6 +721,7 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           </label>
         </div>
       </div>
+      </template>
     </div>
 
     <!-- 原始 JSON：高级字段（compat、thinkingLevelMap、cost、modelOverrides 等）在这里编辑。 -->

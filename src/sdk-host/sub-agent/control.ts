@@ -28,11 +28,11 @@ export class SubAgentControlRegistry implements SubAgentControl {
     }
   }
 
-  /** 按任务标识转发取消；未知标识直接忽略，不报错也不影响其他任务。 */
-  cancel(taskIds: readonly string[]): void {
+  /** 返回实际命中的任务数；登记已失效时不能把空操作报告为成功。 */
+  cancel(taskIds: readonly string[]): number {
     const handlers = new Set<(taskIds: readonly string[]) => void>()
     const matched: string[] = []
-    for (const taskId of taskIds) {
+    for (const taskId of new Set(taskIds)) {
       const handler = this.entries.get(taskId)
       if (handler === undefined) continue
       handlers.add(handler)
@@ -41,6 +41,7 @@ export class SubAgentControlRegistry implements SubAgentControl {
     for (const handler of handlers) {
       handler(matched.filter(taskId => this.entries.get(taskId) === handler))
     }
+    return matched.length
   }
 
   /** 绑定失效或会话关闭时清空：不再接受旧任务的取消请求。 */

@@ -62,6 +62,8 @@ const runtime = useRuntimeStore()
 const panel = ref<HTMLElement | null>(null)
 const activeTaskId = ref<string | null>(null)
 const stoppingTask = ref<string | null>(null)
+const confirmingTask = ref<string | null>(null)
+const stopError = ref<string | null>(null)
 /** 展开的轮次键；新出现的轮次默认展开，用户收起后不再自动重开。 */
 const openTurns = ref<ReadonlySet<string>>(new Set())
 
@@ -220,7 +222,9 @@ function activityDuration(activity: SubAgentActivity): string | null {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') emit('close')
+  if (event.key !== 'Escape') return
+  if (confirmingTask.value !== null) confirmingTask.value = null
+  else emit('close')
 }
 
 /** 批次切换按钮的可访问名称：类型相同且状态相同时靠目标区分。 */
@@ -252,6 +256,10 @@ watch(() => props.views, views => {
 
 // 切换任务时重置展开状态；同一任务内新出现轮次时只展开最新的那一轮。
 watch(() => activeView.value?.taskId ?? null, focusLatestTurn)
+watch([() => props.open, () => activeView.value?.taskId, () => activeView.value?.phase], () => {
+  confirmingTask.value = null
+  stopError.value = null
+})
 watch(() => turns.value.map(turn => turn.key).join('|'), (next, previous) => {
   if (!props.open || next === previous) return
   focusLatestTurn()
@@ -264,7 +272,11 @@ async function stopTask(view: SubAgentView): Promise<void> {
   if (stoppingTask.value !== null) return
   stoppingTask.value = view.taskId
   try {
-    await runtime.cancelSubAgents([view.taskId])
+    stopError.value = null
+    const result = await runtime.cancelSubAgents([view.taskId])
+    if (!result.ok && props.open && activeView.value?.taskId === view.taskId && isLive(activeView.value)) {
+      stopError.value = result.error.message
+    }
   } finally {
     stoppingTask.value = null
   }
@@ -273,7 +285,13 @@ async function stopTask(view: SubAgentView): Promise<void> {
 /** 弹窗底部的停止入口：当前任务不在执行中时什么都不做。 */
 async function stopActive(): Promise<void> {
   const view = activeView.value
-  if (view === null || !isLive(view)) return
+  if (view === null || !isLive(view) || view.phase === 'cancelling') return
+  if (confirmingTask.value !== view.taskId) {
+    stopError.value = null
+    confirmingTask.value = view.taskId
+    return
+  }
+  confirmingTask.value = null
   await stopTask(view)
 }
 </script>
@@ -429,13 +447,18 @@ async function stopActive(): Promise<void> {
             </div>
 
             <footer class="dialog-footer subagent-footer">
+              <span v-if="stopError" role="alert" class="text-sm text-desk-danger">{{ stopError }}</span>
+              <template v-if="confirmingTask !== null">
+                <span class="text-sm" role="status">中止当前子任务？已产生的输出将保留。</span>
+                <button type="button" class="control-button" @click="confirmingTask = null">取消</button>
+              </template>
               <button
                 v-if="activeView !== null && isLive(activeView)"
                 type="button"
                 class="control-button subagent-stop"
-                :disabled="stoppingTask === activeView?.taskId"
+                :disabled="stoppingTask !== null || activeView.phase === 'cancelling'"
                 @click="stopActive()"
-              >{{ stoppingTask === activeView?.taskId ? '正在停止…' : '停止此任务' }}</button>
+              >{{ stoppingTask === activeView.taskId || activeView.phase === 'cancelling' ? '正在中止…' : confirmingTask === activeView.taskId ? '确认中止' : '中止此任务' }}</button>
               <button type="button" class="control-button-primary" @click="emit('close')">关闭</button>
             </footer>
 

@@ -210,19 +210,23 @@ async function changeThinking(thinkingLevel: string): Promise<void> {
 
 <template>
   <section class="flex min-h-0 flex-1 flex-col" aria-label="Antigravity 会话">
-    <div class="antigravity-session-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
-      <article v-for="message in messages" :key="message.id" class="chat-column mx-auto pb-4">
-        <h3 class="field-label">{{ message.role === 'user' ? '你' : 'Antigravity' }}</h3>
-        <div v-for="block in message.blocks" :key="block.contentIndex">
-          <MarkdownContent v-if="message.role === 'assistant'" :text="block.text" />
-          <p v-else class="whitespace-pre-wrap break-words">{{ block.text }}</p>
-          <p v-if="block.truncated" role="status">回复已截断。</p>
+    <div class="antigravity-session-scroll scroll-area min-h-0 flex-1 overflow-y-auto py-6">
+      <article v-for="message in messages" :key="message.id" class="agy-column text-sm leading-relaxed not-last:mb-6">
+        <div :class="message.role === 'user' ? 'ml-auto w-fit max-w-[86%] rounded-desk-lg bg-desk-accent-soft px-4 py-2.5' : ''">
+          <h3 v-if="message.role === 'user'" class="sr-only">你</h3>
+          <h3 v-else class="mb-1.5 text-xs font-semibold text-desk-muted">Antigravity</h3>
+          <div v-for="block in message.blocks" :key="block.contentIndex">
+            <MarkdownContent v-if="message.role === 'assistant'" :text="block.text" />
+            <p v-else class="whitespace-pre-wrap">{{ block.text }}</p>
+            <p v-if="block.truncated" class="mt-2 text-xs text-desk-muted" role="status">回复已截断。</p>
+          </div>
+          <p v-if="message.errorMessage" class="mt-2 text-sm text-desk-danger" role="status">{{ message.errorMessage }}</p>
         </div>
-        <p v-if="message.errorMessage" role="status">{{ message.errorMessage }}</p>
       </article>
     </div>
-    <section v-if="activeApproval" :key="activeApproval.approvalId" class="chat-column mx-auto w-full px-4 py-2" aria-label="Antigravity 操作审批">
-      <p role="status">Antigravity 请求一次性权限：{{ activeApproval.title }}</p>
+    <section v-if="activeApproval" :key="activeApproval.approvalId" class="agy-column mb-3" aria-label="Antigravity 操作审批">
+      <div class="scroll-area max-h-[30vh] overflow-y-auto rounded-desk-lg border border-desk-line bg-desk-surface p-3 text-sm">
+      <p class="mb-1 font-medium" role="status">Antigravity 请求一次性权限：{{ activeApproval.title }}</p>
       <ul class="list-inside list-disc break-all">
         <li v-for="path in new Set(activeApproval.paths)" :key="path">{{ path }}</li>
       </ul>
@@ -230,19 +234,29 @@ async function changeThinking(thinkingLevel: string): Promise<void> {
         <AppButton :disabled="responding" @click="respond(activeApproval.approvalId, false)">拒绝</AppButton>
         <AppButton variant="primary" :disabled="responding" @click="respond(activeApproval.approvalId, true)">仅允许本次</AppButton>
       </div>
+      </div>
     </section>
-    <form class="chat-column mx-auto w-full px-4 pb-3" @submit.prevent="submit">
-      <p v-if="error" role="alert">{{ error }}</p>
+    <form class="agy-column pb-4" @submit.prevent="submit">
+      <div class="space-y-1 px-1 text-xs leading-5 text-desk-muted not-empty:pb-2">
+      <p v-if="error" class="text-desk-danger" role="alert">{{ error }}</p>
       <p v-if="historyWarning" role="status">{{ historyWarning }}</p>
       <p v-if="state === 'opening'" role="status">正在建立 Antigravity 会话…</p>
       <p v-else-if="state === 'running' && !approvals.length" role="status">Antigravity 正在处理…</p>
       <p v-else-if="state === 'stopping'" role="status">已请求停止，等待 Antigravity 确认。</p>
       <p v-else-if="state === 'closed'" role="status">连接已关闭，仅可回看。</p>
-      <label v-if="state !== 'closed' || draft" class="field-label block">
-        消息
-        <textarea v-model="draft" class="text-control block w-full" :maxlength="AGY_PROMPT_LIMIT" :readonly="busy || state === 'closed'" />
-      </label>
-      <div v-if="state !== 'closed' && (models.length > 0 || thinkingLevels.length > 0)" class="mb-2 flex flex-wrap items-center gap-2">
+      </div>
+      <div v-if="state !== 'closed' || draft" class="prompt-composer-shell">
+        <textarea
+          v-model="draft"
+          class="scroll-area w-full resize-y bg-transparent text-sm leading-relaxed outline-none"
+          rows="2"
+          aria-label="消息"
+          placeholder="输入消息…"
+          :maxlength="AGY_PROMPT_LIMIT"
+          :readonly="busy || state === 'closed'"
+        />
+        <div v-if="state !== 'closed'" class="flex items-end gap-2">
+          <div class="agy-options flex min-w-0 flex-1 flex-wrap items-center gap-2">
         <AppSelect
           v-if="models.length > 0"
           id="agy-session-model-select"
@@ -268,18 +282,49 @@ async function changeThinking(thinkingLevel: string): Promise<void> {
           aria-label="Antigravity 思考程度"
           @update:model-value="changeThinking"
         />
-        <div v-if="usageSummary" class="ml-auto flex items-center gap-1.5 text-xs text-desk-muted">
-          <span>额度 {{ usageSummary }}</span>
+          </div>
           <AppButton
-            variant="compact"
-            :disabled="agyUsageLoading"
-            aria-label="刷新 Antigravity 额度"
-            @click="antigravityStore.refreshUsage(true)"
-          >{{ agyUsageLoading ? '刷新中…' : '刷新' }}</AppButton>
+            v-if="state === 'running' || state === 'stopping'"
+            type="button" variant="icon-primary" class="prompt-composer-send" aria-label="停止"
+            :disabled="state === 'stopping'" @click="stop"
+          >
+            <template #tooltip>停止</template>
+            ■
+          </AppButton>
+          <AppButton v-else type="submit" variant="icon-primary" class="prompt-composer-send" aria-label="发送" :disabled="busy || !draft.trim()">
+            <template #tooltip>发送</template>
+            ↑
+          </AppButton>
         </div>
       </div>
-      <AppButton v-if="state === 'running' || state === 'stopping'" type="button" :disabled="state === 'stopping'" @click="stop">停止</AppButton>
-      <AppButton v-else-if="state !== 'closed'" type="submit" variant="primary" :disabled="busy || !draft.trim()">发送</AppButton>
+      <div
+        v-if="state !== 'closed' && (models.length > 0 || thinkingLevels.length > 0) && usageSummary"
+        class="mt-1 flex items-center gap-2 px-1 text-xs text-desk-muted tabular-nums"
+      >
+        <span>额度 {{ usageSummary }}</span>
+        <AppButton
+          type="button"
+          variant="compact"
+          :disabled="agyUsageLoading"
+          aria-label="刷新 Antigravity 额度"
+          @click="antigravityStore.refreshUsage(true)"
+        >{{ agyUsageLoading ? '刷新中…' : '刷新' }}</AppButton>
+      </div>
     </form>
   </section>
 </template>
+
+<style scoped>
+.agy-column {
+  width: min(100%, 56rem);
+  margin-inline: auto;
+  padding-inline: clamp(12px, 2vw, 24px);
+  overflow-wrap: anywhere;
+}
+
+.agy-options :deep(.app-select-trigger) {
+  width: fit-content;
+  max-width: min(100%, 18rem);
+  min-width: 0;
+}
+</style>
