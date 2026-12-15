@@ -41,7 +41,7 @@ export function getProjectBrowserPartition(projectPath: string): string {
   return `${PROJECT_BROWSER_PARTITION_PREFIX}${hash}`
 }
 
-/** 坐标相对于被捕获网页视口，结构和样式均为不可信页面提供的数据。 */
+/** 坐标相对于选取时的网页视口，结构和样式均为不可信页面提供的数据。 */
 export interface BrowserElementContext {
   readonly x: number
   readonly y: number
@@ -53,7 +53,7 @@ export interface BrowserElementContext {
 }
 
 export type BrowserElementPickResult =
-  | { readonly ok: true; readonly dataUrl: string; readonly element: BrowserElementContext }
+  | { readonly ok: true; readonly element: BrowserElementContext }
   | { readonly ok: false; readonly error: string; readonly cancelled?: boolean }
 
 export function isBrowserElementContext(value: unknown): value is BrowserElementContext {
@@ -72,8 +72,7 @@ export function isBrowserElementContext(value: unknown): value is BrowserElement
 export function isBrowserElementPickResult(value: unknown): value is BrowserElementPickResult {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
   const result = value as Record<string, unknown>
-  if (result.ok === true) return typeof result.dataUrl === 'string'
-    && result.dataUrl.startsWith('data:image/png;base64,') && isBrowserElementContext(result.element)
+  if (result.ok === true) return isBrowserElementContext(result.element)
   return result.ok === false && typeof result.error === 'string'
     && (result.cancelled === undefined || typeof result.cancelled === 'boolean')
 }

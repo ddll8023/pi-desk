@@ -63,11 +63,11 @@ const pendingFileCloseTitle = computed(() => (
   workspaceTabsStore.tabs.find(tab => tab.id === workspaceTabsStore.pendingCloseKey)?.title ?? ''
 ))
 
-/** 待确认关闭时丢弃的内容：文件未保存修改与浏览器未交付批注，两者文案与确认后果不同。 */
+/** 待确认关闭时丢弃的内容：文件未保存修改与浏览器未导出批注，两者文案与确认后果不同。 */
 const pendingCloseCopy = computed(() => {
   const key = workspaceTabsStore.pendingCloseKey ?? ''
   if (workspaceTabsStore.isBrowserKey(key)) {
-    return { title: '关闭浏览器会丢弃未交付的批注', description: '关闭标签后截图和批注不可恢复。' }
+    return { title: '关闭浏览器会丢弃未导出的批注', description: '关闭标签后截图和批注不可恢复。' }
   }
   return { title: '关闭文件会丢弃未保存的修改', description: '该文件有未保存的修改，关闭标签后不可恢复。需要保留时先取消并保存。' }
 })
@@ -165,7 +165,7 @@ function onUpdateDetails(): void {
       @cancel="sessionStore.cancelRemoval()"
     />
 
-    <!-- 文件或浏览器关闭前确认：丢弃未保存修改或未交付批注后关闭，不可恢复。 -->
+    <!-- 文件或浏览器关闭前确认：丢弃未保存修改或未导出批注后关闭，不可恢复。 -->
     <AlertDialog
       :open="workspaceTabsStore.pendingCloseKey !== null"
       :title="pendingCloseCopy.title"

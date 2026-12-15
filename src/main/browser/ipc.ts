@@ -9,9 +9,9 @@ import {
 } from '../../shared/browser-api'
 import type { BrowserCaptureResult, BrowserElementPickResult } from '../../shared/browser-api'
 import { handle, isTrustedCaller } from '../ipc/dispatch'
-import { ELEMENT_PICKER_CANCEL, ELEMENT_PICKER_CHECK, ELEMENT_PICKER_START, ELEMENT_PICKER_WORLD } from './element-picker'
+import { ELEMENT_PICKER_CANCEL, ELEMENT_PICKER_START, ELEMENT_PICKER_WORLD } from './element-picker'
 
-interface PickOperation { cancelled: boolean }
+interface PickOperation { cancelled: boolean; cleanup: () => void; closing?: Promise<void> }
 const picking = new Map<number, PickOperation>()
 
 /** 不能凭页面提交的 ID 访问其他窗口或普通 webContents。 */
@@ -31,10 +31,15 @@ async function pickerScript(target: WebContents, code: string): Promise<unknown>
 async function cancelPick(target: WebContents): Promise<void> {
   const operation = picking.get(target.id)
   if (!operation) return
+  if (operation.closing) return operation.closing
   operation.cancelled = true
-  if (!target.isDestroyed()) {
-    try { await pickerScript(target, ELEMENT_PICKER_CANCEL) } catch { /* 导航或销毁也会结束页面内监听。 */ }
-  }
+  operation.closing = (async () => {
+    try {
+      if (!target.isDestroyed()) await pickerScript(target, ELEMENT_PICKER_CANCEL)
+    } catch { /* 导航或销毁也会结束页面内监听。 */ }
+    finally { operation.cleanup() }
+  })()
+  return operation.closing
 }
 
 export function registerBrowserHandlers(pageUrl: string): void {
@@ -59,11 +64,16 @@ export function registerBrowserHandlers(pageUrl: string): void {
     const target = browserTarget(event, args, pageUrl)
     if (!target) return { ok: false, error: '浏览器页面不存在、参数无效或不属于当前窗口。' }
     if (picking.has(target.id)) return { ok: false, error: '当前页面已有元素选取操作。' }
-    const operation: PickOperation = { cancelled: false }
-    picking.set(target.id, operation)
     const cancelForNavigation = (): void => { void cancelPick(target) }
+    const operation: PickOperation = { cancelled: false, cleanup: () => {
+      target.removeListener('did-start-navigation', cancelForNavigation)
+      target.removeListener('destroyed', cancelForNavigation)
+      if (picking.get(target.id) === operation) picking.delete(target.id)
+    } }
+    picking.set(target.id, operation)
     target.on('did-start-navigation', cancelForNavigation)
     target.on('destroyed', cancelForNavigation)
+    let keepHighlight = false
     try {
       const selected = await pickerScript(target, ELEMENT_PICKER_START)
       if (operation.cancelled || target.isDestroyed()) return { ok: false, error: '元素选择已取消。', cancelled: true }
@@ -73,25 +83,14 @@ export function registerBrowserHandlers(pageUrl: string): void {
       const result = selected as Record<string, unknown>
       if (result.ok === false) return { ok: false, error: typeof result.error === 'string' ? result.error : '元素选择失败。', cancelled: result.cancelled === true }
       if (result.ok !== true || !isBrowserElementContext(result.element)) return { ok: false, error: '网页返回了无效的元素信息。' }
-      const image = await target.capturePage()
-      if (operation.cancelled || target.isDestroyed()) return { ok: false, error: '元素选择已取消。', cancelled: true }
-      const comparison = await target.capturePage()
-      if (operation.cancelled || target.isDestroyed()) return { ok: false, error: '元素选择已取消。', cancelled: true }
-      const unchanged = await pickerScript(target, ELEMENT_PICKER_CHECK)
-      if (operation.cancelled || unchanged !== true || image.isEmpty() || comparison.isEmpty()
-        || !image.toPNG().equals(comparison.toPNG())) return { ok: false, error: '采集期间页面发生变化，请重新选择。' }
-      return { ok: true, dataUrl: image.toDataURL(), element: result.element }
+      keepHighlight = true
+      return { ok: true, element: result.element }
     } catch (error) {
       return operation.cancelled
         ? { ok: false, error: '元素选择已取消。', cancelled: true }
         : { ok: false, error: `元素选择失败：${error instanceof Error ? error.message : String(error)}` }
     } finally {
-      target.removeListener('did-start-navigation', cancelForNavigation)
-      target.removeListener('destroyed', cancelForNavigation)
-      if (!target.isDestroyed()) {
-        try { await pickerScript(target, ELEMENT_PICKER_CANCEL) } catch { /* 页面已导航时无遗留监听。 */ }
-      }
-      if (picking.get(target.id) === operation) picking.delete(target.id)
+      if (!keepHighlight && picking.get(target.id) === operation) await cancelPick(target)
     }
   })
 }

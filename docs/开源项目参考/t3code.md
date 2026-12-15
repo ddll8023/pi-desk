@@ -68,7 +68,7 @@
 | 终端（独立守护进程持 PTY、画面快照恢复、退出后常驻、历史落盘） | 集成 host 终端 | 都是 `node-pty`。差异在进程归属与重启语义：本项目终端是独立守护进程（版本化端点 + token + 独占锁），页面重载只撤投递不杀 PTY，守护进程重启只恢复历史、不复活旧 shell；对方终端由 server 托管，随 server 生命周期与客户端远程即流式 |
 | Git 工作区操作与差异（porcelain v2 状态、暂存/提交/拉取/推送/丢弃、历史与提交差异） | Source control + Diff pane | 本项目只做本地仓库闭环：主进程固定 git 参数，写操作过项目信任，提交前检查暂存区边界防子目录项目连带提交。对方在本地闭环之上叠了托管平台闭环（8 类 forge + Linear/Jira、PR 创建/审阅/合并/stack/watch、turn diff 排除 pull/merge 带入的文件） |
 | 任务工作区隔离（`.pi/worktrees/<uuid>` + `pi/task-<uuid>` 分支 + 依赖软链接 + 合入与清理保护） | 每 thread 独立 worktree | 目标一致、载体不同：本项目快照是任务分支上的提交，合入终点是固定目标分支（支持 Squash），清理前阻断在途操作并要求确认关闭终端；对方检查点用**隐藏 Git ref**、不向用户分支添加提交，合入终点是 push + PR，且「provider 无法回滚会话时先拒 revert 再碰文件系统」 |
-| 内置浏览器（webview 沙箱、按项目分区、元素选择、截图批注「交给对话」） | Built-in browser + agent 浏览器工具 | 本项目的浏览器是人类工具：主进程持有的固定选择脚本在隔离世界运行，采集有限 HTML 与计算样式，批注合并进草稿且不自动发送，不暴露任意脚本执行。对方是人类与 agent 共用同一实例：host 侧无头 Chromium（首次 ~120MB）、`preview_*` 工具（开标签、导航、点击、输入、无障碍快照、截图）、Take control 移交控制权、录屏与登录态导入 |
+| 内置浏览器（webview 沙箱、按项目分区、元素摘要与截图标注复制） | Built-in browser + agent 浏览器工具 | 本项目的浏览器是人类工具：主进程持有的固定选择脚本在隔离世界运行，采集有限 HTML 与计算样式，元素摘要与标注图片由用户主动复制，不写入草稿，不暴露任意脚本执行。对方是人类与 agent 共用同一实例：host 侧无头 Chromium（首次 ~120MB）、`preview_*` 工具（开标签、导航、点击、输入、无障碍快照、截图）、Take control 移交控制权、录屏与登录态导入 |
 | 子代理委派（`delegate_subagent`、`tasks[]` 批内并行、四类任务画像、独立子进程、`--tools` 白名单、写守卫、单项取消） | 子代理与委派 | 隔离单位不同：本项目每次委派是一个 `--mode json` 子进程，能力由进程参数强制（工具白名单、关闭扩展/技能/MCP、不落盘会话），结果是有界快照，不可继续对话、不可递归、不下发 `bash`；对方 `delegate_task` 生成**完整子线程**（可指定别的 provider/模型、独立 worktree、linked machine），子线程有自己的 composer 与审批，权限不得超过父线程。另有一类 provider 原生子代理只回父线程 |
 | 用量统计（会话 JSONL 增量扫描 + 索引落盘 + 渲染层聚合 + 近 53 周热力图 + 下钻） | Usage and limits | 数据源范围不同：本项目只扫本产品的 Pi 会话（含成员会话与子代理维度），额度侧只有 Codex、OpenCode Go 与 Antigravity 账户查询。对方扫 7 类 agent 的本地历史（按 agent 授权 usage access、默认保留 92 天），并叠加订阅配额池（跨环境去重同一账号、重置额度）、CLIProxyAPI hub 与 HTTP 配额源 |
 
@@ -134,7 +134,6 @@
 | --- | --- | --- |
 | 检查点改用隐藏 Git ref | 高 | 现有 `src/main/git/git-command.ts` 固定参数执行即可覆盖，需新增 ref 命名空间与「revert 前先确认会话能回退」的顺序约束；不引入新组件。前提是先补齐轮次快照的代码硬重置链路，否则只是多一份用不上的快照 |
 | 能力声明驱动 UI 降级 | 高 | 本项目模型目录已有能力字段，缺的是把 fork/rollback/steer/子代理按 capability 声明、缺失即隐藏或降级，而不是按名称分支；纯前端与契约改动 |
-| 浏览器批注改为输入坞内联上下文 chip | 高 | 现有批注契约与草稿合并链已具备（`src/shared/browser-api.ts`、`mergeBrowserAnnotation`），改交付形态与渲染即可，无新依赖 |
 | 「提交后副作用」与轮次完成分离 | 中 | 需在运行注册表之外引入事件 + outbox + 恢复语义（对方口径：命令受理只意味着意图已提交，不等于检查点完成；恢复时 retire 而非重放）。影响主进程编排、存储与投影，属架构级改动 |
 | agent 浏览器工具集与控制权移交 | 中 | 当前 webview 只有主进程固定选择脚本，需新增受控脚本白名单或引入 `playwright-core`/CDP，并定义 tab 归属与 Take control 语义；影响打包体积与跨平台行为验证 |
 | SnapShots（窗口截取 + 无障碍文本） | 中 | Electron `desktopCapturer` + 平台无障碍 API；须按本项目既有约束放入隔离子进程，不进主进程顶层导入 |

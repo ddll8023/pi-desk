@@ -1,7 +1,6 @@
 /** 浏览器截图批注按标签留在内存；关闭标签时释放对应画面与意见。 */
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
-import type { BrowserElementContext } from '../../../../shared/browser-api'
 
 export interface BrowserAnnotation {
   readonly id: number
@@ -17,21 +16,16 @@ export interface BrowserAnnotationDocument {
   readonly image: string
   readonly url: string
   annotations: BrowserAnnotation[]
-  readonly element: BrowserElementContext | null
-  readonly elementAnnotationId: number | null
   visible: boolean
   nextId: number
-  submittedFingerprint: string | null
+  exportedFingerprint: string | null
 }
 
 export const useBrowserAnnotationsStore = defineStore('browser-annotations', () => {
   const documents = reactive<Record<string, BrowserAnnotationDocument>>({})
 
-  function replace(tabKey: string, image: string, url: string, element: BrowserElementContext | null = null): void {
-    const selected: BrowserAnnotation[] = element === null ? [] : [{ id: 1, kind: 'rect', x: element.x, y: element.y,
-      width: element.width, height: element.height, text: '' }]
-    documents[tabKey] = { image, url, annotations: selected, element, elementAnnotationId: element === null ? null : 1,
-      visible: true, nextId: element === null ? 1 : 2, submittedFingerprint: null }
+  function replace(tabKey: string, image: string, url: string): void {
+    documents[tabKey] = { image, url, annotations: [], visible: true, nextId: 1, exportedFingerprint: null }
   }
 
   function remove(tabKey: string): void {
@@ -40,18 +34,18 @@ export const useBrowserAnnotationsStore = defineStore('browser-annotations', () 
 
   function fingerprint(tabKey: string): string | null {
     const doc = documents[tabKey]
-    return doc ? JSON.stringify([doc.annotations, doc.element]) : null
+    return doc ? JSON.stringify(doc.annotations) : null
   }
 
-  function hasUnsubmitted(tabKey: string): boolean {
+  function hasUnexported(tabKey: string): boolean {
     const doc = documents[tabKey]
-    return !!doc && doc.annotations.length > 0 && fingerprint(tabKey) !== doc.submittedFingerprint
+    return !!doc && doc.annotations.length > 0 && fingerprint(tabKey) !== doc.exportedFingerprint
   }
 
-  function markSubmitted(tabKey: string, snapshot: string): void {
+  function markExported(tabKey: string, snapshot: string): void {
     const doc = documents[tabKey]
-    if (doc && fingerprint(tabKey) === snapshot) doc.submittedFingerprint = snapshot
+    if (doc && fingerprint(tabKey) === snapshot) doc.exportedFingerprint = snapshot
   }
 
-  return { documents, replace, remove, fingerprint, hasUnsubmitted, markSubmitted }
+  return { documents, replace, remove, fingerprint, hasUnexported, markExported }
 })

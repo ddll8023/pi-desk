@@ -1,6 +1,6 @@
 <!--
   内置浏览器面板：工具栏、空白起始页、受限 webview，以及与网页共用视口的固定画面批注浮层。
-  编排截图、元素选择与项目级存储分区隔离；批注交付意图由工作区接线到目标对话。
+  编排截图、元素选择与项目级存储分区隔离；元素摘要和标注图片分别由用户主动复制。
 
   面板与对话/终端/文件视图混排在同一工作区面板层，保持挂载以避免切换时页面 DOM 和 JavaScript 状态丢失。
 -->
@@ -14,7 +14,8 @@ import {
   captureBrowser,
   pickBrowserElement
 } from '../services/capture'
-import type { BrowserAnnotationDocument } from '../stores/browser-annotations'
+import type { BrowserElementContext } from '../../../../shared/browser-api'
+import { copyText } from '../../ui/clipboard'
 import BrowserAnnotationPanel from './BrowserAnnotationPanel.vue'
 import AlertDialog from '../../ui/AlertDialog.vue'
 import { openExternalUrl } from '../../editor/services/external-url'
@@ -24,10 +25,7 @@ import AppButton from '../../ui/AppButton.vue'
 const props = defineProps<{
   readonly tabKey: string
   readonly active: boolean
-  readonly targets: readonly { readonly id: string; readonly title: string }[]
-  readonly deliveryError: string | null
 }>()
-const emit = defineEmits<{ deliver: [source: string, target: string, text: string, file: File] }>()
 
 const annotations = useBrowserAnnotationsStore()
 const annotationDocument = computed(() => annotations.documents[props.tabKey])
@@ -35,10 +33,11 @@ const capturing = ref(false)
 const captureError = ref<string | null>(null)
 const confirmCapture = ref(false)
 const pickingElement = ref(false)
+const selectedElement = ref<{ url: string; element: BrowserElementContext } | null>(null)
+const copyFeedback = ref('')
 let pickSequence = 0
 let pickingWebContentsId: number | null = null
-let pickPrevious: BrowserAnnotationDocument | undefined
-let pickPreviousVisible = false
+let pickCleanup: Promise<void> = Promise.resolve()
 
 const browserStore = useBrowserStore()
 const toolbarRef = ref<InstanceType<typeof BrowserToolbar> | null>(null)
@@ -70,6 +69,8 @@ async function takeScreenshot(): Promise<void> {
   const webview = webviewRef.value
   const url = tabState.value.url
   try {
+    await pickCleanup
+    if (!props.active || webview !== webviewRef.value || tabState.value.url !== url) throw new Error('页面已变化，请重新截图。')
     if (!webview || typeof webview.getWebContentsId !== 'function') throw new Error('网页尚未准备好。')
     const result = await captureBrowser(webview.getWebContentsId())
     if (!result.ok) throw new Error(result.error)
@@ -84,28 +85,24 @@ async function takeScreenshot(): Promise<void> {
 }
 
 function onAnnotate(): void {
-  if (pickingElement.value) cancelElementPick()
+  if (pickingElement.value || selectedElement.value) cancelElementPick()
   if (annotationDocument.value) annotationDocument.value.visible = true
   else void takeScreenshot()
 }
 
 function onRecapture(): void {
-  if (annotations.hasUnsubmitted(props.tabKey)) confirmCapture.value = true
+  if (annotations.hasUnexported(props.tabKey)) confirmCapture.value = true
   else void takeScreenshot()
-}
-
-function restorePreviousAnnotation(): void {
-  if (pickPrevious && annotationDocument.value === pickPrevious) pickPrevious.visible = pickPreviousVisible
-  pickPrevious = undefined
 }
 
 function cancelElementPick(): void {
   pickSequence++
   pickingElement.value = false
+  selectedElement.value = null
+  copyFeedback.value = ''
   const id = pickingWebContentsId
   pickingWebContentsId = null
-  restorePreviousAnnotation()
-  if (id !== null) void cancelBrowserElementPick(id).catch(error => {
+  if (id !== null) pickCleanup = cancelBrowserElementPick(id).catch(error => {
     if (props.active) captureError.value = `取消元素选择失败：${error instanceof Error ? error.message : String(error)}`
   })
 }
@@ -113,19 +110,18 @@ function cancelElementPick(): void {
 async function startElementPick(): Promise<void> {
   if (capturing.value || pickingElement.value || !props.active || isBlank.value || tabState.value.loading) return
   captureError.value = null
+  copyFeedback.value = ''
   pickingElement.value = true
   const sequence = ++pickSequence
-  pickPrevious = annotationDocument.value
-  pickPreviousVisible = pickPrevious?.visible ?? false
-  if (pickPrevious) pickPrevious.visible = false
+  const previous = annotationDocument.value
+  const wasVisible = previous?.visible ?? false
+  if (previous) previous.visible = false
   await nextTick()
-  if (sequence !== pickSequence || !props.active) {
-    if (sequence === pickSequence) cancelElementPick()
-    return
-  }
-  const webview = webviewRef.value
-  const url = tabState.value.url
   try {
+    await pickCleanup
+    if (sequence !== pickSequence || !props.active) return
+    const webview = webviewRef.value
+    const url = tabState.value.url
     if (!webview || typeof webview.getWebContentsId !== 'function') throw new Error('网页尚未准备好。')
     const id = webview.getWebContentsId() as number
     pickingWebContentsId = id
@@ -133,33 +129,40 @@ async function startElementPick(): Promise<void> {
     if (sequence !== pickSequence) return
     if (!result.ok) {
       if (!result.cancelled) captureError.value = result.error
-      restorePreviousAnnotation()
       return
     }
     if (!props.active || webview !== webviewRef.value || tabState.value.url !== url) throw new Error('选择期间页面发生变化，请重试。')
-    annotations.replace(props.tabKey, result.dataUrl, url, result.element)
-    pickPrevious = undefined
+    selectedElement.value = { url, element: result.element }
   } catch (error) {
-    if (sequence === pickSequence) {
-      restorePreviousAnnotation()
-      captureError.value = error instanceof Error ? error.message : String(error)
-    }
+    if (sequence === pickSequence) captureError.value = error instanceof Error ? error.message : String(error)
   } finally {
     if (sequence === pickSequence) {
       pickingElement.value = false
-      pickingWebContentsId = null
+      if (!selectedElement.value) cancelElementPick()
     }
+    if (!selectedElement.value && annotationDocument.value === previous && previous && wasVisible
+      && (sequence === pickSequence || !pickingElement.value)) previous.visible = true
   }
 }
 
-// 元素选取失败或取消都会保留现有批注，不构成不可逆操作，不再二次确认。
+async function copyElement(): Promise<void> {
+  const result = selectedElement.value
+  if (!result) return
+  const { url, element } = result
+  const copied = await copyText(`页面：${url}\nHTML 摘要：\n${element.html}\n样式摘要：\n${element.styles}`)
+  if (selectedElement.value === result) copyFeedback.value = copied ? '已复制元素信息。' : '复制失败，可手动选中摘要复制。'
+}
+
 function onPickElement(): void {
   if (pickingElement.value) { cancelElementPick(); return }
+  if (selectedElement.value) cancelElementPick()
   void startElementPick()
 }
 
-watch(() => props.active, active => { if (!active && pickingElement.value) cancelElementPick() })
-onUnmounted(() => { if (pickingElement.value) cancelElementPick() })
+watch(() => [props.active, tabState.value.url, tabState.value.loading] as const, () => {
+  if (pickingElement.value || selectedElement.value) cancelElementPick()
+})
+onUnmounted(() => { if (pickingElement.value || selectedElement.value) cancelElementPick() })
 
 /** 快捷常用开发服务地址。 */
 const quickDevUrls = [
@@ -235,7 +238,7 @@ function bindWebviewEvents(webview: any): void {
   if (!webview || typeof webview.addEventListener !== 'function') return
 
   webview.addEventListener('did-start-loading', () => {
-    if (pickingElement.value) cancelElementPick()
+    if (pickingElement.value || selectedElement.value) cancelElementPick()
     browserStore.updateNavigationState(props.tabKey, { loading: true, error: null })
   })
 
@@ -250,7 +253,7 @@ function bindWebviewEvents(webview: any): void {
   })
 
   webview.addEventListener('did-navigate-in-page', (event: any) => {
-    if (pickingElement.value) cancelElementPick()
+    if (pickingElement.value || selectedElement.value) cancelElementPick()
     browserStore.updateNavigationState(props.tabKey, { url: event.url })
   })
 
@@ -299,6 +302,7 @@ onMounted(() => {
       :can-go-forward="tabState.canGoForward"
       :active="props.active"
       :has-annotation="!!annotationDocument"
+      :has-element="!!selectedElement"
       :picking-element="pickingElement"
       @pick-element="onPickElement"
       @back="onBack"
@@ -384,8 +388,16 @@ onMounted(() => {
         </div>
       </div>
 
-      <BrowserAnnotationPanel v-if="annotationDocument?.visible" :document="annotationDocument" :targets="props.targets" :error="props.deliveryError" @close="annotationDocument.visible = false" @recapture="onRecapture" @deliver="(target, text, file) => emit('deliver', props.tabKey, target, text, file)" />
+      <BrowserAnnotationPanel v-if="annotationDocument?.visible" :document="annotationDocument" :tab-key="props.tabKey" @close="annotationDocument.visible = false" @recapture="onRecapture" />
+    <aside v-if="selectedElement" class="absolute z-20 bottom-3 left-3 right-3 ml-auto max-h-[55%] overflow-auto scroll-area rounded-lg border border-[var(--color-desk-border)] bg-[var(--color-desk-surface)] p-3 shadow-lg sm:left-auto sm:top-3 sm:bottom-auto sm:w-80 sm:max-h-[calc(100%-24px)]" aria-label="元素信息" @keydown.esc.stop="cancelElementPick">
+      <div class="flex items-center justify-between gap-2"><h3 class="text-sm font-medium">元素信息</h3><AppButton @click="cancelElementPick">关闭</AppButton></div>
+      <p class="break-all text-xs">{{ selectedElement.url }}</p>
+      <p v-if="selectedElement.element.warning" class="text-xs">{{ selectedElement.element.warning }}</p>
+      <pre class="my-2 whitespace-pre-wrap break-all text-xs">{{ selectedElement.element.html }}{{ '\n\n' + selectedElement.element.styles }}</pre>
+      <AppButton variant="primary" @click="copyElement">复制元素信息</AppButton>
+      <p v-if="copyFeedback" class="mt-2 text-xs" role="status">{{ copyFeedback }}</p>
+    </aside>
     </div>
-    <AlertDialog :open="confirmCapture" title="重新截图会丢弃现有批注" description="当前截图的批注尚未交付，重新截图后不可恢复。" detail="" confirm-label="丢弃并截图" @cancel="confirmCapture = false" @confirm="confirmCapture = false; takeScreenshot()" />
+    <AlertDialog :open="confirmCapture" title="重新截图会丢弃现有批注" description="当前截图的批注尚未导出，重新截图后不可恢复。" detail="" confirm-label="丢弃并截图" @cancel="confirmCapture = false" @confirm="confirmCapture = false; takeScreenshot()" />
   </div>
 </template>

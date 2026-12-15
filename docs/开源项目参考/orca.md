@@ -123,7 +123,7 @@ pi-desk 曾提供声明式生成式界面（含文档版本、节点补丁与参
 | 将差异评论批量组织成修改请求 | 低 | 已有差异展示和发送消息基础，但缺评论身份、变更后锚点、批次和处理状态，需独立审阅产品设计；不必为此更换 CodeMirror |
 | 显示后台任务的创建中／失败／可取消状态 | 高 | 现有会话运行状态与 Vue 展示能覆盖状态表达，无须新增框架；这里只借鉴可见状态，不包含新增工作树创建能力 |
 | 扩展任务级执行环境编排 | 中 | 现有系统 Git 与持久工作区身份已贯通文件树、编辑器、Markdown/HTML 资源、Git 和终端；执行根由主进程解析，失效任务不静默切回主目录。终端协议按版本隔离，旧进程不自动关闭或迁移；任务来源、归档和远程执行仍需独立设计，不整体搬入 Orca 的编排模型 |
-| 浏览器元素到 Agent 上下文 | 高 | 现有受限 webview、隔离世界选取、截图批注与目标草稿合并链可承接该交互；维持显式选择上下文和不自动发送的边界，不将源码定位或局部裁图视为已有能力 |
+| 浏览器元素到 Agent 上下文 | 高 | 现有受限 webview 支持复制元素摘要与标注图片，可作为人工提供上下文的来源；不将直接接入 Agent、源码定位或局部裁图视为已有能力 |
 | 终端链接动作气泡与路由偏好 | 已落地 | 借鉴 Orca 动作气泡（内置浏览器 / 系统默认浏览器 / 复制链接）与偏好分流，依托现有 `openBrowserTab` 与 `openExternalUrl` 实现光标处菜单选择与修饰键快捷直达 |
 | 文件树排除规则与设置管理 | 已落地 | 借鉴文件树条目排除与工作区配置管理，通过独立设置分节（`FileSettingsSection`）、右键快捷隐藏与顶部眼睛开关实现纯前端即时过滤响应 |
 | 先明确手机能力白名单，再考虑扩大入口 | 高 | 现有设备身份校验与受限会话接口已提供边界，可在当前契约上说明支持范围，无新增依赖；当前为局域网扫码直连，内置公网 Relay、多主机和移动原生客户端不在该评级内 |
@@ -145,7 +145,7 @@ pi-desk 曾提供声明式生成式界面（含文档版本、节点补丁与参
 ### 本项目事实出处
 
 - [文件模块][p-files]、[`CodeMirrorEditor.vue`](../../src/renderer/src/editor/components/CodeMirrorEditor.vue)：编辑器和文件操作边界。
-- [工作区批注][p-workspace]、[`src/main/browser/ipc.ts`](../../src/main/browser/ipc.ts)、[`BrowserAnnotationPanel.vue`](../../src/renderer/src/browser/components/BrowserAnnotationPanel.vue)：受限元素采集、固定画面悬浮批注与草稿交付。
+- [工作区批注][p-workspace]、[`src/main/browser/ipc.ts`](../../src/main/browser/ipc.ts)、[`BrowserAnnotationPanel.vue`](../../src/renderer/src/browser/components/BrowserAnnotationPanel.vue)：受限元素采集、固定画面悬浮批注与复制。
 - [终端模块][p-terminal]：PTY 守护进程、历史和全局／项目快捷命令。
 - [Git 模块][p-git]、[`src/main/git/git-command.ts`](../../src/main/git/git-command.ts)、[`src/shared/git-api.ts`](../../src/shared/git-api.ts)：`GitRunOptions`、固定 Git 通道和请求范围。
 - [`workspace-manager.ts`](../../src/main/workspaces/workspace-manager.ts)、[`workspace-store.ts`](../../src/main/workspaces/workspace-store.ts)、[`workspace-api.ts`](../../src/shared/workspace-api.ts)、[`worktree-service.ts`](../../src/main/git/worktree-service.ts)及 [`projects/ipc.ts`](../../src/main/projects/ipc.ts)、[`git/ipc.ts`](../../src/main/git/ipc.ts)、[`terminal-manager.ts`](../../src/main/terminal/terminal-manager.ts)、[`workspace-tabs.ts`](../../src/renderer/src/workspace/stores/workspace-tabs.ts)：工作区身份、会话绑定、执行上下文与生命周期；`task-workspaces.json` 按需保存在应用数据目录，不导入未登记的外部工作树。

@@ -343,13 +343,6 @@ export const useSessionViewStore = defineStore('session-view', () => {
     if (prompt !== null) releaseImages(prompt.input.images)
   }
 
-  /** 核对批注交付目标的标签、内容与输入身份；仅返回匹配结果，不写入草稿。 */
-  function annotationTargetMatches(projectPath: string, tabKey: string, identity: string, inputKey: string): boolean {
-    return workspace.activeTab === tabKey && workspace.hasChatTabKey(projectPath, tabKey)
-      && workspace.isChatInteractive && workspace.annotationTargetIdentity(projectPath, tabKey) === identity
-      && key.value === inputKey
-  }
-
   function updateFirstSelection(patch: Partial<FirstPromptSelection>): void {
     const selectionKey = workspace.firstPromptSelectionKey
     if (selectionKey === null) return
@@ -449,7 +442,6 @@ export const useSessionViewStore = defineStore('session-view', () => {
     takePendingPrompt,
     finishPendingPrompt,
     restoreInput,
-    annotationTargetMatches,
     initialize,
     dispose,
     takeInput,

@@ -12,7 +12,7 @@
 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChatMessageList from '../../sessions/components/ChatMessageList.vue'
 import BackgroundTasksBar from '../../sessions/components/BackgroundTasksBar.vue'
 import AntigravitySessionPane from '../../sessions/components/AntigravitySessionPane.vue'
@@ -20,7 +20,6 @@ import SessionArtifactsRail from '../../sessions/components/SessionArtifactsRail
 import ExtensionNotificationBar from '../../sessions/components/ExtensionNotificationBar.vue'
 import FileEditorView from '../../editor/components/FileEditorView.vue'
 import BrowserView from '../../browser/components/BrowserView.vue'
-import { useBrowserAnnotationsStore } from '../../browser/stores/browser-annotations'
 import PromptComposer from '../../sessions/components/PromptComposer.vue'
 import TerminalView from '../../workspace/components/TerminalView.vue'
 import WorkspaceTabBar from '../../workspace/components/WorkspaceTabBar.vue'
@@ -86,10 +85,6 @@ onUnmounted(() => {
 const terminalStore = useTerminalStore()
 const workspaceTabsStore = useWorkspaceTabsStore()
 const taskWorkspacesStore = useTaskWorkspacesStore()
-const browserAnnotations = useBrowserAnnotationsStore()
-const composerRef = ref<InstanceType<typeof PromptComposer> | null>(null)
-const annotationDeliveryError = ref<string | null>(null)
-let annotationDeliveryPending = false
 const { currentProject } = storeToRefs(projectStore)
 const { open: settingsOpen } = storeToRefs(settingsStore)
 
@@ -135,47 +130,6 @@ function submitOpen(intent: ChatOpenIntent | null): void {
 
 async function onSelectTab(key: string): Promise<void> {
   submitOpen(await workspaceTabsStore.activateTab(key))
-}
-
-const annotationTargets = computed(() => workspaceTabsStore.tabs
-  .filter(tab => tab.kind === 'chat').map(tab => ({ id: tab.id, title: tab.title })))
-
-/** 切换目标后由实际输入区核对身份并合并，不向后台草稿直接写入。 */
-async function onDeliverAnnotation(source: string, target: string, text: string, file: File): Promise<void> {
-  if (annotationDeliveryPending) return
-  annotationDeliveryError.value = null
-  const project = projectPath.value
-  const document = browserAnnotations.documents[source]
-  const fingerprint = browserAnnotations.fingerprint(source)
-  if (!project || workspaceTabsStore.activeTab !== source || !document || !fingerprint) {
-    annotationDeliveryError.value = '来源浏览器已变化，批注未交付。'
-    return
-  }
-  const identity = workspaceTabsStore.annotationTargetIdentity(project, target)
-  if (identity === null) {
-    annotationDeliveryError.value = '目标对话已关闭，批注未交付。'
-    return
-  }
-  annotationDeliveryPending = true
-  try {
-    const intent = await workspaceTabsStore.activateTab(target)
-    if (intent !== null) await sessionStore.openIntent(intent)
-    await nextTick()
-    if (projectPath.value !== project || workspaceTabsStore.activeTab !== target
-      || workspaceTabsStore.annotationTargetIdentity(project, target) !== identity
-      || browserAnnotations.documents[source] !== document || browserAnnotations.fingerprint(source) !== fingerprint) {
-      throw new Error('对话或批注已变化，批注未交付。')
-    }
-    const composer = composerRef.value
-    if (!composer) throw new Error('目标输入区不可用，批注未交付。')
-    const error = composer.mergeBrowserAnnotation(project, target, identity, sessionViewStore.key, text, file)
-    if (error) throw new Error(error)
-    browserAnnotations.markSubmitted(source, fingerprint)
-  } catch (error) {
-    annotationDeliveryError.value = error instanceof Error ? error.message : String(error)
-  } finally {
-    annotationDeliveryPending = false
-  }
 }
 
 async function onCloseTab(key: string): Promise<void> {
@@ -266,12 +220,6 @@ function openCommandSettings(): void {
     <AppButton variant="unstyled" class="workspace-notice-close" aria-label="关闭工作区提示" @click="taskWorkspacesStore.clearError()">关闭</AppButton>
   </p>
 
-  <p v-if="annotationDeliveryError" class="workspace-notice" role="alert">
-    <span class="min-w-0 flex-1">{{ annotationDeliveryError }}</span>
-    <AppButton variant="unstyled" class="workspace-notice-close" @click="annotationDeliveryError = null">关闭</AppButton>
-  </p>
-
-  <!-- 终端操作失败只提示，不改变已建立的标签；关闭后不再重复展示。 -->
   <p v-if="terminalStore.error !== null" class="workspace-notice" role="status">
     <span class="min-w-0 flex-1">{{ terminalStore.error }}</span>
     <AppButton variant="unstyled" class="workspace-notice-close" aria-label="关闭提示" @click="terminalStore.clearError()">关闭</AppButton>
@@ -319,7 +267,6 @@ function openCommandSettings(): void {
         </div>
       </section>
       <PromptComposer
-        ref="composerRef"
         :focus-token="props.composerFocusToken"
         :active="!settingsOpen && !workspaceTabsStore.isChatAntigravity && (workspaceTabsStore.isChatNewDraft || workspaceTabsStore.isChatReady)"
       />
@@ -396,7 +343,7 @@ function openCommandSettings(): void {
       :inert="workspaceTabsStore.activeTab !== browser.key"
       :aria-hidden="workspaceTabsStore.activeTab !== browser.key"
     >
-      <BrowserView :tab-key="browser.key" :active="!settingsOpen && workspaceTabsStore.activeTab === browser.key" :targets="annotationTargets" :delivery-error="annotationDeliveryError" @deliver="onDeliverAnnotation" />
+      <BrowserView :tab-key="browser.key" :active="!settingsOpen && workspaceTabsStore.activeTab === browser.key" />
     </div>
 
     <!-- 非新草稿、非 Antigravity 独立会话、身份不匹配且无日志历史与本地待发送消息时才占位；待发送内容可独立保持面板可见。 -->

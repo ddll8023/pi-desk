@@ -621,21 +621,6 @@ const IMAGE_MIME_TYPES: readonly string[] = ['image/png', 'image/jpeg', 'image/g
 const MAX_IMAGE_COUNT = PROMPT_IMAGE_MAX_COUNT
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
-/** 在目标输入区就绪后原子合并；任何校验失败均不改动现有草稿。 */
-function mergeBrowserAnnotation(projectPath: string, tabKey: string, identity: string, inputKey: string, text: string, file: File): string | null {
-  if (!props.active || projectStore.currentProject?.path !== projectPath
-    || !sessionViewStore.annotationTargetMatches(projectPath, tabKey, identity, inputKey)) return '目标对话已变化，批注未交付。'
-  if (startupRequested.value || !canSubmit.value) return '目标对话暂不可编辑，请稍后重试。'
-  if (imageSupported.value === false) return '当前模型不支持图片附件。'
-  if (file.type !== 'image/png' || file.size > MAX_IMAGE_BYTES) return '批注截图超过图片附件大小上限（5 MiB）。'
-  if (pendingImages.value.length >= MAX_IMAGE_COUNT) return `目标对话最多携带 ${MAX_IMAGE_COUNT} 张图片。`
-  const entry = sessionViewStore.createImage(file)
-  draft.value = [draft.value, text].filter(Boolean).join('\n\n')
-  pendingImages.value = [...pendingImages.value, entry]
-  return null
-}
-defineExpose({ mergeBrowserAnnotation })
-
 /** 标注只更新所属图片资料；提示词草稿保持原样，迟到的弹层更新不能创建附件。 */
 function updateImageAnnotations(objectUrl: string, annotations: ImageAnnotationDocument): void {
   if (imageMaterialDisabled.value) return

@@ -75,7 +75,7 @@
 | --- | --- |
 | `src/renderer/src/sessions/stores/session.ts` | 按项目的列表窗口与读取调度、串行打开／重载、按标签意图提交打开、删除与待确认目标 |
 | `src/renderer/src/sessions/stores/session-runs.ts` | 运行清单、副本状态、释放与结束 |
-| `src/renderer/src/sessions/stores/session-view.ts` | 会话输入、阅读与展开状态，按标签保存待发送快照（含显式首发选择）、核对同步并保留未确认输入，原位新草稿的独立留底、浏览器批注交付目标身份核对及图片与绑定标注的移交、还原与回收 |
+| `src/renderer/src/sessions/stores/session-view.ts` | 会话输入、阅读与展开状态，按标签保存待发送快照（含显式首发选择）、核对同步并保留未确认输入，原位新草稿的独立留底、以及图片与绑定标注的移交、还原与回收 |
 | `src/renderer/src/sessions/stores/session-branch.ts` | 会话多分支历史归档、按轮分支状态与索引切换 |
 | `src/renderer/src/sessions/stores/chat-navigation.ts` | 对话内跳转登记：按会话键发布轮次入口与当前轮，转交顶部栏消息定位意图 |
 | `src/renderer/src/sessions/stores/extension-ui.ts` | 运行目标的扩展对话、通知、widget 展示副本 |
@@ -104,7 +104,7 @@
 | `src/renderer/src/sessions/components/UsageSessionList.vue` | 用量会话明细列表：范围内消耗 Top 与各类下钻共用，行点击打开对应会话 |
 | `src/renderer/src/sessions/components/UsageHeatmap.vue` | 近 53 周按日 Token 热力图：7 行日历格、月份与星期标签、四级强度配色、悬停读数与整图无障碍描述；有记录格子可点击下钻当日 |
 | `src/renderer/src/sessions/components/UsageCompositionBar.vue` | 用量构成条：四段堆叠、段间 1px 分隔与非零段 2px 保底，供概览与模型／项目分布行复用 |
-| `src/renderer/src/sessions/components/PromptComposer.vue` | 提示词与独立图片资料编排、视窗全局粘贴与剪贴板截图提取、对话期间草稿与标注编辑、文件树拖入引用、命令与补全；模型与思考程度胶囊位于输入行右侧、发送键之前，不在 ＋ 菜单里；＋ 菜单为一级分类行 + 二级面板的双级结构（技能与常用消息常驻面板内；技能取与斜杠补全同源的清单，点击在光标处插入 `/skill:<名称>` 命令胶囊而不发送，同一消息可插多条，宿主只展开开头那条；输入行是富文本，`@` 文件引用与 `/` 命令以胶囊包裹，提交内容仍是纯文本）；浏览器批注草稿合并；固定提示词、图片及标注快照、后台提交与失败恢复；运行中排队条目按宿主回传逐条展示并可插队、编辑、删除或整队撤回；显式同步及确认结束原运行后的输入恢复 |
+| `src/renderer/src/sessions/components/PromptComposer.vue` | 提示词与独立图片资料编排、视窗全局粘贴与剪贴板截图提取、对话期间草稿与标注编辑、文件树拖入引用、命令与补全；模型与思考程度胶囊位于输入行右侧、发送键之前，不在 ＋ 菜单里；＋ 菜单为一级分类行 + 二级面板的双级结构（技能与常用消息常驻面板内；技能取与斜杠补全同源的清单，点击在光标处插入 `/skill:<名称>` 命令胶囊而不发送，同一消息可插多条，宿主只展开开头那条；输入行是富文本，`@` 文件引用与 `/` 命令以胶囊包裹，提交内容仍是纯文本）；固定提示词、图片及标注快照、后台提交与失败恢复；运行中排队条目按宿主回传逐条展示并可插队、编辑、删除或整队撤回；显式同步及确认结束原运行后的输入恢复 |
 | `src/renderer/src/sessions/components/PromptRichEditor.vue` | 输入坞的富文本输入：纯文本与引用胶囊混排、序列化与草稿恢复、`@` 与 `/` 的光标上下文、输入法组合态与纯文本粘贴 |
 | `src/renderer/src/sessions/components/RuntimeThinkingSelect.vue` | 输入行右侧的思考程度胶囊：普通空标签与 `/new` 草稿均显示，候选来自模型目录预读，直接显示 Pi 英文档位标识；草稿未手选时，显示已保存且仍可用的逐模型默认档位（见[供应商与认证](providers-auth.md)）；能力未知或没有可调档位时禁用并说明。绑定后候选取会话能力清单，有多个候选或仍有待应用的首发档位时显示；切换不写全局默认，实际生效值以会话回报为准 |
 | `src/renderer/src/sessions/components/PromptImageMaterials.vue` | 输入坞内图片附件行：导入、移除、缩略图与独立标注按钮双入口、标注数量展示 |
@@ -140,7 +140,7 @@
 - [F-process](shared.md#f-process受管进程与-sdk-公共设施共享)：SDK 定位、固定环境、产品资源清单与进程终止。SDK 动态加载不代表宿主可自行选择任意授权目录。
 - [记忆](memory.md)：宿主初始化时携带受管记忆配置并在资源加载前写入，会话按插件启用状态装配内联记忆能力（`src/sdk-host/memory/`）。
 - [F-ui](shared.md#f-ui前端共享展示共享)、[F-style](shared.md#f-style全局主题与业务样式混合)：Markdown、数学、复制、浮层和聊天样式。
-- [项目与信任](projects-trust.md)：登记项目与目标授权；[工作区](workspace-tabs.md)：原标签绑定、选择与关闭，以及浏览器批注的来源固定和目标切换编排。输入坞的 `mergeBrowserAnnotation` 在目标就绪后复核身份并合并草稿，两模块不拥有 SDK 分配权。
+- [项目与信任](projects-trust.md)：登记项目与目标授权；[工作区](workspace-tabs.md)：原标签绑定、选择与关闭。两模块不拥有 SDK 分配权。
 - [供应商](providers-auth.md)：`RuntimeModelSelect.vue` 提供输入行内的模型胶囊，持久默认模型不等于当前会话模型；`UsageDetailDialog.vue` 经认证服务读取 Codex 与 OpenCode Go 账户额度，经供应商模块的 Antigravity 服务读取本机 CLI 账户额度；查询机制与凭据边界分别由对应模块维护。
 - [文件](files-editor.md)：`project-file` Store 提供 `@` 文件候选；[资源](resources-mcp.md) 提供技能和命令补全；[偏好](preferences.md) 提供快捷输入。
 
@@ -193,6 +193,5 @@ Pi 日志由 SDK 宿主解析；新旧 Antigravity 历史由主进程直接读�
 
 发送时图片及标注与提示词一起固定，但说明不拼入提示词，也不作为命令或模板的文字参数。模型接收图片本体及独立的编号、比例坐标和说明；结构化资料随 SDK 会话历史保存，实时与历史投影按原用户消息中的图片顺序还原，不另建用户轮次或回退身份。失败恢复及修改重试保留可还原图片与绑定说明，提示词回到输入框，图片资料回到独立区域；处理器消费输入但未走常规提交时保留图片资料，不自动重发。
 
-浏览器批注交付只在指定项目、标签内容与输入身份匹配且输入坞可编辑时合并；模型图片能力与附件限制仍由输入坞核对，拒绝时不改动原草稿。成功时追加批注文字与图片，不自动提交给 SDK；浏览器采集、悬浮编辑与关闭边界见[工作区批注](workspace-tabs.md#浏览器批注)。
 
 未提交的提示词、图片及标注草稿和阅读状态只保留页面内；空闲回收后的会话可在发送时恢复，不意味着应用重启后恢复所有运行任务。应用退出关闭 SDK 宿主，终端常驻是另一条生命周期。独立宿主不隔离项目文件，多会话不承诺自动解决并行文件修改。

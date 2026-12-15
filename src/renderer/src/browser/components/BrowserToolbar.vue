@@ -17,6 +17,7 @@ const props = defineProps<{
   readonly inputUrl: string
   readonly active: boolean
   readonly hasAnnotation: boolean
+  readonly hasElement: boolean
   readonly pickingElement: boolean
 }>()
 
@@ -136,9 +137,9 @@ defineExpose({
       </AppButton>
     </AppTooltip>
 
-    <AppTooltip :label="props.pickingElement ? '取消元素选择' : '选择网页元素'" placement="bottom" mode="floating">
-      <AppButton variant="ghost" :disabled="!props.pickingElement && (!props.url || props.url === 'about:blank' || props.loading)" :aria-label="props.pickingElement ? '取消元素选择' : '选择网页元素'" @click="emit('pickElement')">
-        {{ props.pickingElement ? '取消选择' : '选择元素' }}
+    <AppTooltip :label="props.pickingElement ? '取消元素选择' : props.hasElement ? '重新选择网页元素' : '选择网页元素'" placement="bottom" mode="floating">
+      <AppButton variant="ghost" :disabled="!props.pickingElement && (!props.url || props.url === 'about:blank' || props.loading)" :aria-label="props.pickingElement ? '取消元素选择' : props.hasElement ? '重新选择网页元素' : '选择网页元素'" @click="emit('pickElement')">
+        {{ props.pickingElement ? '取消选择' : props.hasElement ? '重新选择' : '选择元素' }}
       </AppButton>
     </AppTooltip>
 
