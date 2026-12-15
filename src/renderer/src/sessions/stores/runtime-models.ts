@@ -157,7 +157,8 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
 
   /**
    * 当前可见的模型来源：就绪时取 Runtime 能力，未启动时取主进程预读；
-   * 两处都会按 Runtime 代际或预读范围丢弃过期结果。模型选择器与设置页的模型分节共用这一份。
+   * 两处都会按 Runtime 代际或预读范围丢弃过期结果。模型选择器与设置页共用这份可用候选；
+   * 设置页另展示本地已配置条目，不将它们作为可用候选。
    */
   const availableModels = computed<readonly ModelSummary[]>(() => {
     if (deps.view.value.phase === 'ready') {

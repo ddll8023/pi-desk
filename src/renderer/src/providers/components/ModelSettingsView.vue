@@ -29,7 +29,7 @@ const modelsConfigStore = useModelsConfigStore()
 const runtimeStore = useRuntimeStore()
 const sessionStore = useSessionStore()
 const { statusView, providers: authProviders, configError, flow, flowAction, logoutAction, configuredCount } = storeToRefs(authStore)
-const { view: configView, providers: customProviders, snapshot, parseError, busy: configBusy, actionError } = storeToRefs(modelsConfigStore)
+const { view: configView, providers: customProviders, snapshot, displaySnapshot, parseError, busy: configBusy, actionError } = storeToRefs(modelsConfigStore)
 const {
   availableModels, hiddenModels, modelDisplayLoaded, modelDisplayView,
   view: runtimeView, piDefaultModel
@@ -57,15 +57,43 @@ const copiedBlock = ref<string | null>(null)
 const failedBlock = ref<string | null>(null)
 
 const catalogLoaded = computed(() => runtimeStore.capabilitiesView.phase === 'ready')
+/** 仅为管理页提取本地模型身份；没有 Pi 目录时不推断运行能力。 */
+function readConfiguredModels(entry: ModelsConfigProvider): ModelSummary[] {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(entry.json)
+  } catch {
+    return []
+  }
+  if (typeof parsed !== 'object' || parsed === null || !('models' in parsed) || !Array.isArray(parsed.models)) return []
+  const models: ModelSummary[] = []
+  for (const item of parsed.models as readonly unknown[]) {
+    if (typeof item !== 'object' || item === null || !('id' in item)
+      || typeof item.id !== 'string' || item.id.trim() === '') continue
+    const name = 'name' in item && typeof item.name === 'string' && item.name.trim() !== '' ? item.name : null
+    models.push({ provider: entry.id, id: item.id, name, contextWindow: null, imageInput: null })
+  }
+  return models
+}
+
+const displayProviders = computed(() => displaySnapshot.value?.providers ?? [])
+const displayProviderById = computed(() => new Map(displayProviders.value.map(provider => [provider.id, provider])))
+
 const modelsByProvider = computed<ReadonlyMap<string, readonly ModelSummary[]>>(() => {
-  const collected = new Map<string, ModelSummary[]>()
-  for (const model of availableModels.value) {
-    const models = collected.get(model.provider) ?? []
-    models.push(model)
+  const collected = new Map<string, Map<string, ModelSummary>>()
+  for (const model of [...availableModels.value, ...displayProviders.value.flatMap(readConfiguredModels)]) {
+    const models = collected.get(model.provider) ?? new Map<string, ModelSummary>()
+    if (!models.has(model.id)) models.set(model.id, model)
     collected.set(model.provider, models)
   }
-  return collected
+  return new Map(Array.from(collected, ([provider, models]) => [provider, [...models.values()]] as const))
 })
+const catalogModels = computed(() => [...modelsByProvider.value.values()].flat())
+
+/** 本地条目不代表 Pi 已将其列为可用候选。 */
+function isRuntimeCandidate(model: ModelSummary): boolean {
+  return availableModels.value.some(candidate => candidate.provider === model.provider && candidate.id === model.id)
+}
 const customProviderById = computed<ReadonlyMap<string, ModelsConfigProvider>>(() => (
   new Map(customProviders.value.map(provider => [provider.id, provider]))
 ))
@@ -92,6 +120,7 @@ function hiddenCountFor(models: readonly ModelSummary[], hiddenIds: ReadonlySet<
 }
 
 function toRow(provider: AuthProviderStatus): ProviderRow {
+  const displayEntry = displayProviderById.value.get(provider.providerId)
   const entry = customProviderById.value.get(provider.providerId) ?? null
   const models = modelsByProvider.value.get(provider.providerId) ?? []
   const hiddenIds = hiddenIdsOf(provider.providerId)
@@ -101,8 +130,8 @@ function toRow(provider: AuthProviderStatus): ProviderRow {
     status: providerStatusLabel(provider),
     modelCount: provider.modelCount,
     hiddenCount: hiddenCountFor(models, hiddenIds),
-    custom: entry !== null,
-    hasApiKey: entry?.hasApiKey === true,
+    custom: displayEntry !== undefined,
+    hasApiKey: displayEntry?.hasApiKey === true,
     configured: provider.configured,
     authStatus: provider,
     entry,
@@ -115,7 +144,7 @@ function toRow(provider: AuthProviderStatus): ProviderRow {
 const allProviderRows = computed<ProviderRow[]>(() => {
   const rows = authProviders.value.map(toRow)
   const knownIds = new Set(authProviders.value.map(provider => provider.providerId))
-  for (const custom of customProviders.value) {
+  for (const custom of displayProviders.value) {
     if (knownIds.has(custom.id)) continue
     const models = modelsByProvider.value.get(custom.id) ?? []
     const hiddenIds = hiddenIdsOf(custom.id)
@@ -141,13 +170,13 @@ const allProviderRows = computed<ProviderRow[]>(() => {
         storedType: null,
         modelCount: custom.modelCount
       },
-      entry: custom,
+      entry: customProviderById.value.get(custom.id) ?? null,
       models,
       hiddenIds
     })
   }
   for (const [providerId, models] of modelsByProvider.value) {
-    if (knownIds.has(providerId) || customProviderById.value.has(providerId)) continue
+    if (knownIds.has(providerId) || displayProviderById.value.has(providerId)) continue
     const hiddenIds = hiddenIdsOf(providerId)
     const name = providerId
     rows.push({
@@ -202,7 +231,7 @@ const filteredProviderRows = computed(() => {
 const modelRows = computed(() => {
   const keyword = query.value.trim().toLocaleLowerCase()
   const visibleProviders = new Set(filteredProviderRows.value.map(row => row.id))
-  return availableModels.value.filter(model => (
+  return catalogModels.value.filter(model => (
     (selectedProviderId.value === null || model.provider === selectedProviderId.value)
     && visibleProviders.has(model.provider)
     && (keyword === '' || `${model.name ?? ''} ${model.id} ${model.provider}`.toLocaleLowerCase().includes(keyword))
@@ -215,9 +244,10 @@ const displayFilteredModelRows = computed(() => modelRows.value.filter(model => 
 const selectedModel = computed(() => {
   const identity = selectedModelIdentity.value
   if (identity !== null) {
-    return availableModels.value.find(model => model.provider === identity.provider && model.id === identity.modelId) ?? null
+    const visible = displayFilteredModelRows.value.find(model => model.provider === identity.provider && model.id === identity.modelId)
+    if (visible !== undefined) return visible
   }
-  return modelRows.value[0] ?? null
+  return displayFilteredModelRows.value[0] ?? null
 })
 const selectedModelProvider = computed(() => selectedModel.value === null
   ? null : allProviderRows.value.find(row => row.id === selectedModel.value?.provider) ?? null)
@@ -257,6 +287,8 @@ const displayError = computed(() => modelDisplayView.value.phase === 'error' ? m
 const canToggle = computed(() => modelDisplayLoaded.value && !displayLoading.value)
 const configLoading = computed(() => configView.value.phase === 'loading' || configView.value.phase === 'idle')
 const configLoadError = computed(() => configView.value.phase === 'error' ? configView.value.error.message : null)
+const showingPreviousConfig = computed(() => displaySnapshot.value !== null
+  && (configLoading.value || configLoadError.value !== null || parseError.value !== null))
 const configActionError = computed(() => actionError.value?.message ?? null)
 const catalogLoading = computed(() => runtimeStore.capabilitiesView.phase === 'loading' || runtimeStore.capabilitiesView.phase === 'idle')
 const catalogError = computed(() => runtimeStore.capabilitiesView.phase === 'error'
@@ -288,7 +320,7 @@ function isHidden(model: ModelSummary): boolean {
 
 function selectProvider(row: ProviderRow | null): void {
   selectedProviderId.value = row?.id ?? null
-  const next = row?.models[0] ?? (row === null ? availableModels.value[0] : undefined)
+  const next = row?.models[0] ?? (row === null ? catalogModels.value[0] : undefined)
   selectedModelIdentity.value = next === undefined ? null : { provider: next.provider, modelId: next.id }
 }
 
@@ -435,7 +467,7 @@ async function confirmCredentialRemoval(): Promise<void> {
 }
 async function confirmDelete(): Promise<void> {
   const id = pendingDelete.value
-  if (id === null) return
+  if (id === null || !customProviderById.value.has(id) || parseError.value !== null) return
   const removed = await modelsConfigStore.remove(id)
   pendingDelete.value = null
   if (!removed) return
@@ -487,6 +519,7 @@ onUnmounted(() => authStore.dispose())
     <p v-else-if="parseError !== null" role="alert" class="status-notice status-notice-error">
       models.json 无法解析，已暂停写入：{{ parseError }} 先在外部修正文件，再点「重新读取」。
     </p>
+    <p v-if="showingPreviousConfig" role="status" class="hint-text">{{ configLoading ? '正在重新读取，暂时显示上次成功读取的本地模型。' : '本地配置未能更新，仍显示上次成功读取的模型。' }}</p>
     <div v-if="notice !== null" role="status" class="status-notice status-notice-info">
       <p>{{ notice }}</p>
       <AppButton variant="compact" class="mt-2" :disabled="sessionStore.opening" @click="reloadRuntime">
@@ -525,7 +558,7 @@ onUnmounted(() => authStore.dispose())
       <aside class="model-settings__providers" aria-label="供应商列表" :aria-busy="statusView.phase === 'loading'">
         <div class="model-settings__panel-heading"><h2>供应商</h2><span>{{ filteredProviderRows.length }} / {{ allProviderRows.length }}</span></div>
         <button type="button" class="model-settings__all-providers" :class="{ 'is-selected': selectedProviderId === null }" :aria-pressed="selectedProviderId === null" @click="selectProvider(null)">
-          全部模型 <span>{{ availableModels.length }}</span>
+          全部模型 <span>{{ catalogModels.length }}</span>
         </button>
         <p v-if="statusView.phase === 'loading' && filteredProviderRows.length === 0" role="status" class="hint-text">正在读取供应商…</p>
         <p v-else-if="filteredProviderRows.length === 0" class="hint-text">
@@ -555,8 +588,8 @@ onUnmounted(() => authStore.dispose())
         </div>
         <div class="model-settings__table-header" aria-hidden="true"><span>模型 / ID</span><span class="model-settings__model-capability">能力</span><span class="model-settings__model-context">上下文</span><span>显示</span></div>
         <div class="model-settings__model-scroll">
+          <p v-if="displayError !== null" role="alert" class="model-settings__empty model-settings__empty-error">{{ displayError }}</p>
           <p v-if="catalogLoading && modelRows.length === 0" role="status" class="model-settings__empty">正在读取模型目录…</p>
-          <p v-else-if="displayError !== null" role="alert" class="model-settings__empty model-settings__empty-error">{{ displayError }}</p>
           <p v-else-if="displayFilteredModelRows.length === 0" class="model-settings__empty">
             <strong>{{ modelRows.length === 0 ? '没有可显示的模型' : '没有匹配的模型' }}</strong>
             <span>{{ modelRows.length === 0 ? '配置供应商或清除筛选条件后，模型会出现在这里。' : '调整搜索词或显示筛选。' }}</span>
@@ -565,7 +598,7 @@ onUnmounted(() => authStore.dispose())
             <li v-for="model in displayFilteredModelRows" :key="`${model.provider}:${model.id}`" class="model-settings__model-row">
               <button type="button" class="model-settings__model-select" :class="{ 'is-selected': selectedModel?.provider === model.provider && selectedModel?.id === model.id }" :aria-pressed="selectedModel?.provider === model.provider && selectedModel?.id === model.id" @click="selectModel(model)">
                 <span class="model-settings__model-identity"><strong>{{ model.name ?? model.id }}</strong><code>{{ model.id }}</code></span>
-                <span class="model-settings__model-capability">{{ model.imageInput === true ? '图片输入' : model.imageInput === false ? '文本' : '能力未知' }}</span>
+                <span class="model-settings__model-capability">{{ !isRuntimeCandidate(model) ? '已配置' : model.imageInput === true ? '图片输入' : model.imageInput === false ? '文本' : '能力未知' }}</span>
                 <span class="model-settings__model-context">{{ model.contextWindow === null ? '—' : `${Math.round(model.contextWindow / 1000)}K` }}</span>
               </button>
               <button type="button" role="switch" class="model-settings__visibility-switch" :class="{ 'is-on': !isHidden(model) }" :aria-checked="!isHidden(model)" :aria-label="`${isHidden(model) ? '在对话页显示' : '从对话页隐藏'} ${model.name ?? model.id}`" :disabled="!canToggle" @click="toggleModelVisibility(model)"><span aria-hidden="true" /></button>

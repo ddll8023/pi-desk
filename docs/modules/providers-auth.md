@@ -24,7 +24,7 @@
 | `src/shared/models-config-api.ts` | `models.json` 条目、参数覆盖与覆盖条目原文的请求、快照与校验 |
 | `src/shared/pi-settings-api.ts` | 默认模型、逐模型默认思考档位与压缩预算的读取／写入契约 |
 | `src/renderer/src/providers/stores/auth.ts` | 认证状态、流程副本及临时输入 |
-| `src/renderer/src/providers/stores/models-config.ts` | 供应商条目与覆盖层快照、条目编辑与窗口覆盖动作 |
+| `src/renderer/src/providers/stores/models-config.ts` | 供应商条目与覆盖层快照、独立的本地目录展示快照、条目编辑与窗口覆盖动作 |
 | `src/renderer/src/providers/stores/model-tuning.ts` | 逐模型默认思考档位与压缩预算的读取和写入、生效预留值解析 |
 | `src/renderer/src/providers/services/auth.ts` | 认证与 Codex、OpenCode Go 额度桥接、登录事件与错误细节 |
 | `src/renderer/src/providers/services/models-config.ts` | 供应商条目与窗口覆盖桥接 |
@@ -57,7 +57,7 @@
 - [F-platform](shared.md#f-platform文件锁外链与基础错误共享)：配置写锁、外链与基础错误。
 - [F-process](shared.md#f-process受管进程与-sdk-公共设施共享)：固定 agent 目录、受管 SDK 加载与进程终止。
 - [会话](sessions-chat.md)：切换当前模型、重新加载资源与 `UsageDetailDialog.vue` 的额度展示入口；登录成功不意味着已有会话自动加载新凭据。
-- [偏好](preferences.md)：模型展示偏好的读写服务；[资源](resources-mcp.md)：启动前模型目录使用共享资源预读。
+- [偏好](preferences.md)：模型展示偏好的读写服务；[资源](resources-mcp.md)：启动前的可用模型候选使用共享资源预读。
 
 ## 调用链与数据所有者
 
@@ -81,7 +81,7 @@
 
 ## 生命周期与安全边界
 
-模型设置页挂载时初始化认证、供应商快照、模型展示偏好和模型预读，卸载时释放认证订阅。自定义供应商保存或删除后，页面会刷新凭据状态与模型目录预览，并尝试重载当前会话；运行中的会话不自动中断。模型显示偏好在目录行就地写回 Desktop 配置；本地模型参数与压缩触发值仍由各自 Store 定点写入 Pi 配置。子代理模型策略由 Desktop 配置持久化，主进程在会话授权时将策略随 `SdkSessionTarget` 下发；当前 SDK 会话使用启动快照，修改后需新建或重新加载会话生效。模型和档位的继承顺序见[子代理执行与隔离](sub-agent.md#执行与隔离)。只声明 `modelOverrides` 的条目属覆盖层，不计入供应商清单与模型数。认证流程目标独立于供应商筛选状态；收起认证弹窗会清空未提交输入但不取消 OAuth 流程，只有明确取消才请求终止；API Key 模式取消会退出流程。密钥和验证码不作为 Provider 状态快照回传；自定义配置中的真实密钥使用哨兵显示，保存由主进程按位置还原。
+模型设置页挂载时初始化认证、供应商快照、模型展示偏好和模型预读，卸载时释放认证订阅。本地已配置条目不等 Pi 预读；Pi 返回后按供应商和模型 ID 合并，仅在本地存在的条目不进入可用模型候选。重读中或读取失败时保留上次有效的本地展示快照，并提示其状态；该快照不作为写入依据。单模型检视保留仍可见的选中项，否则显示筛选结果的首项；无结果时清空。自定义供应商保存或删除后，页面会刷新凭据状态与模型目录预览，并尝试重载当前会话；运行中的会话不自动中断。模型显示偏好在目录行就地写回 Desktop 配置；本地模型参数与压缩触发值仍由各自 Store 定点写入 Pi 配置。子代理模型策略由 Desktop 配置持久化，主进程在会话授权时将策略随 `SdkSessionTarget` 下发；当前 SDK 会话使用启动快照，修改后需新建或重新加载会话生效。模型和档位的继承顺序见[子代理执行与隔离](sub-agent.md#执行与隔离)。只声明 `modelOverrides` 的条目属覆盖层，不计入供应商清单与模型数。认证流程目标独立于供应商筛选状态；收起认证弹窗会清空未提交输入但不取消 OAuth 流程，只有明确取消才请求终止；API Key 模式取消会退出流程。密钥和验证码不作为 Provider 状态快照回传；自定义配置中的真实密钥使用哨兵显示，保存由主进程按位置还原。
 
 认证完成不自动重载运行中的会话。弹窗内发起会话重载时，先关闭认证弹窗，再进入既有的会话重载与中断确认链，避免叠加焦点约束。
 

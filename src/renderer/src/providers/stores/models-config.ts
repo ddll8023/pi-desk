@@ -36,6 +36,14 @@ export const useModelsConfigStore = defineStore('modelsConfig', () => {
   const deleteView = ref<ModelsConfigActionView>({ phase: 'idle' })
   const overrideView = ref<ModelsConfigActionView>({ phase: 'idle' })
 
+  const displaySnapshot = ref<ModelsConfigSnapshot | null>(null)
+
+  /** 读盘结果仍控制编辑；只有可解析的快照才替换目录展示。 */
+  function applySnapshot(data: ModelsConfigSnapshot): void {
+    if (data.parseError === null) displaySnapshot.value = data
+    view.value = { phase: 'ready', data }
+  }
+
   const snapshot = computed<ModelsConfigSnapshot | null>(() => {
     const current = view.value
     return current.phase === 'ready' ? current.data : null
@@ -59,7 +67,8 @@ export const useModelsConfigStore = defineStore('modelsConfig', () => {
   async function refresh(): Promise<void> {
     view.value = { phase: 'loading' }
     const result = await getModelsConfig()
-    view.value = result.ok ? { phase: 'ready', data: result.data } : { phase: 'error', error: result.error }
+    if (result.ok) applySnapshot(result.data)
+    else view.value = { phase: 'error', error: result.error }
   }
 
   /** 保存一个条目；返回是否成功，成功后用主进程确认的快照替换当前状态。 */
@@ -71,7 +80,7 @@ export const useModelsConfigStore = defineStore('modelsConfig', () => {
       saveView.value = { phase: 'error', error: result.error }
       return false
     }
-    view.value = { phase: 'ready', data: result.data }
+    applySnapshot(result.data)
     saveView.value = { phase: 'idle' }
     return true
   }
@@ -85,7 +94,7 @@ export const useModelsConfigStore = defineStore('modelsConfig', () => {
       deleteView.value = { phase: 'error', error: result.error }
       return false
     }
-    view.value = { phase: 'ready', data: result.data }
+    applySnapshot(result.data)
     deleteView.value = { phase: 'idle' }
     return true
   }
@@ -106,7 +115,7 @@ export const useModelsConfigStore = defineStore('modelsConfig', () => {
       overrideView.value = { phase: 'error', error: result.error }
       return false
     }
-    view.value = { phase: 'ready', data: result.data }
+    applySnapshot(result.data)
     overrideView.value = { phase: 'idle' }
     return true
   }
@@ -117,6 +126,7 @@ export const useModelsConfigStore = defineStore('modelsConfig', () => {
     deleteView,
     overrideView,
     snapshot,
+    displaySnapshot,
     providers,
     overlays,
     overlayEntries,
