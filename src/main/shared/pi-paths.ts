@@ -5,13 +5,15 @@
  * 由 `app-lifecycle` 在 ready 前注入；终端 CLI 的目录只作为只读来源与首启导入的源，不再被产品写入。
  * `PI_CODING_AGENT_DIR` 保留为显式共享的逃生口（设成 CLI 目录即回到共用一份配置的行为），
  * `PI_DESK_SHARED_AGENT_DIR` 可指定另一处只读来源。只解析路径与当前运行时指针，不读取磁盘其余配置、不创建目录；
- * 受管子进程环境变量额外注入启动期插件停用快照 `PI_DESK_DISABLED_PLUGINS`。
+ * 受管子进程环境变量额外注入启动期插件停用快照 `PI_DESK_DISABLED_PLUGINS` 与当前生效的网络代理配置
+ * （`HTTP_PROXY` 等与 `NODE_USE_ENV_PROXY`，解析口径见 `network/system-proxy.ts`）。
  */
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getRuntimeSdkEnv } from '../updates/pi-runtime'
 import { startupDisabledPlugins } from '../plugins/plugin-gate'
+import { getManagedProxyEnvironment } from '../network/system-proxy'
 
 const startupCwd = process.cwd()
 const configuredAgentDir = process.env.PI_CODING_AGENT_DIR
@@ -72,12 +74,13 @@ export function getSharedPiAgentDir(): string {
   return resolvedSharedAgentDir
 }
 
-/** 保留现有环境与调用方覆盖，但 agent 目录与运行时入口必须来自应用的唯一解析结果。 */
+/** 保留现有环境与调用方覆盖，但 agent 目录、代理环境与运行时入口必须来自应用的唯一解析结果。 */
 export function getPiProcessEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const agentDir = getPiAgentDir()
   const disabledPlugins = [...startupDisabledPlugins()].join(',')
   return {
     ...process.env,
+    ...getManagedProxyEnvironment(),
     ...overrides,
     ...getRuntimeSdkEnv(),
     PI_CODING_AGENT_DIR: agentDir,

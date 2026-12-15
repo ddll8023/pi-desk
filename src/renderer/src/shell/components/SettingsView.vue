@@ -21,6 +21,7 @@ import ModelSettingsView from '../../providers/components/ModelSettingsView.vue'
 import { useProjectStore } from '../../projects/stores/project'
 import McpServersSection from '../../resources/components/McpServersSection.vue'
 import ResourceView from '../../resources/components/ResourceView.vue'
+import NetworkProxySection from '../../network/components/NetworkProxySection.vue'
 import SettingsNavIcon from './SettingsNavIcon.vue'
 import PluginListPane from './PluginListPane.vue'
 import PluginConfigPane from './PluginConfigPane.vue'
@@ -303,6 +304,7 @@ watch(
 
         <ModelSettingsView v-else-if="activeSection === 'model'" />
         <ResourceView v-else-if="activeSection === 'resources'" />
+        <NetworkProxySection v-else-if="activeSection === 'network'" />
 
         <VersionUpdateSection v-else />
       </div>

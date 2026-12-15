@@ -37,6 +37,7 @@ import {
 } from '../../shared/models-config-api'
 import { FileLockError, withFileLock } from '../shared/file-lock'
 import { getPiAgentDir } from '../shared/pi-paths'
+import { fetchWithSystemProxy } from '../network/system-proxy'
 
 /** 与 Pi 一致：自定义供应商配置固定放在 agent 目录下的 models.json。 */
 const CONFIG_FILE_NAME = 'models.json'
@@ -496,7 +497,7 @@ export class ModelsConfigManager {
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), 10_000)
       try {
-        const response = await fetch(targetUrl, {
+        const response = await fetchWithSystemProxy(targetUrl, {
           method: 'GET',
           headers,
           signal: controller.signal

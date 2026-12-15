@@ -1,7 +1,7 @@
 /**
  * 本地 Desktop 配置的唯一读写者：最近项目的添加/移除、当前项目、界面偏好、窗口状态、各项目信任决定（Project Trust）
  * 与安装级 UUID、对话页模型展示偏好、子代理模型策略、快捷发送短语、扩展自动更新开关、
- * 记忆开关、快捷命令、手机设备授权及能力插件启停的加载、保存与降级处理。
+ * 记忆开关、快捷命令、手机设备授权、能力插件启停与网络代理偏好的加载、保存与降级处理。
  *
  * 配置位于 Electron userData 目录下的 desktop-config.json。写入采用同目录临时文件加改名替换，
  * 所有读写串行执行；加载时记录文件的标识（mtime 与大小），每次写入前比对，磁盘在加载后被其他
@@ -56,6 +56,8 @@ import { projectNameFromPath } from '../shared/project-path'
 import { isLanStoredDevice, LAN_REMOTE_MAX_DEVICES } from '../../shared/lan-remote-api'
 import type { LanStoredDevice } from '../../shared/lan-remote-api'
 import { isPluginId, MAX_DISABLED_PLUGINS } from '../../shared/plugin-api'
+import { sanitizeNetworkProxyPreference } from '../../shared/network-api'
+import type { NetworkProxyPreference } from '../../shared/network-api'
 
 const CONFIG_BASE_NAME = 'desktop-config'
 const CONFIG_FILE_NAME = `${CONFIG_BASE_NAME}.json`
@@ -142,6 +144,8 @@ interface StoredConfig {
   readonly lanDevices: readonly LanStoredDevice[]
   /** 可选字段：被停用的能力插件标识；缺失或非法条目逐条丢弃，缺失字段按全部启用处理。 */
   readonly disabledPlugins: readonly string[]
+  /** 可选字段：网络代理偏好；缺失或非法字段按默认与逐项过滤处理，手动模式无有效地址时回落自动。 */
+  readonly networkProxy: NetworkProxyPreference
 }
 
 /** 落盘载荷；未显式更新的可选字段保留当前值，避免其他配置写入将它们清除。 */
@@ -169,6 +173,8 @@ interface PersistPayload {
   readonly lanDevices?: readonly LanStoredDevice[]
   /** 未显式更新时保留当前值，避免其他配置写入把插件启停状态复位。 */
   readonly disabledPlugins?: readonly string[]
+  /** 未显式更新时保留当前值，避免其他配置写入把网络代理设置复位。 */
+  readonly networkProxy?: NetworkProxyPreference
 }
 
 /** 配置写入失败；由调用方映射为 `PROJECT_STORAGE_FAILED` 或通用内部错误。 */
@@ -176,6 +182,11 @@ export class DesktopConfigStorageError extends Error {}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** 配置内存读取与返回都给出独立副本，调用方不能改动内部状态。 */
+function cloneNetworkProxyPreference(value: NetworkProxyPreference): NetworkProxyPreference {
+  return { mode: value.mode, proxyUrl: value.proxyUrl, noProxy: [...value.noProxy] }
 }
 
 /**
@@ -505,6 +516,8 @@ export class DesktopConfigStore {
   private lanDevices: LanStoredDevice[] = []
   /** 被停用的能力插件：默认全部启用，停用是用户显式动作，不由程序替用户关闭。 */
   private disabledPlugins: string[] = []
+  /** 网络代理偏好：默认自动检测；手动地址与不走代理列表即便切到其他模式也保留，便于切回。 */
+  private networkProxy: NetworkProxyPreference = { mode: 'auto', proxyUrl: '', noProxy: [] }
   private windowState: WindowState = DEFAULT_WINDOW_STATE
   private projectTrust: Record<string, TrustDecision> = {}
   /** 磁盘上的安装级 UUID；只在配置里保存过一次后才有值。 */
@@ -886,6 +899,36 @@ export class DesktopConfigStore {
     })
   }
 
+  /** 读取网络代理偏好；返回副本，缺失或非法字段按默认与逐项过滤处理。 */
+  readNetworkProxy(): Promise<NetworkProxyPreference> {
+    return this.enqueue(async () => {
+      await this.loadFromDisk()
+      return cloneNetworkProxyPreference(this.networkProxy)
+    })
+  }
+
+  /** 网络代理偏好保存成功后才提交；只读降级不能假称已保存。 */
+  saveNetworkProxy(preference: NetworkProxyPreference): Promise<NetworkProxyPreference> {
+    return this.enqueue(async () => {
+      await this.loadFromDisk()
+      if (this.readOnly) {
+        throw new DesktopConfigStorageError('本地配置处于只读状态，网络代理设置未保存。')
+      }
+      const next = sanitizeNetworkProxyPreference(preference)
+      await this.persist({
+        projects: this.projects,
+        currentProjectId: this.currentProjectId,
+        ui: this.ui,
+        windowState: this.windowState,
+        projectTrust: this.projectTrust,
+        authDeviceId: this.deviceIdForPersist(),
+        networkProxy: next
+      })
+      this.networkProxy = cloneNetworkProxyPreference(next)
+      return cloneNetworkProxyPreference(next)
+    })
+  }
+
   /** 读取被停用的能力插件标识；缺失或非法条目逐条丢弃，缺失字段按全部启用处理。 */
   readDisabledPlugins(): Promise<readonly string[]> {
     return this.enqueue(async () => {
@@ -1109,6 +1152,7 @@ export class DesktopConfigStore {
       this.memoryApi = parsed.memoryApi === null ? null : { ...parsed.memoryApi }
       this.lanDevices = [...parsed.lanDevices]
       this.disabledPlugins = [...parsed.disabledPlugins]
+      this.networkProxy = cloneNetworkProxyPreference(parsed.networkProxy)
       this.windowState = parsed.window
       this.projectTrust = parsed.projectTrust
       this.storedAuthDeviceId = parsed.authDeviceId
@@ -1126,6 +1170,7 @@ export class DesktopConfigStore {
     this.memoryEnabled = parsed.memoryEnabled
     this.memoryApi = parsed.memoryApi === null ? null : { ...parsed.memoryApi }
     this.disabledPlugins = [...parsed.disabledPlugins]
+    this.networkProxy = cloneNetworkProxyPreference(parsed.networkProxy)
     this.windowState = parsed.window
     this.projectTrust = parsed.projectTrust
     this.storedAuthDeviceId = parsed.authDeviceId
@@ -1160,6 +1205,7 @@ export class DesktopConfigStore {
       memoryApi: this.sanitizeMemoryApi(value.memoryApi),
       lanDevices: sanitizeLanDevices(value.lanDevices),
       disabledPlugins: sanitizeDisabledPlugins(value.disabledPlugins),
+      networkProxy: sanitizeNetworkProxyPreference(value.networkProxy),
       window: sanitizeWindowState(value.window),
       projectTrust: sanitizeProjectTrust(value.projectTrust),
       authDeviceId: sanitizeAuthDeviceId(value.authDeviceId)
@@ -1237,7 +1283,8 @@ export class DesktopConfigStore {
       memoryEnabled: next.memoryEnabled === undefined ? this.memoryEnabled : next.memoryEnabled,
       memoryApi: next.memoryApi === undefined ? this.memoryApi : next.memoryApi,
       lanDevices: (next.lanDevices ?? this.lanDevices).map(device => ({ ...device })),
-      disabledPlugins: next.disabledPlugins === undefined ? [...this.disabledPlugins] : [...next.disabledPlugins]
+      disabledPlugins: next.disabledPlugins === undefined ? [...this.disabledPlugins] : [...next.disabledPlugins],
+      networkProxy: cloneNetworkProxyPreference(next.networkProxy ?? this.networkProxy)
     }
     // 这份配置是整文件写入：磁盘在加载后被别的写入者改过时，宁可放弃本次保存，也不用过期内容覆盖。
     if (await this.stampOf(file) !== this.loadedStamp) {

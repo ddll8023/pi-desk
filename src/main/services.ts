@@ -1,4 +1,4 @@
-/** 主进程业务实例的唯一装配处：配置、项目、信任、会话、只读解析宿主池、终端、供应商、资源、更新、记忆、Git 清理、用量统计与手机访问各一份，按依赖顺序建立并互相注入回调。本文件只做实例化，不注册 IPC、不写业务判断；其中系统目录选择与终端守护状态广播经 window-channel.ts 提供，是本文件对窗口投递层的唯一依赖。 */
+/** 主进程业务实例的唯一装配处：配置、项目、信任、网络代理、会话、只读解析宿主池、终端、供应商、资源、更新、记忆、Git 清理、用量统计与手机访问各一份，按依赖顺序建立并互相注入回调。本文件只做实例化，不注册 IPC、不写业务判断；其中系统目录选择与终端守护状态广播经 window-channel.ts 提供，是本文件对窗口投递层的唯一依赖。 */
 
 import { app } from 'electron'
 import { join } from 'node:path'
@@ -8,6 +8,7 @@ import { PROJECT_DIRECTORY_CHANGED_EVENT } from '../shared/project-file-api'
 import { TERMINAL_DATA_EVENT, TERMINAL_EXIT_EVENT } from '../shared/terminal-api'
 import { DesktopConfigStore } from './config/desktop-config-store'
 import { AuthManager } from './providers/auth-manager'
+import { NetworkProxyManager } from './network/manager'
 import { ModelsConfigManager } from './providers/models-config-manager'
 import { PiSettingsManager } from './providers/pi-settings-manager'
 import { PreferencesManager } from './preferences/preferences-manager'
@@ -71,6 +72,9 @@ export const sdkRuntime: SdkRuntimeBridge = new SdkRuntimeBridge({
 
 /** 本地配置文件的唯一读写者；本文件的所有字段共用同一份配置与写入队列。 */
 export const configStore = new DesktopConfigStore()
+
+/** 网络代理设置：读写配置、更新受管进程与主进程代理运行时，并执行连接测试。 */
+export const networkProxyManager = new NetworkProxyManager(configStore)
 
 export const trustManager = new TrustManager({ store: configStore })
 

@@ -3,6 +3,7 @@
  * 与宿主侧 `src/sdk-host/memory/remote-engine.ts` 同一信封约定（`{ok,data}` / `{ok:false,error:{code,message}}`），
  * 只在本目录内引用，内核不感知远程细节；令牌由调用方从用户配置传入，不落日志。
  */
+import { fetchWithSystemProxy } from '../network/system-proxy'
 
 /** 读请求预算：与本地引擎的短片预算同级。 */
 const READ_TIMEOUT_MS = 30_000
@@ -47,7 +48,7 @@ export class MemoryRemoteApi {
     init: RequestInit | undefined, timeoutMs: number): Promise<Record<string, unknown>> {
     let response: Response
     try {
-      response = await fetch(`${connection.url}${path}`, {
+      response = await fetchWithSystemProxy(`${connection.url}${path}`, {
         ...init,
         headers: { ...(init?.headers ?? {}), Authorization: `Bearer ${connection.token}` },
         signal: AbortSignal.timeout(timeoutMs),

@@ -24,12 +24,13 @@ import type { LanRemoteApi } from '../../shared/lan-remote-api'
 import type { MemoryApi } from '../../shared/memory-api'
 import type { UsageStatsApi } from '../../shared/usage-stats-api'
 import type { AgentHomeApi } from '../../shared/agent-home-api'
+import type { NetworkApi } from '../../shared/network-api'
 import type { PluginApi } from '../../shared/plugin-api'
 import type { BrowserCaptureApi } from '../../shared/browser-api'
 
 declare global {
   interface Window {
-    readonly desktop?: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & PluginApi & AgySessionApi
+    readonly desktop?: BrowserCaptureApi & DesktopApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & NetworkApi & PluginApi & AgySessionApi
   }
 }
 

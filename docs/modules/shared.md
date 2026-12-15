@@ -7,14 +7,14 @@
 | 文件 | 真实职责与模块使用范围 |
 | --- | --- |
 | `src/main/index.ts` | 只准备入口步骤：准备协议与应用目录、取单实例锁、注册生命周期，随后把启动编排交给 `app-lifecycle.ts`。不含业务逻辑 |
-| `src/main/app-lifecycle.ts` | 便携数据目录、产品 agent 目录固定、首启导入、登录 shell PATH、单实例锁、窗口就绪后按固定顺序调用各能力 `ipc.ts` 注册器、窗口全部关闭与退出链、启动时的扩展自动更新 |
+| `src/main/app-lifecycle.ts` | 便携数据目录、产品 agent 目录固定、网络代理偏好初始化、首启导入、登录 shell PATH、单实例锁、窗口就绪后按固定顺序调用各能力 `ipc.ts` 注册器、窗口全部关闭与退出链、启动时的扩展自动更新 |
 | `src/main/window.ts` | 唯一窗口的创建、主题与标题栏配色、导航与权限限制、单实例聚焦 |
 | `src/main/window-channel.ts` | 窗口引用、向页面投递事件与全部业务广播、系统目录选择；不持有业务实例，终端状态来源由组合根注册 |
 | `src/main/asset-protocol.ts` | 应用与 HTML 预览协议注册、应用资产处理、页面地址解析、目录越界判定与生产 CSP；预览资源处理归[文件模块](files-editor.md)的独立会话 |
-| `src/main/services.ts` | 主进程业务实例的唯一装配处（配置、项目、信任、会话、任务工作区、终端、供应商、资源、更新、记忆、Git 清理、用量统计、手机访问） |
+| `src/main/services.ts` | 主进程业务实例的唯一装配处（配置、项目、信任、网络代理、会话、任务工作区、终端、供应商、资源、更新、记忆、Git 清理、用量统计、手机访问） |
 | `src/main/ipc/dispatch.ts` | IPC 注册包装、调用者校验、有界标识与 MCP 服务器名校验 |
 | `src/preload/index.ts` | 只合并各域 Api 并暴露 `window.desktop`，不含 channel 调用与校验 |
-| `src/preload/*.ts`（域文件） | 按业务域各一个文件（`desktop`、`projects`、`sessions`、`runtime`、`terminal`、`git`、`worktree`、`git-cleanup`、`preferences`、`providers`、`updates`、`trust`、`extension-ui`、`memory`、`lan-remote`、`browser`、`plugins`、`usage-stats`、`agent-home`），各自承载固定 channel 调用、声明字段载荷重建、响应与事件校验、订阅释放 |
+| `src/preload/*.ts`（域文件） | 按业务域各一个文件（`desktop`、`projects`、`sessions`、`runtime`、`terminal`、`git`、`worktree`、`git-cleanup`、`preferences`、`providers`、`updates`、`trust`、`extension-ui`、`memory`、`lan-remote`、`browser`、`plugins`、`usage-stats`、`agent-home`、`network`），各自承载固定 channel 调用、声明字段载荷重建、响应与事件校验、订阅释放 |
 | `src/renderer/src/App.vue` | 页面组合根：只装配外壳骨架、弹层宿主与启动编排 |
 | `src/renderer/src/shell/components/AppShell.vue` | 布局骨架：顶部栏、侧栏与窄窗遮罩、工作区槽、右侧面板；持有窄窗与侧栏开合状态 |
 | `src/renderer/src/shell/components/WorkspaceView.vue` | 工作区：标签条、操作失败提示、对话／终端／文件／浏览器面板层与空态；核对浏览器批注来源与目标，切换后交由输入坞合并草稿 |
@@ -54,6 +54,7 @@
 | 应用外壳 | 窗口位置、尺寸、最大化状态 |
 | 偏好 | 界面主题、侧栏、右侧面板、Markdown 默认视图、快捷输入、Git 自动清理策略 |
 | 供应商与认证 | 安装级设备标识、隐藏模型列表 |
+| 网络代理 | 模式、手动代理地址与不走代理列表 |
 | 终端与快捷命令 | 全局与项目范围命令列表 |
 | 更新 | 扩展自动更新开关 |
 | 记忆 | 全局记忆开关；只由 `MemoryManager` 写入，宿主与页面都只读同一份结果 |
@@ -79,15 +80,16 @@
 | --- | --- | --- |
 | `src/main/shared/managed-entry-runner.ts` | 一次性入口输出分帧、超时、退出判定、单飞执行槽 | 版本检查、扩展更新、运行时安装 |
 | `src/main/shared/pi-cli-process.ts` | 启动受管入口，MCP 单台检查与编辑生成使用独立 agent 目录 | 资源预读、MCP 配置与检查、版本与更新编排 |
-| `src/main/shared/pi-paths.ts` | 固定产品自有 agent 目录、只读共享目录与受管环境；注入 SDK 入口 | 会话文件、配置、认证、SDK 宿主、辅助入口与首启导入 |
+| `src/main/shared/pi-paths.ts` | 固定产品自有 agent 目录、只读共享目录与受管环境（含网络代理环境变量）；注入 SDK 入口 | 会话文件、配置、认证、SDK 宿主、辅助入口与首启导入 |
 | `src/main/shared/shell-path.ts` | 图形界面启动时补齐登录 shell 的 PATH | 应用启动与后续外部命令 |
+| `src/main/network/system-proxy.ts` | 按偏好解析有效代理（自动优先环境变量，其次 Electron 系统代理/PAC；手动；关闭）；生成受管进程代理环境、主进程按目标解析的 fetch 入口与连接测试探测 | SDK 宿主、认证辅助、一次性入口、模型端点探测、远程记忆 API 与网络设置测试 |
 | `src/shared-process/process-tree-termination.ts` | 跨平台进程树终止 | 受管入口、资源探测、认证及终端守护进程 |
 | `src/shared-process/runtime.ts` | SDK 发布目录布局、当前版本指针、SDK 入口解析、动态加载及自带版本回退 | 主进程运行时解析、SDK 宿主、认证、CLI、版本检查、安装入口 |
 | `src/shared-process/agent-resources.ts` | 产品 Agent 资源固定布局、清单读取与内容指纹、组件摘要 | 主进程资源目录定位、SDK 宿主的产品资源装配 |
 | `src/shared-process/memory-runtime.ts` | 桌面记忆宿主配置（version 5，含服务器连接）的受限校验与序列化 | 主进程记忆管理器、SDK 宿主的配置注入与回写 |
 | `src/shared-process/memory-token.ts` | 记忆服务器访问令牌的用户级位置与 `600` 写入（与 memory-manager 桥共用同一文件，无删除入口） | 桌面配置的地址保存与令牌读取 |
 
-表内前四行位于 `src/main/shared/`，其余位于 `src/shared-process/`。`runtime.ts` 与 `src/entries/runtime-install/index.ts` 不是同一职责：前者本身不下载、不安装，只维护发布目录布局与当前版本指针。
+表内前四行位于 `src/main/shared/`，`src/main/network/system-proxy.ts` 位于 `src/main/network/`，其余位于 `src/shared-process/`。网络代理在启动时按偏好固定，保存后更新主进程与新子进程读取的快照；只接受不含账号密码的 HTTP(S) 代理，SOCKS、DIRECT 与解析失败按无代理处理。该文件的设置读写、IPC 与界面归[网络代理](network.md)模块。`runtime.ts` 与 `src/entries/runtime-install/index.ts` 不是同一职责：前者本身不下载、不安装，只维护发布目录布局与当前版本指针。
 
 ## F-platform：文件锁、外链与基础错误（共享）
 

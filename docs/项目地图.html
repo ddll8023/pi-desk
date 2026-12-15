@@ -758,6 +758,41 @@
         ]
       },
       {
+        "id": "network",
+        "name": "网络代理",
+        "groupId": "setting",
+        "summary": "设置页「网络」分节的代理模式（自动检测／手动 HTTP 代理／不使用代理）偏好、连接测试，以及受管进程代理环境与主进程按目标解析的代理请求。",
+        "features": [
+          "自动检测（HTTP(S)_PROXY 优先，其次 Electron 系统代理/PAC）、手动 HTTP 代理与不使用代理三档偏好的读取与保存",
+          "保存成功后更新主进程后续请求与新启动子进程读取的代理快照",
+          "受管进程代理环境注入；关闭时清空继承的代理变量并停用内置 fetch 代理支持",
+          "按目标地址解析代理：回环、内网与服务端直连结果不走代理",
+          "以当前表单偏好测试到指定地址的连接，返回 HTTP 状态码、耗时与实际代理"
+        ],
+        "tags": ["Electron 主进程", "Vue 页面", "代理运行时"],
+        "entries": [
+          {"kind": "关键实现", "label": "网络代理偏好读写与连接测试编排", "path": "src/main/network/manager.ts"},
+          {"kind": "关键实现", "label": "按偏好解析代理与受管进程环境", "path": "src/main/network/system-proxy.ts"},
+          {"kind": "关键实现", "label": "网络代理设置 IPC", "path": "src/main/network/ipc.ts"},
+          {"kind": "共享契约", "label": "代理偏好与连接测试契约及校验", "path": "src/shared/network-api.ts"},
+          {"kind": "关键实现", "label": "preload 网络代理域桥接", "path": "src/preload/network.ts"},
+          {"kind": "界面入口", "label": "设置页「网络」分节", "path": "src/renderer/src/network/components/NetworkProxySection.vue"}
+        ],
+        "resources": [
+          {"name": "网络代理偏好", "owner": "DesktopConfigStore", "lifecycle": "模式、代理地址与不走代理列表写入 desktop-config.json；保存成功后切换运行时快照；只读降级时拒绝保存"}
+        ],
+        "constraints": [
+          "只接受不含账号密码的 HTTP(S) 代理地址；SOCKS、DIRECT 与解析失败按无代理处理",
+          "运行中的受管进程不改写启动环境；保存后新启动的会话与后续请求生效，运行中会话重新加载后使用新配置",
+          "连接测试使用当前表单偏好，不写配置也不切换运行时",
+          "回环、内网与不走代理列表目标始终直连"
+        ],
+        "links": [
+          {"label": "模块文档：网络代理", "href": "modules/network.md"},
+          {"label": "公共记录 F-config", "href": "modules/shared.md#f-configdesktop-配置混合"}
+        ]
+      },
+      {
         "id": "memory",
         "name": "记忆",
         "groupId": "setting",
@@ -831,7 +866,10 @@
       {"id": "r-lr-shell-settings", "from": "lan-remote", "to": "app-shell", "label": "设置页承载启停与设备管理", "kind": "compose"},
       {"id": "r-lr-config-grant", "from": "lan-remote", "to": "projects-trust", "label": "读取全部已登记项目并复核目标", "kind": "call"},
       {"id": "r-lr-session-access", "from": "lan-remote", "to": "sessions-chat", "label": "授权后后台新建／接入、读取绑定资源与压缩", "kind": "call"},
-      {"id": "r-lr-resource-completion", "from": "lan-remote", "to": "resources-mcp", "label": "复用按项目信任决定的技能预读", "kind": "read"}
+      {"id": "r-lr-resource-completion", "from": "lan-remote", "to": "resources-mcp", "label": "复用按项目信任决定的技能预读", "kind": "read"},
+      {"id": "r-net-shell-settings", "from": "network", "to": "app-shell", "label": "设置页承载网络代理分节", "kind": "compose"},
+      {"id": "r-net-provider-probe", "from": "providers-auth", "to": "network", "label": "模型端点探测按目标使用代理", "kind": "call"},
+      {"id": "r-net-memory-api", "from": "memory", "to": "network", "label": "远程记忆 API 请求按目标使用代理", "kind": "call"}
     ],
     "runtime": {
       "nodes": [
@@ -840,7 +878,7 @@
           "name": "Electron 主进程",
           "kind": "常驻进程",
           "summary": "应用级配置、IPC、安全边界与退出编排的所有者；启动时按固定顺序注册各能力通道。",
-          "contains": ["app-shell", "projects-trust", "workspace-tabs", "sessions-chat", "files-editor", "git", "terminal-commands", "providers-auth", "resources-mcp", "updates-runtime", "preferences", "memory", "lan-remote"],
+          "contains": ["app-shell", "projects-trust", "workspace-tabs", "sessions-chat", "files-editor", "git", "terminal-commands", "providers-auth", "resources-mcp", "updates-runtime", "preferences", "memory", "lan-remote", "network"],
           "entries": [
             {"kind": "进程入口", "label": "组合根", "path": "src/main/index.ts"},
             {"kind": "关键实现", "label": "业务实例唯一装配处", "path": "src/main/services.ts"},
@@ -882,7 +920,7 @@
           "name": "Vue 页面",
           "kind": "常驻进程",
           "summary": "保存展示副本、局部编辑与阅读状态；不直接持有系统进程，也不直接调用 Electron。",
-          "contains": ["app-shell", "workspace-tabs", "sessions-chat", "files-editor", "git", "terminal-commands", "providers-auth", "resources-mcp", "updates-runtime", "preferences", "memory", "lan-remote"],
+          "contains": ["app-shell", "workspace-tabs", "sessions-chat", "files-editor", "git", "terminal-commands", "providers-auth", "resources-mcp", "updates-runtime", "preferences", "memory", "lan-remote", "network"],
           "entries": [
             {"kind": "页面入口", "label": "Vue 挂载", "path": "src/renderer/src/main.ts"},
             {"kind": "页面入口", "label": "组合根", "path": "src/renderer/src/App.vue"}

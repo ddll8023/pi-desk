@@ -40,6 +40,12 @@ defineProps<{ readonly name: SettingsIconName }>()
     </template>
 
     <!-- 插件：插头造型，与「资源」的积木块区分开，避免两个分节共用同一个图标。 -->
+    <template v-else-if="name === 'globe'">
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+      <path d="M2 12h20" />
+    </template>
+
     <template v-else-if="name === 'plugin'">
       <path d="M12 22v-5" />
       <path d="M9 8V2" />

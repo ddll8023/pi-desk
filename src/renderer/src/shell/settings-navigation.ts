@@ -10,11 +10,11 @@
  */
 
 /** 设置页的分节标识；也是内容分发与深链跳转的唯一键。 */
-export type SettingsSectionId = 'appearance' | 'model' | 'mcp' | 'resources' | 'plugins' | 'version'
+export type SettingsSectionId = 'appearance' | 'model' | 'mcp' | 'resources' | 'network' | 'plugins' | 'version'
 
 /** 导航条目可用的图标名；每个名字对应 SettingsNavIcon 里的一段内联 Lucide 路径。
  * 只保留导航实际使用的名字：模块分节迁入插件后不再需要各自的图标，残留名字只会让图标表越来越乱。 */
-export type SettingsIconName = 'palette' | 'bot' | 'server' | 'blocks' | 'plugin' | 'refresh-cw'
+export type SettingsIconName = 'palette' | 'bot' | 'server' | 'blocks' | 'globe' | 'plugin' | 'refresh-cw'
 
 /** 一个分节条目：标签是导航上显示的名字，关键词除标签本身外补上用户可能输入的别名。 */
 export interface SettingsNavItem {
@@ -40,7 +40,8 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
       { id: 'appearance', label: '外观', icon: 'palette', keywords: ['主题', '浅色', '深色', 'theme', '字号', '字体', '文字大小', 'font'] },
       { id: 'model', label: '模型', icon: 'bot', keywords: ['供应商', '凭据', 'models.json', 'provider'] },
       { id: 'mcp', label: 'MCP 服务器', icon: 'server', keywords: ['MCP', '服务器', '连接', 'mcp.json'] },
-      { id: 'resources', label: '资源', icon: 'blocks', keywords: ['技能', '提示词模板', '扩展', 'skills'] }
+      { id: 'resources', label: '资源', icon: 'blocks', keywords: ['技能', '提示词模板', '扩展', 'skills'] },
+      { id: 'network', label: '网络', icon: 'globe', keywords: ['代理', '网络', 'proxy', '系统代理', 'TUN'] }
     ]
   },
   {

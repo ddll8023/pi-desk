@@ -1,6 +1,6 @@
 /**
- * 应用级生命周期：便携数据目录、产品 agent 目录与首启导入、登录 shell PATH、单实例锁、窗口全部关闭与退出链
- * （先收敛手机访问入口）。
+ * 应用级生命周期：便携数据目录、产品 agent 目录与网络代理偏好初始化、首启导入、登录 shell PATH、单实例锁、
+ * 窗口全部关闭与退出链（先收敛手机访问入口）。
  *
  * agent 目录必须在任何会话、凭据或设置读写之前固定；首启导入先于建窗，逐项幂等且失败不阻断启动。
  * 退出链在预算内走完即退出，超时强制退出，不把应用挂死；终端的 PTY 由独立守护进程持有，
@@ -11,6 +11,7 @@ import { mkdirSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { applyLoginShellPath } from './shared/shell-path'
 import { configurePiAgentDirectories } from './shared/pi-paths'
+import { registerNetworkProxyHandlers } from './network/ipc'
 import { alignProjectIdentities } from './config/project-identity-migration'
 import { registerAgentHomeHandlers } from './agent-home/ipc'
 import { runSharedImport } from './agent-home/shared-import'
@@ -18,6 +19,7 @@ import {
   authManager,
   configStore,
   lanRemote,
+  networkProxyManager,
   packageUpdater,
   piAgentUpdater,
   preferencesManager,
@@ -192,6 +194,8 @@ export function registerLifecycle(): void {
 /** 窗口就绪后的注册顺序：权限与协议 → 内核 IPC → 能力插件 IPC → 事件订阅 → 建窗 → 启动检查。
  * 能力插件按清单装配（`plugins/catalog.ts`），被停用的整段跳过；内核通道始终注册。 */
 export async function startApplication(): Promise<void> {
+  // 网络代理偏好先于任何受管子进程与页面请求固定：之后新建的 SDK 宿主、认证辅助与主进程外部请求共用同一结果。
+  await networkProxyManager.initialize()
   const pageUrl = getPageUrl()
   restrictSession()
   registerAssetProtocol()
@@ -213,6 +217,7 @@ export async function startApplication(): Promise<void> {
   registerUpdatesHandlers(pageUrl)
   registerAgentHomeHandlers(pageUrl)
   registerPluginHandlers(pageUrl)
+  registerNetworkProxyHandlers(pageUrl)
 
   // 停用集合只在启动期读取一次：主进程无法注销已注册通道，启停需重启才完全生效。
   registerBuiltinPlugins(pageUrl, new Set(await configStore.readDisabledPlugins()))
