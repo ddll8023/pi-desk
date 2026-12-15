@@ -671,6 +671,7 @@
     min-height: 0;
     flex: 1;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
 /* 固定状态区，当前动作不挤占折叠按钮。 */

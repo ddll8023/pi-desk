@@ -313,7 +313,6 @@ onMounted(() => {
     />
 
     <p v-if="captureError" class="p-2 text-xs text-red-500" role="alert">{{ captureError }}</p>
-    <p v-if="pickingElement" class="p-2 text-xs" role="status">悬停高亮网页元素，点击选择；按 Esc 或点击取消退出。</p>
 
     <!-- 加载出错提示条 -->
     <div
@@ -336,6 +335,13 @@ onMounted(() => {
 
     <!-- 网页与批注共享同一尺寸；浮层不参与网页的宽高分配。 -->
     <div class="relative flex flex-1 min-h-0 min-w-0 overflow-hidden">
+      <!-- 悬浮于视口上方而不压缩 webview 高度，避免触发页面 resize 取消元素选择。 -->
+      <p
+        v-if="pickingElement"
+        class="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-20 rounded-desk-sm bg-desk-ink/90 px-2.5 py-1 text-xs whitespace-nowrap text-desk-surface"
+        role="status"
+      >悬停高亮网页元素，点击选择；按 Esc 或点击取消退出。</p>
+
       <!-- Chromium Webview 容器 -->
       <webview
         ref="webviewRef"

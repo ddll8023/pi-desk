@@ -399,8 +399,8 @@ function openCommandSettings(): void {
       <BrowserView :tab-key="browser.key" :active="!settingsOpen && workspaceTabsStore.activeTab === browser.key" :targets="annotationTargets" :delivery-error="annotationDeliveryError" @deliver="onDeliverAnnotation" />
     </div>
 
-    <!-- 非新草稿、身份不匹配且无日志历史与本地待发送消息时才占位；待发送内容可独立保持面板可见。 -->
-    <div v-if="workspaceTabsStore.isChatActive && !chatVisible" class="workspace-pane" :aria-busy="sessionStore.opening">
+    <!-- 非新草稿、非 Antigravity 独立会话、身份不匹配且无日志历史与本地待发送消息时才占位；待发送内容可独立保持面板可见。 -->
+    <div v-if="workspaceTabsStore.isChatActive && !workspaceTabsStore.isChatAntigravity && !chatVisible" class="workspace-pane" :aria-busy="sessionStore.opening">
       <div class="empty-state flex-1 justify-center" role="status">
         <p class="empty-state-title">{{ sessionStore.opening || projectStore.switching ? '正在切换会话…' : '当前标签尚未连接到会话' }}</p>
         <p v-if="sessionStore.actionError" class="empty-state-text">{{ sessionStore.actionError.message }}</p>

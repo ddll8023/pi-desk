@@ -6,6 +6,7 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
 import AppButton from '../../ui/AppButton.vue'
+import AppTooltip from '../../ui/AppTooltip.vue'
 
 const props = defineProps<{
   readonly tabKey: string
@@ -71,40 +72,43 @@ defineExpose({
 <template>
   <div class="browser-toolbar flex items-center gap-1.5 px-3 py-2 border-b border-[var(--color-desk-border)] bg-[var(--color-desk-surface)]">
     <!-- 后退按钮 -->
-    <AppButton variant="icon" :disabled="!props.canGoBack" aria-label="后退" @click="emit('back')">
-      <template #tooltip>后退</template>
-      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m15 18-6-6 6-6" />
-      </svg>
-    </AppButton>
+    <AppTooltip label="后退" placement="bottom" mode="floating">
+      <AppButton variant="icon" :disabled="!props.canGoBack" aria-label="后退" @click="emit('back')">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m15 18-6-6 6-6" />
+        </svg>
+      </AppButton>
+    </AppTooltip>
 
     <!-- 前进按钮 -->
-    <AppButton variant="icon" :disabled="!props.canGoForward" aria-label="前进" @click="emit('forward')">
-      <template #tooltip>前进</template>
-      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m9 18 6-6-6-6" />
-      </svg>
-    </AppButton>
+    <AppTooltip label="前进" placement="bottom" mode="floating">
+      <AppButton variant="icon" :disabled="!props.canGoForward" aria-label="前进" @click="emit('forward')">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m9 18 6-6-6-6" />
+        </svg>
+      </AppButton>
+    </AppTooltip>
 
     <!-- 刷新 / 停止按钮 -->
-    <AppButton
-      variant="icon"
-      :aria-label="props.loading ? '停止加载' : '刷新'"
-      @click="props.loading ? emit('stop') : emit('reload')"
-    >
-      <template #tooltip>{{ props.loading ? '停止加载' : '刷新' }}</template>
-      <!-- 加载中显示 ✕ -->
-      <svg v-if="props.loading" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M18 6 6 18M6 6l12 12" />
-      </svg>
-      <!-- 空闲态显示 ↻ -->
-      <svg v-else class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
-        <path d="M3 3v5h5" />
-        <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
-        <path d="M16 16h5v5" />
-      </svg>
-    </AppButton>
+    <AppTooltip :label="props.loading ? '停止加载' : '刷新'" placement="bottom" mode="floating">
+      <AppButton
+        variant="icon"
+        :aria-label="props.loading ? '停止加载' : '刷新'"
+        @click="props.loading ? emit('stop') : emit('reload')"
+      >
+        <!-- 加载中显示 ✕ -->
+        <svg v-if="props.loading" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 6 6 18M6 6l12 12" />
+        </svg>
+        <!-- 空闲态显示 ↻ -->
+        <svg v-else class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+          <path d="M3 3v5h5" />
+          <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+          <path d="M16 16h5v5" />
+        </svg>
+      </AppButton>
+    </AppTooltip>
 
     <!-- 地址栏输入框 -->
     <div class="flex-1 flex items-center min-w-0 bg-desk-surface border border-desk-line-strong rounded-desk-sm px-2.5 py-1 focus-within:border-desk-accent transition-colors">
@@ -126,33 +130,37 @@ defineExpose({
       />
     </div>
 
-    <AppButton variant="ghost" :disabled="(!props.url || props.url === 'about:blank' || props.loading) && !props.hasAnnotation" aria-label="标注网页" @click="emit('annotate')">
-      <template #tooltip>标注网页</template>
-      标注
-    </AppButton>
+    <AppTooltip label="标注网页" placement="bottom" mode="floating">
+      <AppButton variant="ghost" :disabled="(!props.url || props.url === 'about:blank' || props.loading) && !props.hasAnnotation" aria-label="标注网页" @click="emit('annotate')">
+        标注
+      </AppButton>
+    </AppTooltip>
 
-    <AppButton variant="ghost" :disabled="!props.pickingElement && (!props.url || props.url === 'about:blank' || props.loading)" :aria-label="props.pickingElement ? '取消元素选择' : '选择网页元素'" @click="emit('pickElement')">
-      <template #tooltip>{{ props.pickingElement ? '取消元素选择' : '选择网页元素' }}</template>
-      {{ props.pickingElement ? '取消选择' : '选择元素' }}
-    </AppButton>
+    <AppTooltip :label="props.pickingElement ? '取消元素选择' : '选择网页元素'" placement="bottom" mode="floating">
+      <AppButton variant="ghost" :disabled="!props.pickingElement && (!props.url || props.url === 'about:blank' || props.loading)" :aria-label="props.pickingElement ? '取消元素选择' : '选择网页元素'" @click="emit('pickElement')">
+        {{ props.pickingElement ? '取消选择' : '选择元素' }}
+      </AppButton>
+    </AppTooltip>
 
     <!-- 打开 Chromium 开发者工具 -->
-    <AppButton variant="icon" aria-label="打开开发者工具" @click="emit('openDevTools')">
-      <template #tooltip>打开开发者工具</template>
-      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="m16 18 6-6-6-6" />
-        <path d="m8 6-6 6 6 6" />
-      </svg>
-    </AppButton>
+    <AppTooltip label="打开开发者工具" placement="bottom" mode="floating">
+      <AppButton variant="icon" aria-label="打开开发者工具" @click="emit('openDevTools')">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m16 18 6-6-6-6" />
+          <path d="m8 6-6 6 6 6" />
+        </svg>
+      </AppButton>
+    </AppTooltip>
 
     <!-- 在系统默认浏览器中打开当前页面 -->
-    <AppButton variant="icon" aria-label="在系统浏览器中打开" :disabled="!props.url || props.url === 'about:blank'" @click="emit('openExternal')">
-      <template #tooltip>在系统浏览器中打开</template>
-      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-        <polyline points="15 3 21 3 21 9" />
-        <line x1="10" y1="14" x2="21" y2="3" />
-      </svg>
-    </AppButton>
+    <AppTooltip label="在系统浏览器中打开" placement="bottom" mode="floating">
+      <AppButton variant="icon" aria-label="在系统浏览器中打开" :disabled="!props.url || props.url === 'about:blank'" @click="emit('openExternal')">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+          <polyline points="15 3 21 3 21 9" />
+          <line x1="10" y1="14" x2="21" y2="3" />
+        </svg>
+      </AppButton>
+    </AppTooltip>
   </div>
 </template>
