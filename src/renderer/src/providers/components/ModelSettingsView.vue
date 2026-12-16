@@ -1,4 +1,4 @@
-<!-- 模型设置工作区：供应商导航、完整模型目录和单模型检视共用一页；凭据、模型定义、运行参数与显示偏好仍由各自服务写入。 -->
+<!-- 模型设置工作区：承载供应商导航与模型目录，编排供应商设置抽屉和单模型设置弹窗；凭据、模型定义、运行参数与显示偏好由各自服务写入。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
@@ -19,6 +19,7 @@ import ProviderListItem, { type ProviderRow } from './ProviderListItem.vue'
 import ModelInspector from './ModelInspector.vue'
 import ProviderCredentialSection from './ProviderCredentialSection.vue'
 import ProviderEntrySummary from './ProviderEntrySummary.vue'
+import ProviderSettingsDrawer from './ProviderSettingsDrawer.vue'
 import { testAuthModel } from '../services/auth'
 import SubagentModelPolicySection from './SubagentModelPolicySection.vue'
 import type { ModelProviderChoice } from './ProviderFirstModelPicker.vue'
@@ -42,6 +43,8 @@ const providerFilter = ref<'all' | 'configured' | 'setup'>('all')
 const displayStatusFilter = ref<'all' | 'visible' | 'hidden'>('all')
 const selectedProviderId = ref<string | null>(null)
 const selectedModelIdentity = ref<ModelIdentity | null>(null)
+const providerDrawerOpen = ref(false)
+const providerSettingsTrigger = ref<HTMLElement | null>(null)
 const modelTest = ref<{ key: string; phase: 'pending' | 'success' | 'error'; message: string } | null>(null)
 let modelTestVersion = 0
 const modelTestPending = ref(false)
@@ -354,12 +357,32 @@ function isHidden(model: ModelSummary): boolean {
 
 function selectProvider(row: ProviderRow | null): void {
   selectedProviderId.value = row?.id ?? null
-  selectedModelIdentity.value = null
+  closeModelSettings()
+  closeProviderSettings()
 }
 
-function selectModel(model: ModelSummary): void {
-  selectedModelIdentity.value = selectedModel.value?.provider === model.provider && selectedModel.value.id === model.id
-    ? null : { provider: model.provider, modelId: model.id }
+function openModelSettings(model: ModelSummary): void {
+  selectedModelIdentity.value = { provider: model.provider, modelId: model.id }
+}
+
+function closeModelSettings(): void { selectedModelIdentity.value = null }
+function closeProviderSettings(): void { providerDrawerOpen.value = false }
+
+/** 先归还模型弹窗的焦点，再从供应商入口打开抽屉，避免两层同时锁定背景。 */
+async function configureModelProvider(): Promise<void> {
+  const provider = selectedModelProvider.value
+  if (provider === null || provider.extensionProvided) return
+  selectProvider(provider)
+  await nextTick()
+  providerSettingsTrigger.value?.focus({ preventScroll: true })
+  providerDrawerOpen.value = true
+}
+
+/** 关闭抽屉并归还焦点后，再打开现有认证、条目编辑或删除确认弹窗。 */
+async function leaveProviderSettings(action: () => void): Promise<void> {
+  closeProviderSettings()
+  await nextTick()
+  action()
 }
 
 function toggleModelVisibility(model: ModelSummary): void {
@@ -624,37 +647,22 @@ onUnmounted(() => authStore.dispose())
       <section ref="modelCatalog" class="model-settings__catalog" aria-label="模型目录" :aria-busy="catalogLoading || displayLoading">
         <div class="model-settings__panel-heading">
           <div><h2>{{ selectedProviderRow?.name ?? '全部模型' }}</h2><p>{{ selectedProviderRow?.id ?? '跨供应商目录' }}</p></div>
-          <span>{{ displayFilteredModelRows.length }} / {{ modelRows.length }} 个模型</span>
+          <div class="model-settings__provider-tools">
+            <span>{{ displayFilteredModelRows.length }} / {{ modelRows.length }} 个模型</span>
+            <template v-if="selectedProviderRow">
+              <span v-if="selectedProviderRow.extensionProvided">扩展供应商 · 只读</span>
+              <template v-else>
+                <span>{{ selectedProviderRow.authStatus.storedType !== null ? '已保存凭据' : selectedProviderRow.authStatus.configured ? '已配置' : '未配置凭据' }}</span>
+                <AppButton v-if="!configLoading && parseError === null" variant="compact" :disabled="configBusy || refreshingProviderId === selectedProviderRow.id" @click="onRefreshModels(selectedProviderRow)">
+                  {{ selectedProviderRow.entry !== null ? '从端点拉取模型' : refreshingProviderId === selectedProviderRow.id ? '正在刷新…' : '刷新模型目录' }}
+                </AppButton>
+                <AppButton v-if="selectedProviderHasOverlay" variant="ghost" :disabled="configBusy" @click="startEditOverlay(selectedProviderRow)">编辑模型覆盖 JSON</AppButton>
+                <button ref="providerSettingsTrigger" type="button" class="model-settings__provider-trigger" aria-haspopup="dialog" @click="providerDrawerOpen = true">供应商设置</button>
+              </template>
+            </template>
+          </div>
         </div>
-        <section v-if="selectedProviderRow" class="model-settings__provider-management" aria-label="供应商管理">
-          <p v-if="selectedProviderRow.extensionProvided" class="hint-text">扩展供应商 · 只读</p>
-          <template v-else>
-            <h3>凭据</h3>
-            <ProviderCredentialSection
-              :provider="selectedProviderRow.authStatus"
-              :runtime-model-providers="runtimeModelProviders"
-              @request-remove="requestCredentialRemoval(selectedProviderRow.authStatus)"
-              @login="startAuth(selectedProviderRow.authStatus, $event)"
-              @resume="resumeAuth"
-            />
-            <h3>连接与模型目录</h3>
-            <p v-if="configActionError" role="alert" class="hint-text">{{ configActionError }}</p>
-            <ProviderEntrySummary
-              :entry="selectedProviderRow.entry"
-              :loading="configLoading"
-              :parse-error="parseError"
-              :busy="configBusy"
-              :refreshing="refreshingProviderId === selectedProviderRow.id"
-              @edit="startEdit(selectedProviderRow)"
-              @create="startCreate(selectedProviderRow.id)"
-              @refresh-models="onRefreshModels(selectedProviderRow)"
-            />
-            <div class="model-settings__provider-actions">
-              <AppButton v-if="selectedProviderHasOverlay" variant="ghost" :disabled="configBusy" @click="startEditOverlay(selectedProviderRow)">编辑模型覆盖 JSON</AppButton>
-              <AppButton v-if="selectedProviderRow.entry !== null" variant="quiet-danger" :disabled="configBusy || parseError !== null" @click="requestDelete">删除供应商定义</AppButton>
-            </div>
-          </template>
-        </section>
+        <p v-if="selectedProviderRow && configActionError" role="alert" class="hint-text model-settings__config-error">{{ configActionError }}</p>
         <div class="model-settings__catalog-filters" role="group" aria-label="模型显示状态">
           <AppButton variant="unstyled" class="segment-option" :class="displayStatusFilter === 'all' ? 'is-selected' : ''" :aria-pressed="displayStatusFilter === 'all'" @click="displayStatusFilter = 'all'">全部</AppButton>
           <AppButton variant="unstyled" class="segment-option" :class="displayStatusFilter === 'visible' ? 'is-selected' : ''" :aria-pressed="displayStatusFilter === 'visible'" @click="displayStatusFilter = 'visible'">对话页显示</AppButton>
@@ -670,21 +678,12 @@ onUnmounted(() => authStore.dispose())
           </p>
           <ul v-else class="model-settings__model-list">
             <li v-for="model in displayFilteredModelRows" :key="modelRowKey(model)" :data-model-row="modelRowKey(model)" class="model-settings__model-row">
-              <button type="button" class="model-settings__model-select" :class="{ 'is-selected': selectedModel?.provider === model.provider && selectedModel?.id === model.id }" :aria-pressed="selectedModel?.provider === model.provider && selectedModel?.id === model.id" @click="selectModel(model)">
+              <button type="button" class="model-settings__model-select" aria-haspopup="dialog" :aria-label="`打开 ${model.name ?? model.id} 的模型设置`" @click="openModelSettings(model)">
                 <span class="model-settings__model-identity"><strong>{{ model.name ?? model.id }}</strong><code>{{ model.id }}</code></span>
                 <span class="model-settings__model-capability">{{ !isRuntimeCandidate(model) ? '已配置' : model.imageInput === true ? '图片输入' : model.imageInput === false ? '文本' : '能力未知' }}</span>
                 <span class="model-settings__model-context">{{ model.contextWindow === null ? '—' : `${Math.round(model.contextWindow / 1000)}K` }}</span>
               </button>
               <button type="button" role="switch" class="model-settings__visibility-switch" :class="{ 'is-on': !isHidden(model) }" :aria-checked="!isHidden(model)" :aria-label="`${isHidden(model) ? '在对话页显示' : '从对话页隐藏'} ${model.name ?? model.id}`" :disabled="!canToggle" @click="toggleModelVisibility(model)"><span aria-hidden="true" /></button>
-              <ModelInspector
-                v-if="selectedModel?.provider === model.provider && selectedModel.id === model.id"
-                :model="model"
-                :provider="selectedModelProvider"
-                :test-state="selectedModelTest"
-                :test-disabled="modelTestPending || configBusy || parseError !== null"
-                @test="runModelTest"
-                @configure-provider="selectedModelProvider && selectProvider(selectedModelProvider)"
-              />
             </li>
           </ul>
         </div>
@@ -705,6 +704,43 @@ onUnmounted(() => authStore.dispose())
         <li>扩展独有模型不会在隔离子代理中加载；请为子代理选择可用供应商模型。</li>
       </ul>
     </details>
+
+    <ModelInspector
+      :model="selectedModel"
+      :provider="selectedModelProvider"
+      :test-state="selectedModelTest"
+      :test-disabled="modelTestPending || configBusy || parseError !== null"
+      @close="closeModelSettings"
+      @test="runModelTest"
+      @configure-provider="configureModelProvider"
+    />
+
+    <ProviderSettingsDrawer :open="providerDrawerOpen && selectedProviderRow !== null" :name="selectedProviderRow?.name ?? ''" @close="closeProviderSettings">
+      <template v-if="selectedProviderRow && !selectedProviderRow.extensionProvided">
+        <section class="model-settings__drawer-section">
+          <h3>凭据</h3>
+          <ProviderCredentialSection
+            :provider="selectedProviderRow.authStatus"
+            :runtime-model-providers="runtimeModelProviders"
+            @request-remove="leaveProviderSettings(() => selectedProviderRow && requestCredentialRemoval(selectedProviderRow.authStatus))"
+            @login="leaveProviderSettings(() => selectedProviderRow && startAuth(selectedProviderRow.authStatus, $event))"
+            @resume="leaveProviderSettings(resumeAuth)"
+          />
+        </section>
+        <section class="model-settings__drawer-section">
+          <h3>端点配置</h3>
+          <ProviderEntrySummary
+            :entry="selectedProviderRow.entry"
+            :loading="configLoading"
+            :parse-error="parseError"
+            :busy="configBusy"
+            @edit="leaveProviderSettings(() => selectedProviderRow && startEdit(selectedProviderRow))"
+            @create="leaveProviderSettings(() => selectedProviderRow && startCreate(selectedProviderRow.id))"
+          />
+          <AppButton v-if="selectedProviderRow.entry !== null" variant="quiet-danger" :disabled="configBusy || parseError !== null" @click="leaveProviderSettings(requestDelete)">删除供应商定义</AppButton>
+        </section>
+      </template>
+    </ProviderSettingsDrawer>
 
     <AuthFlowDialog
       :open="authDialogOpen"
@@ -777,15 +813,21 @@ onUnmounted(() => authStore.dispose())
 .model-settings__table-header,.model-settings__model-row{display:grid;align-items:center;gap:var(--model-column-gap);padding-inline:.625rem}
 .model-settings__table-header{grid-template-columns:var(--model-data-columns) 2rem;overflow:hidden;scrollbar-gutter:stable;padding-block:.4375rem;background:var(--color-desk-surface-subtle);color:var(--color-desk-muted);font-size:var(--text-2xs);font-weight:600}
 .model-settings__model-scroll{max-height:calc(100vh - 24rem);min-height:20rem;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
-.model-settings__provider-management{display:grid;gap:.5rem;padding:.75rem;border-bottom:1px solid var(--color-desk-line)}
-.model-settings__provider-management h3{margin:0;font-size:var(--text-xs);font-weight:650}
-.model-settings__provider-actions{display:flex;gap:.5rem;flex-wrap:wrap}
+.model-settings__provider-tools{display:flex;align-items:center;justify-content:flex-end;gap:.375rem .625rem;flex-wrap:wrap}
+.model-settings__provider-tools>span{color:var(--color-desk-muted);font-size:var(--text-2xs);font-variant-numeric:tabular-nums}
+.model-settings__provider-trigger{border:1px solid var(--color-desk-line);border-radius:var(--radius-desk-sm);padding:.25rem .5rem;font-size:var(--text-xs);cursor:pointer}
+.model-settings__provider-trigger:hover{background:var(--color-desk-surface-subtle)}
+.model-settings__provider-trigger:focus-visible{outline:2px solid var(--color-desk-accent);outline-offset:2px}
+.model-settings__config-error{padding:.5rem .75rem}
+.model-settings__drawer-section{display:grid;justify-items:start;gap:.625rem}
+.model-settings__drawer-section h3{margin:0;font-size:var(--text-xs);font-weight:650}
+.model-settings__drawer-section>div{width:100%}
 .model-settings__model-list{display:grid;margin:0;padding:0;list-style:none}
 .model-settings__model-row{min-height:2.625rem;grid-template-columns:minmax(0,1fr) 2rem;border-bottom:1px solid var(--color-desk-line);padding-block:.25rem}
 .model-settings__model-row:hover{background:var(--color-desk-surface-subtle)}
 .model-settings__model-select{display:grid;min-width:0;grid-template-columns:var(--model-data-columns);align-items:center;gap:var(--model-column-gap);border:0;background:transparent;padding:0;color:inherit;text-align:left;cursor:pointer}
 .model-settings__model-select:focus-visible{outline:2px solid var(--color-desk-accent);outline-offset:2px}
-.model-settings__model-select.is-selected .model-settings__model-identity strong{color:var(--color-desk-accent)}
+.model-settings__model-select:hover .model-settings__model-identity strong{color:var(--color-desk-accent)}
 .model-settings__model-identity{display:grid;min-width:0;gap:.0625rem}
 .model-settings__model-identity strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-xs);font-weight:600}
 .model-settings__model-identity code{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--color-desk-muted);font-family:var(--font-mono);font-size:var(--text-2xs)}

@@ -1,32 +1,23 @@
-<!-- models.json 条目摘要：展示「指向哪里、有哪些模型」的关键字段并提供内置目录刷新与自定义端点拉取入口，
-     完整编辑在弹窗里进行。内置供应商提供覆盖配置入口，条目文本来自 models.json 快照。 -->
+<!-- models.json 条目摘要：展示端点定义并提供创建或编辑入口；模型目录操作由页面负责。 -->
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { ModelsConfigProvider } from '../../../../shared/models-config-api'
 import AppButton from '../../ui/AppButton.vue'
 
-const props = withDefaults(
-  defineProps<{
-    /** 当前供应商在 models.json 里的条目；null 表示它用的是 Pi 内置定义。 */
-    readonly entry: ModelsConfigProvider | null
-    /** models.json 尚未读完；为真时不判定「没有条目」。 */
-    readonly loading: boolean
-    /** models.json 无法解析的原因；非空时暂停写入入口。 */
-    readonly parseError: string | null
-    /** 写动作进行中；用于禁用入口，避免重复提交。 */
-    readonly busy: boolean
-    /** 是否正在从云端刷新模型。 */
-    readonly refreshing?: boolean
-  }>(),
-  {
-    refreshing: false
-  }
-)
+const props = defineProps<{
+  /** 当前供应商在 models.json 里的条目；null 表示它用的是 Pi 内置定义。 */
+  readonly entry: ModelsConfigProvider | null
+  /** models.json 尚未读完；为真时不判定「没有条目」。 */
+  readonly loading: boolean
+  /** models.json 无法解析的原因；非空时暂停写入入口。 */
+  readonly parseError: string | null
+  /** 写动作进行中；用于禁用入口，避免重复提交。 */
+  readonly busy: boolean
+}>()
 
 const emit = defineEmits<{
   edit: []
   create: []
-  'refresh-models': []
 }>()
 
 /**
@@ -65,9 +56,6 @@ const summary = computed(() => {
         <p class="provider-entry-summary__message">
           使用 Pi 内置默认端点与模型定义。如需覆盖 Base URL 或模型列表，可添加自定义配置。
         </p>
-        <AppButton variant="compact" :disabled="busy || refreshing" @click="emit('refresh-models')">
-          {{ refreshing ? '正在刷新…' : '刷新模型目录' }}
-        </AppButton>
         <AppButton variant="ghost" :disabled="busy" @click="emit('create')">
           自定义端点配置
         </AppButton>
@@ -88,18 +76,7 @@ const summary = computed(() => {
           <dd>{{ summary.modelCount }} 个条目<span v-if="summary.hasApiKey"> · 已配置密钥</span></dd>
         </div>
       </dl>
-      <div class="provider-entry-summary__actions">
-        <AppButton variant="compact" :disabled="busy" @click="emit('edit')">
-          编辑条目
-        </AppButton>
-        <AppButton
-          variant="compact"
-          :disabled="busy || props.refreshing"
-          @click="emit('refresh-models')"
-        >
-          从端点拉取模型
-        </AppButton>
-      </div>
+      <AppButton variant="compact" :disabled="busy" @click="emit('edit')">编辑条目</AppButton>
     </template>
   </div>
 </template>
@@ -109,12 +86,6 @@ const summary = computed(() => {
   display: grid;
   justify-items: start;
   gap: 0.625rem;
-}
-
-.provider-entry-summary__actions {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
 }
 
 .provider-entry-summary__message {
@@ -135,7 +106,7 @@ const summary = computed(() => {
 .provider-entry-summary__fields {
   display: grid;
   width: 100%;
-  grid-template-columns: minmax(7rem, 0.55fr) minmax(12rem, 2fr) minmax(8rem, 0.8fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem 1rem;
   margin: 0;
 }
@@ -164,14 +135,8 @@ const summary = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 620px) {
-  .provider-entry-summary__fields {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  }
-
-  .provider-entry-summary__fields > div:nth-child(2) {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
+.provider-entry-summary__fields > div:nth-child(2) {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 </style>

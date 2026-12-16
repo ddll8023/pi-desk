@@ -1,6 +1,7 @@
-<!-- 模型行详情：展示目录定义、运行参数和单模型测试反馈；不重复目录的显示开关。 -->
+<!-- 单模型设置弹窗：展示目录定义、运行参数和测试反馈，不改目录的显示状态。 -->
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
+import { useDialogFocus } from '../../ui/use-dialog-focus'
 import AppSelect from '../../ui/AppSelect.vue'
 import { useModelTuningStore } from '../stores/model-tuning'
 import type { ModelSummary } from '../../../../shared/runtime-api'
@@ -36,29 +37,36 @@ function chooseThinking(value: string): void {
   void tuning.saveThinking({ provider: model.provider, modelId: model.id, level })
 }
 
-onMounted(() => void tuning.refreshThinking())
+const panel = ref<HTMLElement | null>(null)
+const titleId = useId()
+const isOpen = () => props.model !== null
+useDialogFocus(isOpen, panel, () => panel.value, { preventScroll: true })
+watch(isOpen, open => { if (open) void tuning.refreshThinking() })
 
 const emit = defineEmits<{
+  close: []
   configureProvider: []
   test: []
 }>()
 </script>
 
 <template>
-  <aside class="model-inspector" aria-label="模型配置检视面板">
-    <template v-if="model !== null">
+  <Teleport to="body">
+    <div v-if="model !== null" class="dialog-overlay" @click.self="emit('close')" @keydown.esc.stop.prevent="emit('close')">
+      <section ref="panel" class="dialog-panel model-inspector" role="dialog" aria-modal="true" :aria-labelledby="titleId" tabindex="-1">
       <header class="model-inspector__header">
         <div class="model-inspector__identity">
           <span class="model-inspector__provider">{{ provider?.name ?? model.provider }}</span>
-          <h2>{{ model.name ?? model.id }}</h2>
+          <h2 :id="titleId">{{ model.name ?? model.id }}</h2>
           <code>{{ model.id }}</code>
         </div>
-        <AppButton variant="compact" :disabled="provider === null" @click="emit('configureProvider')">
-          供应商设置
-        </AppButton>
+        <div class="model-inspector__actions">
+          <AppButton v-if="provider !== null && !provider.extensionProvided" variant="compact" @click="emit('configureProvider')">供应商设置</AppButton>
+          <button type="button" class="dialog-close-button" aria-label="关闭模型设置" @click="emit('close')" />
+        </div>
       </header>
 
-      <div class="model-inspector__body">
+      <div class="model-inspector__body scroll-area">
         <section class="model-inspector__section">
           <div class="model-inspector__section-heading"><h3>模型定义</h3><span>{{ provider?.custom ? 'models.json' : provider?.extensionProvided ? '扩展提供' : 'Pi 模型目录' }}</span></div>
           <dl class="model-inspector__facts">
@@ -109,32 +117,28 @@ const emit = defineEmits<{
           </template>
         </section>
       </div>
-    </template>
-    <div v-else class="model-inspector__empty">
-      <h2>选择一个模型</h2>
-      <p>模型定义、本地参数与显示状态会在此处并列呈现。</p>
+      </section>
     </div>
-  </aside>
+  </Teleport>
 </template>
 
 <style scoped>
-.model-inspector{grid-column:1/-1;min-width:0;margin-block:.25rem .5rem;border:1px solid var(--color-desk-line);border-radius:var(--radius-desk-md);background:var(--color-desk-surface)}
-.model-inspector__header{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;border-bottom:1px solid var(--color-desk-line);padding:.875rem}
+.model-inspector{max-width:42rem;min-width:0}
+.model-inspector__actions{display:flex;align-items:center;gap:.375rem}
+.model-inspector__header{display:flex;flex-shrink:0;align-items:flex-start;justify-content:space-between;gap:.75rem;border-bottom:1px solid var(--color-desk-line);padding:.875rem}
 .model-inspector__identity{display:grid;min-width:0;gap:.125rem}
 .model-inspector__provider{color:var(--color-desk-accent);font-size:var(--text-2xs);font-weight:650}
 .model-inspector__identity h2{overflow-wrap:anywhere;margin:0;font-size:var(--text-sm);font-weight:650}
 .model-inspector__identity code,.model-inspector__facts code{overflow-wrap:anywhere;color:var(--color-desk-muted);font-family:var(--font-mono);font-size:var(--text-2xs)}
-.model-inspector__body{padding:0 .875rem}
+.model-inspector__body{min-height:0;overflow-y:auto;padding:0 .875rem}
 .model-inspector__section{padding:.75rem 0;border-bottom:1px solid var(--color-desk-line)}
 .model-inspector__section:last-child{border-bottom:0}
 .model-inspector__section-heading{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;margin-bottom:.5rem}
-.model-inspector__section-heading h3,.model-inspector__empty h2{margin:0;font-size:var(--text-xs);font-weight:650}
+.model-inspector__section-heading h3{margin:0;font-size:var(--text-xs);font-weight:650}
 .model-inspector__section-heading>span{color:var(--color-desk-muted);font-size:var(--text-2xs)}
 .model-inspector__facts{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin:0}
 .model-inspector__facts>div{display:grid;min-width:0;gap:.125rem}
 .model-inspector__facts dt{color:var(--color-desk-muted);font-size:var(--text-2xs)}
 .model-inspector__facts dd{overflow-wrap:anywhere;margin:0;font-size:var(--text-2xs);font-variant-numeric:tabular-nums}
-.model-inspector__hint,.model-inspector__empty p{margin:.5rem 0 0;color:var(--color-desk-muted);font-size:var(--text-2xs);line-height:1.5}
-.model-inspector__empty{padding:1rem}
-@media(max-width:760px){.model-inspector{max-height:none}.model-inspector__facts{grid-template-columns:1fr 1fr}}
+.model-inspector__hint{margin:.5rem 0 0;color:var(--color-desk-muted);font-size:var(--text-2xs);line-height:1.5}
 </style>
