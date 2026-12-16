@@ -1,6 +1,6 @@
 <!-- 模型设置工作区：供应商导航、完整模型目录和单模型检视共用一页；凭据、模型定义、运行参数与显示偏好仍由各自服务写入。 -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { AuthError, AuthMethod, AuthProviderStatus } from '../../../../shared/auth-api'
 import type { ModelsConfigProvider } from '../../../../shared/models-config-api'
@@ -17,7 +17,9 @@ import AlertDialog from '../../ui/AlertDialog.vue'
 import ProviderEditorDialog from './ProviderEditorDialog.vue'
 import ProviderListItem, { type ProviderRow } from './ProviderListItem.vue'
 import ModelInspector from './ModelInspector.vue'
-import ProviderSettingsDrawer from './ProviderSettingsDrawer.vue'
+import ProviderCredentialSection from './ProviderCredentialSection.vue'
+import ProviderEntrySummary from './ProviderEntrySummary.vue'
+import { testAuthModel } from '../services/auth'
 import SubagentModelPolicySection from './SubagentModelPolicySection.vue'
 import type { ModelProviderChoice } from './ProviderFirstModelPicker.vue'
 
@@ -40,8 +42,9 @@ const providerFilter = ref<'all' | 'configured' | 'setup'>('all')
 const displayStatusFilter = ref<'all' | 'visible' | 'hidden'>('all')
 const selectedProviderId = ref<string | null>(null)
 const selectedModelIdentity = ref<ModelIdentity | null>(null)
-const providerSettingsOpen = ref(false)
-const providerSettingsId = ref<string | null>(null)
+const modelTest = ref<{ key: string; phase: 'pending' | 'success' | 'error'; message: string } | null>(null)
+let modelTestVersion = 0
+const modelTestPending = ref(false)
 const editor = ref<{ mode: 'create' | 'edit'; providerId: string; initialRawText: string; pullOnOpen?: boolean } | null>(null)
 const authTarget = ref<{ providerId: string; name: string; method: AuthMethod } | null>(null)
 const authDialogOpen = ref(false)
@@ -241,22 +244,54 @@ const displayFilteredModelRows = computed(() => modelRows.value.filter(model => 
   displayStatusFilter.value === 'all'
   || (displayStatusFilter.value === 'hidden' ? isHidden(model) : !isHidden(model))
 )))
+const modelCatalog = ref<HTMLElement | null>(null)
+
+function modelRowKey(model: ModelSummary): string { return JSON.stringify([model.provider, model.id]) }
+
+/** 筛选移除行时，把焦点留在目录；用户已移走焦点则不接管。 */
+watch(displayFilteredModelRows, (rows, previous) => {
+  const visible = new Set(rows.map(modelRowKey))
+  const identity = selectedModelIdentity.value
+  if (identity !== null && !visible.has(JSON.stringify([identity.provider, identity.modelId]))) {
+    selectedModelIdentity.value = null
+  }
+  const focused = document.activeElement
+  const row = focused?.closest<HTMLElement>('[data-model-row]')
+  const key = row?.dataset.modelRow
+  if (!row || !modelCatalog.value?.contains(row) || key === undefined || visible.has(key)) return
+  const index = previous.findIndex(model => modelRowKey(model) === key)
+  const next = rows[Math.min(Math.max(index, 0), rows.length - 1)]
+  void nextTick(() => {
+    if (document.activeElement !== document.body && document.activeElement !== focused) return
+    const catalog = modelCatalog.value
+    const target = next === undefined ? undefined : [...(catalog?.querySelectorAll<HTMLElement>('[data-model-row]') ?? [])]
+      .find(item => item.dataset.modelRow === modelRowKey(next))
+      ?.querySelector<HTMLButtonElement>('.model-settings__model-select')
+    const fallback = catalog?.querySelector<HTMLButtonElement>('.model-settings__catalog-filters button[aria-pressed="true"]')
+    if (target !== undefined) target?.focus()
+    else fallback?.focus()
+  })
+}, { flush: 'pre' })
+
 const selectedModel = computed(() => {
   const identity = selectedModelIdentity.value
   if (identity !== null) {
     const visible = displayFilteredModelRows.value.find(model => model.provider === identity.provider && model.id === identity.modelId)
     if (visible !== undefined) return visible
   }
-  return displayFilteredModelRows.value[0] ?? null
+  return null
 })
 const selectedModelProvider = computed(() => selectedModel.value === null
   ? null : allProviderRows.value.find(row => row.id === selectedModel.value?.provider) ?? null)
 const selectedProviderRow = computed(() => selectedProviderId.value === null
   ? null : allProviderRows.value.find(row => row.id === selectedProviderId.value) ?? null)
-const providerSettingsRow = computed(() => providerSettingsId.value === null
-  ? null : allProviderRows.value.find(row => row.id === providerSettingsId.value) ?? null)
-const providerSettingsHasOverlay = computed(() => providerSettingsRow.value !== null
-  && modelsConfigStore.overlayEntries.some(entry => entry.id === providerSettingsRow.value?.id))
+const selectedProviderHasOverlay = computed(() => modelsConfigStore.overlayEntries.some(entry => entry.id === selectedProviderId.value))
+const selectedModelTest = computed(() => modelTest.value?.key === selectedModelKey() ? modelTest.value : null)
+watch(filteredProviderRows, rows => {
+  if (selectedProviderId.value !== null && !rows.some(row => row.id === selectedProviderId.value)) selectProvider(null)
+})
+watch([snapshot, authProviders], invalidateModelTest, { flush: 'sync' })
+onUnmounted(invalidateModelTest)
 const runtimeModelProviders = computed<ReadonlySet<string> | null>(() => {
   const view = runtimeStore.capabilitiesView
   if (view.phase !== 'ready') return null
@@ -293,7 +328,6 @@ const configActionError = computed(() => actionError.value?.message ?? null)
 const catalogLoading = computed(() => runtimeStore.capabilitiesView.phase === 'loading' || runtimeStore.capabilitiesView.phase === 'idle')
 const catalogError = computed(() => runtimeStore.capabilitiesView.phase === 'error'
   ? runtimeStore.capabilitiesView.error.message : null)
-const providerDrawerOpen = computed(() => providerSettingsOpen.value && providerSettingsRow.value !== null)
 const authErrors = computed(() => {
   const entries: { readonly key: string; readonly error: AuthError }[] = []
   if (statusView.value.phase === 'error') entries.push({ key: 'status', error: statusView.value.error })
@@ -320,12 +354,12 @@ function isHidden(model: ModelSummary): boolean {
 
 function selectProvider(row: ProviderRow | null): void {
   selectedProviderId.value = row?.id ?? null
-  const next = row?.models[0] ?? (row === null ? catalogModels.value[0] : undefined)
-  selectedModelIdentity.value = next === undefined ? null : { provider: next.provider, modelId: next.id }
+  selectedModelIdentity.value = null
 }
 
 function selectModel(model: ModelSummary): void {
-  selectedModelIdentity.value = { provider: model.provider, modelId: model.id }
+  selectedModelIdentity.value = selectedModel.value?.provider === model.provider && selectedModel.value.id === model.id
+    ? null : { provider: model.provider, modelId: model.id }
 }
 
 function toggleModelVisibility(model: ModelSummary): void {
@@ -333,17 +367,38 @@ function toggleModelVisibility(model: ModelSummary): void {
   runtimeStore.setModelsVisibility([{ provider: model.provider, modelId: model.id }], isHidden(model))
 }
 
-function openProviderSettings(row: ProviderRow): void {
-  selectedProviderId.value = row.id
-  providerSettingsId.value = row.id
-  providerSettingsOpen.value = true
+function selectedModelKey(): string | null {
+  const model = selectedModel.value
+  return model === null ? null : modelRowKey(model)
 }
-function closeProviderSettings(): void { providerSettingsOpen.value = false }
+
+function invalidateModelTest(): void {
+  modelTestVersion++
+  modelTest.value = null
+}
+
+/** 仅将本次测试结果交给发起请求的模型和配置快照。 */
+async function runModelTest(): Promise<void> {
+  const model = selectedModel.value
+  const key = selectedModelKey()
+  if (model === null || key === null || selectedModelProvider.value?.extensionProvided || modelTestPending.value) return
+  const version = ++modelTestVersion
+  modelTest.value = { key, phase: 'pending', message: '正在等待模型回复…' }
+  modelTestPending.value = true
+  try {
+    const result = await testAuthModel({ providerId: model.provider, modelId: model.id })
+    if (version !== modelTestVersion) return
+    modelTest.value = result.ok
+      ? { key, phase: 'success', message: '模型已成功回复。' }
+      : { key, phase: 'error', message: result.error.message }
+  } finally {
+    modelTestPending.value = false
+  }
+}
 
 function startCreate(presetId = ''): void {
   modelsConfigStore.clearActionError()
   notice.value = null
-  providerSettingsOpen.value = false
   void nextTick(() => { editor.value = { mode: 'create', providerId: presetId, initialRawText: INITIAL_RAW_TEXT } })
 }
 /** 仅从端点拉取入口进入时自动请求，普通编辑不联网。 */
@@ -351,14 +406,12 @@ function startEdit(row: ProviderRow, pullOnOpen = false): void {
   if (row.entry === null) return
   modelsConfigStore.clearActionError()
   notice.value = null
-  providerSettingsOpen.value = false
   void nextTick(() => { editor.value = { mode: 'edit', providerId: row.id, initialRawText: row.entry?.json ?? '', pullOnOpen } })
 }
 function startEditOverlay(row: ProviderRow): void {
   const entry = modelsConfigStore.overlayEntries.find(item => item.id === row.id)
   if (entry === undefined) return
   modelsConfigStore.clearActionError()
-  providerSettingsOpen.value = false
   void nextTick(() => { editor.value = { mode: 'edit', providerId: row.id, initialRawText: entry.json } })
 }
 function cancelEditor(): void { editor.value = null }
@@ -382,13 +435,6 @@ async function beginAuth(target: { providerId: string; name: string; method: Aut
 }
 function startAuth(provider: AuthProviderStatus, method: AuthMethod): void {
   void beginAuth({ providerId: provider.providerId, name: provider.name, method })
-}
-async function startDrawerAuth(method: AuthMethod): Promise<void> {
-  const row = providerSettingsRow.value
-  if (row === null) return
-  closeProviderSettings()
-  await nextTick()
-  startAuth(row.authStatus, method)
 }
 function retryAuth(): void {
   if (authTarget.value !== null) void beginAuth(authTarget.value)
@@ -446,7 +492,7 @@ async function onRefreshModels(row: ProviderRow): Promise<void> {
 
 async function onSaved(id: string): Promise<void> {
   editor.value = null
-  providerSettingsOpen.value = false
+  invalidateModelTest()
   selectedProviderId.value = id
   selectedModelIdentity.value = null
   notice.value = null
@@ -455,13 +501,10 @@ async function onSaved(id: string): Promise<void> {
   if (!reloaded) notice.value = `已保存供应商 ${id}；改动将在重新加载当前会话后生效。`
 }
 function requestCredentialRemoval(provider: AuthProviderStatus): void {
-  closeProviderSettings()
-  void nextTick(() => { pendingCredentialRemoval.value = provider })
+  pendingCredentialRemoval.value = provider
 }
 function requestDelete(): void {
-  const id = providerSettingsId.value
-  closeProviderSettings()
-  if (id !== null) void nextTick(() => { pendingDelete.value = id })
+  pendingDelete.value = selectedProviderId.value
 }
 async function confirmCredentialRemoval(): Promise<void> {
   const provider = pendingCredentialRemoval.value
@@ -574,16 +617,44 @@ onUnmounted(() => authStore.dispose())
             :row="row"
             :selected="selectedProviderId === row.id"
             @select="selectProvider(row)"
-            @configure="openProviderSettings(row)"
           />
         </ul>
       </aside>
 
-      <section class="model-settings__catalog" aria-label="模型目录" :aria-busy="catalogLoading || displayLoading">
+      <section ref="modelCatalog" class="model-settings__catalog" aria-label="模型目录" :aria-busy="catalogLoading || displayLoading">
         <div class="model-settings__panel-heading">
           <div><h2>{{ selectedProviderRow?.name ?? '全部模型' }}</h2><p>{{ selectedProviderRow?.id ?? '跨供应商目录' }}</p></div>
           <span>{{ displayFilteredModelRows.length }} / {{ modelRows.length }} 个模型</span>
         </div>
+        <section v-if="selectedProviderRow" class="model-settings__provider-management" aria-label="供应商管理">
+          <p v-if="selectedProviderRow.extensionProvided" class="hint-text">扩展供应商 · 只读</p>
+          <template v-else>
+            <h3>凭据</h3>
+            <ProviderCredentialSection
+              :provider="selectedProviderRow.authStatus"
+              :runtime-model-providers="runtimeModelProviders"
+              @request-remove="requestCredentialRemoval(selectedProviderRow.authStatus)"
+              @login="startAuth(selectedProviderRow.authStatus, $event)"
+              @resume="resumeAuth"
+            />
+            <h3>连接与模型目录</h3>
+            <p v-if="configActionError" role="alert" class="hint-text">{{ configActionError }}</p>
+            <ProviderEntrySummary
+              :entry="selectedProviderRow.entry"
+              :loading="configLoading"
+              :parse-error="parseError"
+              :busy="configBusy"
+              :refreshing="refreshingProviderId === selectedProviderRow.id"
+              @edit="startEdit(selectedProviderRow)"
+              @create="startCreate(selectedProviderRow.id)"
+              @refresh-models="onRefreshModels(selectedProviderRow)"
+            />
+            <div class="model-settings__provider-actions">
+              <AppButton v-if="selectedProviderHasOverlay" variant="ghost" :disabled="configBusy" @click="startEditOverlay(selectedProviderRow)">编辑模型覆盖 JSON</AppButton>
+              <AppButton v-if="selectedProviderRow.entry !== null" variant="quiet-danger" :disabled="configBusy || parseError !== null" @click="requestDelete">删除供应商定义</AppButton>
+            </div>
+          </template>
+        </section>
         <div class="model-settings__catalog-filters" role="group" aria-label="模型显示状态">
           <AppButton variant="unstyled" class="segment-option" :class="displayStatusFilter === 'all' ? 'is-selected' : ''" :aria-pressed="displayStatusFilter === 'all'" @click="displayStatusFilter = 'all'">全部</AppButton>
           <AppButton variant="unstyled" class="segment-option" :class="displayStatusFilter === 'visible' ? 'is-selected' : ''" :aria-pressed="displayStatusFilter === 'visible'" @click="displayStatusFilter = 'visible'">对话页显示</AppButton>
@@ -598,31 +669,28 @@ onUnmounted(() => authStore.dispose())
             <span>{{ modelRows.length === 0 ? '配置供应商或清除筛选条件后，模型会出现在这里。' : '调整搜索词或显示筛选。' }}</span>
           </p>
           <ul v-else class="model-settings__model-list">
-            <li v-for="model in displayFilteredModelRows" :key="`${model.provider}:${model.id}`" class="model-settings__model-row">
+            <li v-for="model in displayFilteredModelRows" :key="modelRowKey(model)" :data-model-row="modelRowKey(model)" class="model-settings__model-row">
               <button type="button" class="model-settings__model-select" :class="{ 'is-selected': selectedModel?.provider === model.provider && selectedModel?.id === model.id }" :aria-pressed="selectedModel?.provider === model.provider && selectedModel?.id === model.id" @click="selectModel(model)">
                 <span class="model-settings__model-identity"><strong>{{ model.name ?? model.id }}</strong><code>{{ model.id }}</code></span>
                 <span class="model-settings__model-capability">{{ !isRuntimeCandidate(model) ? '已配置' : model.imageInput === true ? '图片输入' : model.imageInput === false ? '文本' : '能力未知' }}</span>
                 <span class="model-settings__model-context">{{ model.contextWindow === null ? '—' : `${Math.round(model.contextWindow / 1000)}K` }}</span>
               </button>
               <button type="button" role="switch" class="model-settings__visibility-switch" :class="{ 'is-on': !isHidden(model) }" :aria-checked="!isHidden(model)" :aria-label="`${isHidden(model) ? '在对话页显示' : '从对话页隐藏'} ${model.name ?? model.id}`" :disabled="!canToggle" @click="toggleModelVisibility(model)"><span aria-hidden="true" /></button>
+              <ModelInspector
+                v-if="selectedModel?.provider === model.provider && selectedModel.id === model.id"
+                :model="model"
+                :provider="selectedModelProvider"
+                :test-state="selectedModelTest"
+                :test-disabled="modelTestPending || configBusy || parseError !== null"
+                @test="runModelTest"
+                @configure-provider="selectedModelProvider && selectProvider(selectedModelProvider)"
+              />
             </li>
           </ul>
         </div>
       </section>
 
-      <ModelInspector
-        :model="selectedModel"
-        :provider="selectedModelProvider"
-        :hidden="selectedModel !== null && isHidden(selectedModel)"
-        :can-toggle="canToggle"
-        :display-loading="displayLoading"
-        :display-error="displayError"
-        :config-busy="configBusy"
-        @toggle-visibility="selectedModel && toggleModelVisibility(selectedModel)"
-        @configure-provider="selectedModelProvider && openProviderSettings(selectedModelProvider)"
-        @edit-provider="selectedModelProvider && startEdit(selectedModelProvider)"
-        @login="selectedModelProvider && startAuth(selectedModelProvider.authStatus, selectedModelProvider.authStatus.authTypes[0] ?? 'api_key')"
-      />
+
     </div>
 
     <details class="model-settings__boundaries">
@@ -637,27 +705,6 @@ onUnmounted(() => authStore.dispose())
         <li>扩展独有模型不会在隔离子代理中加载；请为子代理选择可用供应商模型。</li>
       </ul>
     </details>
-
-    <ProviderSettingsDrawer
-      :open="providerDrawerOpen"
-      :row="providerSettingsRow"
-      :runtime-model-providers="runtimeModelProviders"
-      :config-loading="configLoading"
-      :parse-error="parseError"
-      :busy="configBusy"
-      :action-error="configActionError"
-      :refreshing-models="refreshingProviderId === providerSettingsRow?.id"
-      :has-overlay="providerSettingsHasOverlay"
-      @close="closeProviderSettings"
-      @edit="providerSettingsRow && startEdit(providerSettingsRow)"
-      @create="providerSettingsRow && startCreate(providerSettingsRow.id)"
-      @remove-entry="requestDelete"
-      @request-remove-credential="requestCredentialRemoval"
-      @login="startDrawerAuth"
-      @resume-auth="providerSettingsOpen = false; void nextTick(resumeAuth)"
-      @refresh-models="providerSettingsRow && onRefreshModels(providerSettingsRow)"
-      @edit-overlay="providerSettingsRow && startEditOverlay(providerSettingsRow)"
-    />
 
     <AuthFlowDialog
       :open="authDialogOpen"
@@ -715,7 +762,7 @@ onUnmounted(() => authStore.dispose())
 .model-settings__filters :deep(.segment-option){padding:.1875rem .5rem;font-size:var(--text-2xs)}
 .model-settings__toolbar-actions{display:flex;grid-column:1/-1;align-items:center;gap:.5rem;flex-wrap:wrap}
 .model-settings__stat{color:var(--color-desk-muted);font-size:var(--text-2xs)}.model-settings__stat strong{color:var(--color-desk-ink);font-variant-numeric:tabular-nums}
-.model-settings__workbench{display:grid;min-width:0;grid-template-columns:clamp(16.25rem,20cqi,17.5rem) minmax(0,1fr) clamp(22.5rem,28cqi,25rem);align-items:start;gap:.75rem}
+.model-settings__workbench{display:grid;min-width:0;grid-template-columns:clamp(16.25rem,20cqi,17.5rem) minmax(0,1fr);align-items:start;gap:.75rem}
 .model-settings__providers,.model-settings__catalog{min-width:0;border:1px solid var(--color-desk-line);border-radius:var(--radius-desk-md);background:var(--color-desk-surface);overflow:hidden}
 .model-settings__panel-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem;border-bottom:1px solid var(--color-desk-line);padding:.625rem .75rem}
 .model-settings__panel-heading h2{margin:0;font-size:var(--text-xs);font-weight:650}.model-settings__panel-heading p{margin:.125rem 0 0;color:var(--color-desk-muted);font-family:var(--font-mono);font-size:var(--text-2xs)}.model-settings__panel-heading>span{color:var(--color-desk-muted);font-size:var(--text-2xs);font-variant-numeric:tabular-nums}
@@ -724,12 +771,15 @@ onUnmounted(() => authStore.dispose())
 .model-settings__all-providers span{color:var(--color-desk-muted);font-variant-numeric:tabular-nums}
 .model-settings__provider-list{display:grid;gap:.125rem;margin:0;padding:0 .375rem .375rem;list-style:none;max-height:calc(100vh - 23rem);overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
 .model-settings__provider-list>li{min-width:0}
-.model-settings__catalog{--model-data-columns:minmax(0,1.3fr) minmax(4rem,.55fr) minmax(4.25rem,.55fr);--model-column-gap:.5rem;display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+.model-settings__catalog{--model-data-columns:minmax(0,1.3fr) minmax(4rem,.55fr) minmax(4.25rem,.55fr);--model-column-gap:.5rem;display:grid;grid-template-rows:repeat(auto-fit,auto)}
 .model-settings__catalog-filters{display:flex;align-items:center;gap:.125rem;flex-wrap:wrap;border-bottom:1px solid var(--color-desk-line);padding:.375rem .5rem}
 .model-settings__catalog-filters :deep(.segment-option){padding:.1875rem .4375rem;font-size:var(--text-2xs)}
 .model-settings__table-header,.model-settings__model-row{display:grid;align-items:center;gap:var(--model-column-gap);padding-inline:.625rem}
 .model-settings__table-header{grid-template-columns:var(--model-data-columns) 2rem;overflow:hidden;scrollbar-gutter:stable;padding-block:.4375rem;background:var(--color-desk-surface-subtle);color:var(--color-desk-muted);font-size:var(--text-2xs);font-weight:600}
 .model-settings__model-scroll{max-height:calc(100vh - 24rem);min-height:20rem;overflow:auto;scrollbar-gutter:stable;overscroll-behavior:contain}
+.model-settings__provider-management{display:grid;gap:.5rem;padding:.75rem;border-bottom:1px solid var(--color-desk-line)}
+.model-settings__provider-management h3{margin:0;font-size:var(--text-xs);font-weight:650}
+.model-settings__provider-actions{display:flex;gap:.5rem;flex-wrap:wrap}
 .model-settings__model-list{display:grid;margin:0;padding:0;list-style:none}
 .model-settings__model-row{min-height:2.625rem;grid-template-columns:minmax(0,1fr) 2rem;border-bottom:1px solid var(--color-desk-line);padding-block:.25rem}
 .model-settings__model-row:hover{background:var(--color-desk-surface-subtle)}
@@ -753,8 +803,8 @@ onUnmounted(() => authStore.dispose())
 .model-settings__boundaries summary{width:fit-content;color:var(--color-desk-muted);font-size:var(--text-2xs);cursor:pointer}
 .model-settings__boundary-list{display:grid;gap:.375rem;margin:.625rem 0 0;padding-left:1rem;color:var(--color-desk-muted);font-size:var(--text-2xs);line-height:1.55}
 .model-settings__config-path{margin-top:.5rem;overflow-wrap:anywhere}.model-settings__boundaries summary:focus-visible{outline:2px solid var(--color-desk-accent);outline-offset:3px}
-@container model-settings (width < 64rem){.model-settings__workbench{grid-template-columns:16.25rem minmax(0,1fr)}.model-settings__workbench>:last-child{grid-column:2}.model-settings__provider-list{max-height:24rem}}
-@container model-settings (width < 41rem){.model-settings__workbench{grid-template-columns:minmax(0,1fr)}.model-settings__workbench>:last-child{grid-column:auto}.model-settings__provider-list{max-height:14rem}.model-settings__model-scroll{max-height:28rem;min-height:16rem}}
+@container model-settings (width < 64rem){.model-settings__workbench{grid-template-columns:16.25rem minmax(0,1fr)}.model-settings__provider-list{max-height:24rem}}
+@container model-settings (width < 41rem){.model-settings__workbench{grid-template-columns:minmax(0,1fr)}.model-settings__provider-list{max-height:14rem}.model-settings__model-scroll{max-height:28rem;min-height:16rem}}
 @container model-settings (width < 32rem){.model-settings__header{align-items:flex-start;flex-direction:column}.model-settings__toolbar{grid-template-columns:minmax(0,1fr)}.model-settings__filters{justify-self:start}.model-settings__toolbar-actions{grid-column:auto}.model-settings__catalog{--model-data-columns:minmax(0,1fr) 3.25rem;--model-column-gap:.375rem}.model-settings__table-header,.model-settings__model-row{padding-inline:.4375rem}.model-settings__model-capability{display:none}.model-settings__model-context{text-align:left}.model-settings__model-scroll{max-height:55vh;min-height:14rem}}
 @media(prefers-reduced-motion:reduce){.model-settings__visibility-switch>span{transition:none}}
 </style>

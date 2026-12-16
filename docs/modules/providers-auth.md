@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责设置页模型模块的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目、模型参数覆盖与对话页可见性；页面以供应商导航、完整模型目录和单模型检视组织操作，供应商连接与自定义定义在同一工作区的设置面板中管理。子代理的默认模型与默认思考程度也从模型页配置；实际写入由偏好模块持有，SDK 会话按授权目标使用策略。默认模型与压缩预算仍由 Pi 设置管理。另负责 Codex 账户额度、OpenCode Go 订阅额度与 Antigravity 账户额度查询。入口为设置页“模型”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权与认证结果由独立认证流程承载。
+负责设置页模型模块的供应商凭据、API Key／OAuth 登录退出、自定义 `models.json` 条目、模型参数覆盖与对话页可见性；页面采用双栏工作区：左栏选择供应商，主区管理凭据、连接和模型目录；单模型的运行参数和推理测试在目录行内展开。子代理的默认模型与默认思考程度也从模型页配置；实际写入由偏好模块持有，SDK 会话按授权目标使用策略。默认模型与压缩预算仍由 Pi 设置管理。另负责 Codex 账户额度、OpenCode Go 订阅额度与 Antigravity 账户额度查询。入口为设置页“模型”、认证弹窗、聊天输入区模型选择器与“用量与额度”弹窗。密钥、验证码、设备授权与认证结果由独立认证流程承载。
 
 凭据、供应商定义、模型参数覆盖、Pi 默认模型与压缩预算、对话页展示偏好及子代理模型策略分别由各自数据所有者读写；页面聚合入口不代表它们共享存储。SDK 会话执行及资源重载由会话模块处理，SDK 安装由更新模块处理。
 
@@ -30,22 +30,21 @@
 | `src/renderer/src/providers/services/models-config.ts` | 供应商条目与窗口覆盖桥接 |
 | `src/renderer/src/providers/services/pi-settings.ts` | 默认模型、逐模型默认思考档位与压缩预算桥接 |
 | `src/renderer/src/providers/provider-status.ts` | 供应商配置／认证状态文案 |
-| `src/renderer/src/providers/components/ModelSettingsView.vue` | 模型工作区编排：供应商导航、模型目录、筛选与显示状态、单模型检视、供应商设置抽屉和子代理模型策略；认证、复杂定义编辑与确认流程交给专用组件 |
+| `src/renderer/src/providers/components/ModelSettingsView.vue` | 双栏模型工作区：供应商导航、主区凭据与端点、模型目录筛选、可见性与行内模型详情；认证、定义编辑与确认复用专用组件 |
 | `src/renderer/src/providers/components/AuthFlowDialog.vue` | 密钥与验证码输入、设备授权、认证结果与重试；关闭 API Key 弹窗时先取消活跃流程，OAuth 可收起后继续 |
-| `src/renderer/src/providers/components/ProviderListItem.vue` | 供应商导航项：展示身份、配置状态与模型数量，并把配置入口交回工作区 |
+| `src/renderer/src/providers/components/ProviderListItem.vue` | 供应商导航项：展示身份、配置状态与模型数量 |
 | `src/renderer/src/providers/components/ProviderEntrySummary.vue` | 自定义条目摘要与从云端刷新模型入口 |
 | `src/renderer/src/providers/components/ProviderCredentialSection.vue` | 凭据摘要、发起／继续认证与删除已保存凭据入口 |
 | `src/renderer/src/providers/components/ProviderDefinitionSection.vue` | 连接、模型定义与高级 JSON 共用条目草稿，支持按模型 ID 或显示名筛选及从端点拉取模型 |
 | `src/renderer/src/providers/components/ProviderContextWindowSection.vue` | 单模型检视中的上下文窗口与压缩触发比例编辑，含来源标记、生效值说明与恢复默认；按参数区可用宽度排版，窄栏改为单列 |
 | `src/renderer/src/providers/components/ProviderEditorDialog.vue` | 自定义供应商新增／编辑抽屉，保存期间禁止关闭，放弃未保存改动在抽屉内确认 |
-| `src/renderer/src/providers/components/ModelInspector.vue` | 单模型目录信息、本地运行参数、默认思考档位与对话页显示状态的检视入口；思考选项直接显示 Pi 英文档位标识 |
-| `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 供应商凭据、端点摘要、自定义定义入口与只读扩展状态 |
+| `src/renderer/src/providers/components/ModelInspector.vue` | 模型行内详情：目录信息、本地运行参数、默认思考档位及单模型推理测试；思考选项直接采用 Pi 档位 |
 | `src/renderer/src/providers/components/SubagentModelPolicySection.vue` | 子代理模型及思考程度的 Desktop 偏好设置，只保存默认值 |
 | `src/renderer/src/providers/components/ProviderFirstModelPicker.vue` | 先选供应商再搜索模型的子代理模型选择器；扩展独有供应商显示为不可用 |
 | `src/renderer/src/providers/components/RuntimeModelSelect.vue` | 聊天模型候选、会话/草稿模型切换、候选项独立设为默认，以及新会话草稿下的 Antigravity 入口与未就绪状态展示 |
 | `src/renderer/src/providers/stores/antigravity.ts` | 受插件停用快照与平台门控的 Antigravity ACP 就绪状态、模型与思考档位清单及账户额度状态管理 |
 | `src/main/providers/antigravity/session-store.ts` | 新 ACP 记录与旧历史分目录保存，共用列表、只读回看与手动软删除；旧历史不写入 |
-| `src/main/providers/antigravity/` 下的 `windows-runtime.ts`、`windows-discovery.ts`、`windows-login.ts`、`acp-connection.ts`、`session-runtime.ts`、`session-ipc.ts` | Windows 在明确受信的已登记项目中启动官方 CLI，提供 `agy.exe` 路径发现、能力探测与账户额度读取、官方登录指引、ACP 审批及独立会话 IPC；工作目录不是沙箱。接入与边界见 [Antigravity ACP 接入设计](../Antigravity%20ACP%20接入设计.md) |
+| `src/main/providers/antigravity/` 下的 `windows-runtime.ts`、`windows-discovery.ts`、`windows-login.ts`、`acp-connection.ts`、`session-runtime.ts`、`session-ipc.ts` | Windows 在明确受信的已登记项目中启动官方 CLI，提供 `agy.exe` 路径发现、能力探测与账户额度读取、官方登录指引、ACP 审批及独立会话 IPC；工作目录不是沙箱。连接边界见 [ACP 连接实现](../../src/main/providers/antigravity/acp-connection.ts) |
 
 认证 Store、模型页编排、服务及辅助入口已读；子组件和配置管理的关联按调用与契约定位。登录方法和供应商支持范围来自运行期 SDK，不在本文固定枚举。
 
@@ -69,7 +68,7 @@
 | 查询 Antigravity 额度 | 用量与额度弹窗 → Antigravity Store／服务 → IPC → 主进程探测 → 本机官方 CLI | 展示快照仅在内存短期缓存；额度来自本机 CLI 账户，不是本会话用量 |
 | 定义供应商 | 条目编辑抽屉 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；按单个 provider 修改 |
 | 探测端点模型 | 条目编辑抽屉 → models-config 服务 → IPC → ModelsConfigManager → 端点 `/models` 探测 | 仅在表单草稿填充，保存后写入 models.json |
-| 删除供应商 | 供应商设置抽屉危险操作 → 确认对话框 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；只删该 provider 的条目 |
+| 删除供应商 | 供应商管理主区 → 确认对话框 → models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json`；只删该 provider 的条目 |
 | 上下文窗口覆盖 | 单模型检视栏「本地运行参数」→ models-config Store／服务 → IPC → ModelsConfigManager | agent 目录 `models.json` 的 `providers.<id>.modelOverrides`；只写目标模型的窗口值，空对象逐级清理 |
 | 压缩触发比例 | 单模型检视栏「本地运行参数」→ model-tuning Store → pi-settings 服务 → IPC → PiSettingsManager | agent 目录 `settings.json` 的 `compaction.modelOverrides`；按 `provider/modelId` 定点写入预留值 |
 | 默认模型 | 选择器 → Runtime Store → pi-settings 服务 → PiSettingsManager | agent 目录 `settings.json` 的默认模型字段 |
@@ -77,11 +76,12 @@
 | 当前模型 | 选择器 → Runtime 命令 → 主进程 → 已绑定 SDK 会话 | 当前会话状态，不等同于写默认模型 |
 | 显示／隐藏 | 模型目录行开关 → Runtime Store → preferences 服务／管理器 | Desktop 配置的隐藏模型列表 |
 | 子代理模型策略 | 模型页策略区 → preferences 服务／管理器；新建或重载会话时由 SessionManager 随 SDK 目标下发给委派扩展 | Desktop 配置分别保存模型和思考程度的默认值；模型候选的可用档位来自模型目录 |
-| 刷新模型目录 | 供应商设置抽屉 → auth Store／服务 → IPC → AuthManager → 辅助进程 → 官方 SDK | agent 目录 `models-store.json`；更新后清理主进程资源预读缓存 |
+| 刷新模型目录 | 供应商管理主区 → auth Store／服务 → IPC → AuthManager → 辅助进程 → 官方 SDK | agent 目录 `models-store.json`；更新后清理主进程资源预读缓存 |
+| 测试此模型 | 模型行内详情 → auth 服务 → IPC → AuthManager → 辅助进程 → Pi ModelRuntime | 对已保存模型发一次推理请求；不写会话或刷新目录 |
 
 ## 生命周期与安全边界
 
-模型设置页挂载时初始化认证、供应商快照、模型展示偏好和模型预读，卸载时释放认证订阅。本地已配置条目不等 Pi 预读；Pi 返回后按供应商和模型 ID 合并，仅在本地存在的条目不进入可用模型候选。重读中或读取失败时保留上次有效的本地展示快照，并提示其状态；该快照不作为写入依据。单模型检视保留仍可见的选中项，否则显示筛选结果的首项；无结果时清空。自定义供应商保存或删除后，页面会刷新凭据状态与模型目录预览，并尝试重载当前会话；运行中的会话不自动中断。模型显示偏好在目录行就地写回 Desktop 配置；本地模型参数与压缩触发值仍由各自 Store 定点写入 Pi 配置。子代理模型策略由 Desktop 配置持久化，主进程在会话授权时将策略随 `SdkSessionTarget` 下发；当前 SDK 会话使用启动快照，修改后需新建或重新加载会话生效。模型和档位的继承顺序见[子代理执行与隔离](sub-agent.md#执行与隔离)。只声明 `modelOverrides` 的条目属覆盖层，不计入供应商清单与模型数。认证流程目标独立于供应商筛选状态；收起认证弹窗会清空未提交输入但不取消 OAuth 流程，只有明确取消才请求终止；API Key 模式取消会退出流程。密钥和验证码不作为 Provider 状态快照回传；自定义配置中的真实密钥使用哨兵显示，保存由主进程按位置还原。
+模型设置页挂载时初始化认证、供应商快照、模型展示偏好和模型预读，卸载时释放认证订阅。本地已配置条目不等 Pi 预读；Pi 返回后按供应商和模型 ID 合并，仅在本地存在的条目不进入可用模型候选。重读中或读取失败时保留上次有效的本地展示快照，并提示其状态；该快照不作为写入依据。点击模型行才展开详情；筛选仅保留仍可见的展开项，不会自动展开首项。搜索或筛选排除当前供应商时回到「全部模型」。自定义供应商保存或删除后，页面会刷新凭据状态与模型目录预览，并尝试重载当前会话；运行中的会话不自动中断。模型显示偏好在目录行就地写回 Desktop 配置；本地模型参数与压缩触发值仍由各自 Store 定点写入 Pi 配置。子代理模型策略由 Desktop 配置持久化，主进程在会话授权时将策略随 `SdkSessionTarget` 下发；当前 SDK 会话使用启动快照，修改后需新建或重新加载会话生效。模型和档位的继承顺序见[子代理执行与隔离](sub-agent.md#执行与隔离)。只声明 `modelOverrides` 的条目属覆盖层，不计入供应商清单与模型数。认证流程目标独立于供应商筛选状态；收起认证弹窗会清空未提交输入但不取消 OAuth 流程，只有明确取消才请求终止；API Key 模式取消会退出流程。密钥和验证码不作为 Provider 状态快照回传；自定义配置中的真实密钥使用哨兵显示，保存由主进程按位置还原。
 
 认证完成不自动重载运行中的会话。弹窗内发起会话重载时，先关闭认证弹窗，再进入既有的会话重载与中断确认链，避免叠加焦点约束。
 

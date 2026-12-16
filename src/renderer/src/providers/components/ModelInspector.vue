@@ -1,4 +1,4 @@
-<!-- 单模型检视栏：展示目录定义、本地容量/压缩参数、默认思考设置与对话页可见性；配置写入由各自 Store 负责。 -->
+<!-- 模型行详情：展示目录定义、运行参数和单模型测试反馈；不重复目录的显示开关。 -->
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import AppSelect from '../../ui/AppSelect.vue'
@@ -11,11 +11,8 @@ import type { ProviderRow } from './ProviderListItem.vue'
 const props = defineProps<{
   readonly model: ModelSummary | null
   readonly provider: ProviderRow | null
-  readonly hidden: boolean
-  readonly canToggle: boolean
-  readonly displayLoading: boolean
-  readonly displayError: string | null
-  readonly configBusy: boolean
+  readonly testState: { readonly phase: 'pending' | 'success' | 'error'; readonly message: string } | null
+  readonly testDisabled: boolean
 }>()
 
 const tuning = useModelTuningStore()
@@ -42,10 +39,8 @@ function chooseThinking(value: string): void {
 onMounted(() => void tuning.refreshThinking())
 
 const emit = defineEmits<{
-  toggleVisibility: []
   configureProvider: []
-  editProvider: []
-  login: []
+  test: []
 }>()
 </script>
 
@@ -58,7 +53,7 @@ const emit = defineEmits<{
           <h2>{{ model.name ?? model.id }}</h2>
           <code>{{ model.id }}</code>
         </div>
-        <AppButton variant="compact" :disabled="configBusy || provider === null" @click="emit('configureProvider')">
+        <AppButton variant="compact" :disabled="provider === null" @click="emit('configureProvider')">
           供应商设置
         </AppButton>
       </header>
@@ -103,31 +98,15 @@ const emit = defineEmits<{
           </template>
         </section>
 
-        <section class="model-inspector__section">
-          <div class="model-inspector__section-heading"><h3>对话页显示</h3><span>仅影响模型选择器</span></div>
-          <p v-if="displayError !== null" role="alert" class="status-notice status-notice-error">{{ displayError }}</p>
-          <p v-else-if="displayLoading" role="status" class="hint-text">正在读取显示偏好…</p>
-          <button
-            v-else
-            type="button"
-            role="switch"
-            class="model-inspector__visibility"
-            :aria-checked="!hidden"
-            :disabled="!canToggle"
-            @click="emit('toggleVisibility')"
-          >
-            <span class="model-inspector__switch" :class="{ 'is-on': !hidden }" aria-hidden="true"><span /></span>
-            <span><strong>{{ hidden ? '已隐藏' : '在对话页显示' }}</strong><small>只控制模型选择器中的候选项</small></span>
-          </button>
-        </section>
-
-        <section v-if="provider !== null" class="model-inspector__section">
-          <div class="model-inspector__section-heading"><h3>供应商状态</h3><span>{{ provider.status }}</span></div>
-          <div class="model-inspector__provider-actions">
-            <AppButton v-if="provider.custom" variant="compact" :disabled="configBusy" @click="emit('editProvider')">编辑自定义定义</AppButton>
-            <AppButton v-else-if="!provider.configured && provider.authStatus.authTypes.length > 0" variant="compact" @click="emit('login')">配置凭据</AppButton>
-            <AppButton v-else variant="compact" @click="emit('configureProvider')">查看供应商设置</AppButton>
-          </div>
+        <section class="model-inspector__section" aria-label="模型测试">
+          <p v-if="provider?.extensionProvided" class="hint-text">扩展模型不支持在此测试。</p>
+          <template v-else>
+            <AppButton variant="compact" :aria-disabled="testDisabled" @click="!testDisabled && emit('test')">
+              {{ testState?.phase === 'pending' ? '测试中…' : testState?.phase === 'error' ? '重试模型测试' : '测试此模型' }}
+            </AppButton>
+            <p class="hint-text">使用已保存的配置发起一次真实请求，可能计费。</p>
+            <p role="status" :class="testState?.phase === 'error' ? 'status-notice status-notice-error' : 'hint-text'">{{ testState?.message }}</p>
+          </template>
         </section>
       </div>
     </template>
@@ -139,7 +118,7 @@ const emit = defineEmits<{
 </template>
 
 <style scoped>
-.model-inspector{min-width:0;max-height:calc(100vh - 10rem);overflow:auto;border:1px solid var(--color-desk-line);border-radius:var(--radius-desk-md);background:var(--color-desk-surface)}
+.model-inspector{grid-column:1/-1;min-width:0;margin-block:.25rem .5rem;border:1px solid var(--color-desk-line);border-radius:var(--radius-desk-md);background:var(--color-desk-surface)}
 .model-inspector__header{display:flex;align-items:flex-start;justify-content:space-between;gap:.75rem;border-bottom:1px solid var(--color-desk-line);padding:.875rem}
 .model-inspector__identity{display:grid;min-width:0;gap:.125rem}
 .model-inspector__provider{color:var(--color-desk-accent);font-size:var(--text-2xs);font-weight:650}
@@ -156,18 +135,6 @@ const emit = defineEmits<{
 .model-inspector__facts dt{color:var(--color-desk-muted);font-size:var(--text-2xs)}
 .model-inspector__facts dd{overflow-wrap:anywhere;margin:0;font-size:var(--text-2xs);font-variant-numeric:tabular-nums}
 .model-inspector__hint,.model-inspector__empty p{margin:.5rem 0 0;color:var(--color-desk-muted);font-size:var(--text-2xs);line-height:1.5}
-.model-inspector__visibility{display:flex;width:100%;align-items:center;gap:.625rem;border:0;border-radius:var(--radius-desk-sm);background:transparent;padding:.375rem 0;text-align:left;cursor:pointer}
-.model-inspector__visibility:focus-visible{outline:2px solid var(--color-desk-accent);outline-offset:2px}
-.model-inspector__visibility:disabled{cursor:not-allowed;opacity:.55}
-.model-inspector__visibility strong,.model-inspector__visibility small{display:block}
-.model-inspector__visibility strong{font-size:var(--text-xs);font-weight:600}
-.model-inspector__visibility small{margin-top:.125rem;color:var(--color-desk-muted);font-size:var(--text-2xs)}
-.model-inspector__switch{display:flex;width:2rem;height:1.125rem;flex:none;align-items:center;border-radius:99px;background:var(--color-desk-line-strong);padding:2px;transition:background-color var(--default-transition-duration) ease}
-.model-inspector__switch>span{width:.875rem;height:.875rem;border-radius:50%;background:var(--color-desk-surface);transition:transform var(--default-transition-duration) ease}
-.model-inspector__switch.is-on{background:var(--color-desk-accent)}
-.model-inspector__switch.is-on>span{transform:translateX(.875rem)}
-.model-inspector__provider-actions{display:flex;flex-wrap:wrap;gap:.375rem}
 .model-inspector__empty{padding:1rem}
 @media(max-width:760px){.model-inspector{max-height:none}.model-inspector__facts{grid-template-columns:1fr 1fr}}
-@media(prefers-reduced-motion:reduce){.model-inspector__switch,.model-inspector__switch>span{transition:none}}
 </style>

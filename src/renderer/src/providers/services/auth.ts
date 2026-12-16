@@ -134,6 +134,17 @@ export async function logoutAuthProvider(providerId: string): Promise<AuthLogout
   }
 }
 
+/** 对当前已保存的模型发起一次显式推理测试。 */
+export async function testAuthModel(request: import('../../../../shared/auth-api').AuthTestModelRequest): Promise<import('../../../../shared/auth-api').AuthTestModelResult> {
+  const bridge = window.desktop
+  if (!bridge || typeof bridge.testAuthModel !== 'function') return unavailable()
+  try {
+    return await bridge.testAuthModel(request)
+  } catch (error) {
+    return callFailed(error)
+  }
+}
+
 /** 从云端刷新指定或全部 Provider 的模型目录并更新本地持久化缓存。 */
 export async function refreshAuthProviderModels(providerId?: string): Promise<AuthRefreshModelsResult> {
   const bridge = window.desktop

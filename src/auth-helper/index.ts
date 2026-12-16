@@ -1,6 +1,7 @@
 /**
  * 认证辅助进程入口：复用官方 SDK 的 `ModelRuntime` 完成 Provider 认证状态读取、API Key 与 OAuth
- * 登录流程、退出登录与 Codex、OpenCode Go 账户额度查询，凭据读写仍由官方实现落在 `<agent-dir>/auth.json`。
+ * 登录流程、退出登录、Codex 与 OpenCode Go 账户额度查询、模型目录刷新及单模型推理测试。
+ * 凭据读写仍由官方实现落在 `<agent-dir>/auth.json`。
  *
  * 进程由主进程用 `ELECTRON_RUN_AS_NODE` 启动，只通过 stdin/stdout 的 JSONL 帧通信，不监听网络、
  * 不接受外部参数、不启动 Pi。约定：
@@ -10,8 +11,8 @@
  *   仅在收到显式 `refresh-models` 请求时建立允许网络的临时实例，强制从云端同步模型目录并持久化写入 `<agent-dir>/models-store.json`。
  * - 额度查询只在显式请求时访问官方接口；已有 OAuth 凭据由 SDK 解析与续期，不传出本进程。
  * - 常驻 ModelRuntime 实例在每次获取时比对 models.json 的修改戳（mtime 与大小），文件变动时重置实例并重新读取，确保自定义供应商的增删改实时反映到状态查询中。
- * - 帧里只出现认证状态、提示形态、进度文本与额度展示数据；密钥只在内存中用于本次登录，并作为脱敏词表使用，
- *   既不写入日志也不进入 stderr。
+ * - 显式单模型测试使用已保存的配置发起一次有界推理，不刷新目录。结果帧仅报告成功或脱敏失败，不携带回复正文或凭据。
+ * - 登录输入的密钥用于对应认证请求与进程内脱敏，不写入日志或 stderr。
  */
 import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
@@ -510,6 +511,32 @@ async function handleRequest(request: AuthHelperRequest): Promise<void> {
         respondOk(request.id, { loggedOut: true })
       } catch (error) {
         respondError(request.id, 'AUTH_HELPER_ERROR', describeError(error))
+      }
+      return
+    }
+    case 'test-model': {
+      const signal = AbortSignal.timeout(15_000)
+      try {
+        const active = await modelRuntime()
+        signal.throwIfAborted()
+        const model = active.getModel(request.providerId, request.modelId)
+        if (model === undefined) {
+          respondError(request.id, 'AUTH_MODEL_TEST_FAILED', '设置页无法解析此模型，请检查已保存的供应商和模型定义。')
+          return
+        }
+        const reply = await active.completeSimple(model, {
+          messages: [{ role: 'user', content: 'Reply with OK.', timestamp: Date.now() }]
+        }, { maxTokens: 32, signal })
+        if (signal.aborted || reply.stopReason === 'aborted') {
+          respondError(request.id, 'AUTH_MODEL_TEST_FAILED', '模型测试已超时。')
+        } else if (reply.stopReason === 'error' || !reply.content.some(part => part.type === 'text' && part.text.trim().length > 0)) {
+          // 上游错误文本可能含请求详情，不传给主进程。
+          respondError(request.id, 'AUTH_MODEL_TEST_FAILED', '模型未返回有效文本，请检查凭据、端点或模型权限。')
+        } else {
+          respondOk(request.id, null)
+        }
+      } catch {
+        respondError(request.id, 'AUTH_MODEL_TEST_FAILED', signal.aborted ? '模型测试已超时。' : '模型调用失败，请检查凭据、端点或模型权限。')
       }
       return
     }

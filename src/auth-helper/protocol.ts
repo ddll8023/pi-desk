@@ -27,6 +27,7 @@ export type AuthHelperRequest =
   | { readonly id: string; readonly type: 'cancel'; readonly flowId: string }
   | { readonly id: string; readonly type: 'logout'; readonly providerId: string }
   | { readonly id: string; readonly type: 'refresh-models'; readonly providerId?: string }
+  | { readonly id: string; readonly type: 'test-model'; readonly providerId: string; readonly modelId: string }
   | { readonly id: string; readonly type: 'shutdown' }
 
 /** 辅助进程 → 主进程的登录进度事件；与官方通知类型一一对应，不含凭据内容。 */
@@ -49,6 +50,7 @@ export type AuthHelperErrorCode =
   | 'AUTH_PROMPT_MISMATCH'
   | 'INVALID_REQUEST'
   | 'AUTH_HELPER_ERROR'
+  | 'AUTH_MODEL_TEST_FAILED'
   /** 没有可用于额度查询的 Codex 账户凭据；属预期状态，主进程透传给页面，不按故障处理。 */
   | 'AUTH_CODEX_NOT_LOGGED_IN'
   /** 没有可用于额度查询的 OpenCode Go API Key；同样属预期状态，页面据此不展示额度区。 */
@@ -81,6 +83,7 @@ const HELPER_ERROR_CODES: readonly string[] = [
   'AUTH_PROMPT_MISMATCH',
   'INVALID_REQUEST',
   'AUTH_HELPER_ERROR',
+  'AUTH_MODEL_TEST_FAILED',
   'AUTH_CODEX_NOT_LOGGED_IN',
   'AUTH_OPENCODE_NOT_CONFIGURED'
 ]
@@ -218,6 +221,9 @@ export function isAuthHelperRequest(value: unknown): value is AuthHelperRequest 
       return isIdentifier(value.flowId)
     case 'logout':
       return isIdentifier(value.providerId)
+    case 'test-model':
+      return isIdentifier(value.providerId) && typeof value.modelId === 'string'
+        && value.modelId.trim().length > 0 && value.modelId.length <= 512
     case 'refresh-models':
       return value.providerId === undefined || isIdentifier(value.providerId)
     default:

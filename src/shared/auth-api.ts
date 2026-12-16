@@ -25,6 +25,8 @@ export const AUTH_OPEN_URL_CHANNEL = 'desktop:auth-open-url'
 export const AUTH_LOGOUT_CHANNEL = 'desktop:auth-logout'
 /** 只接受 `{ providerId?: string }`：从云端刷新指定或全部 Provider 的模型目录。 */
 export const AUTH_REFRESH_MODELS_CHANNEL = 'desktop:auth-refresh-models'
+/** 对已保存的指定模型执行一次显式推理测试。 */
+export const AUTH_TEST_MODEL_CHANNEL = 'desktop:auth-test-model'
 /** 主进程到渲染进程的单向登录流程通知，payload 是 AuthFlowSnapshot。 */
 export const AUTH_FLOW_EVENT = 'desktop:auth-flow-changed'
 
@@ -130,6 +132,8 @@ export type AuthErrorCode =
   | DesktopErrorCode
   /** 认证辅助进程不可用（未构建、启动失败、退出或写入失败）。 */
   | 'AUTH_UNAVAILABLE'
+  /** 辅助进程已回应，但指定模型的推理测试未完成。 */
+  | 'AUTH_MODEL_TEST_FAILED'
   /** flowId 不存在或流程已结束。 */
   | 'AUTH_LOGIN_NOT_FOUND'
   /** 已有登录流程在进行中；同一时刻只允许一个。 */
@@ -235,6 +239,24 @@ export type AuthRefreshModelsResult =
   | { readonly ok: true; readonly data: AuthRefreshModelsPayload }
   | { readonly ok: false; readonly error: AuthError }
 
+export interface AuthTestModelRequest {
+  readonly providerId: string
+  readonly modelId: string
+}
+
+export type AuthTestModelResult = { readonly ok: true } | { readonly ok: false; readonly error: AuthError }
+
+export function isAuthTestModelRequest(value: unknown): value is AuthTestModelRequest {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const { providerId, modelId } = value as Record<string, unknown>
+  return typeof providerId === 'string' && providerId.trim().length > 0 && providerId.length <= AUTH_MAX_PROVIDER_ID_CHARS
+    && typeof modelId === 'string' && modelId.trim().length > 0 && modelId.length <= 512
+}
+
+export function isAuthTestModelResult(value: unknown): value is AuthTestModelResult {
+  return (typeof value === 'object' && value !== null && 'ok' in value && value.ok === true) || isAuthErrorResult(value)
+}
+
 export interface AuthRefreshModelsRequest {
   readonly providerId?: string
 }
@@ -276,6 +298,8 @@ export interface AuthApi {
   readonly openAuthFlowUrl: (flowId: string) => Promise<AuthFlowResult>
   /** 删除已保存的凭据（不影响环境变量与 models.json 配置）；成功返回刷新后的状态。 */
   readonly logoutAuthProvider: (providerId: string) => Promise<AuthLogoutResult>
+  /** 使用已保存的配置向指定模型发起一次有界推理请求。 */
+  readonly testAuthModel: (request: AuthTestModelRequest) => Promise<AuthTestModelResult>
   /** 从云端刷新指定或全部 Provider 的模型目录并更新本地持久化缓存。 */
   readonly refreshAuthProviderModels: (providerId?: string) => Promise<AuthRefreshModelsResult>
   /** 订阅登录流程变化；返回释放函数，页面卸载时必须调用。 */
@@ -291,6 +315,7 @@ const AUTH_ERROR_CODES: readonly string[] = [
   'BRIDGE_CALL_FAILED',
   'TRUST_REQUIRED',
   'AUTH_UNAVAILABLE',
+  'AUTH_MODEL_TEST_FAILED',
   'AUTH_LOGIN_NOT_FOUND',
   'AUTH_LOGIN_CONFLICT',
   'AUTH_PROMPT_MISMATCH',

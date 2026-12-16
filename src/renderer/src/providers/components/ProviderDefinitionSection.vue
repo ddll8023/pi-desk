@@ -1,11 +1,11 @@
 <!-- 自定义供应商条目编辑器：作为抽屉内容编辑 Pi 的 models.json 中的单个供应商条目。
-     「连接」「模型定义」「高级 JSON」共用一份草稿；原始 JSON 文本是唯一事实来源，表单字段读写它。
+     连接和模型表单直接读写条目草稿；原始 JSON 与表单互斥编辑，应用后才替换草稿，取消则保留原草稿。
      支持依据当前填写的 Base URL 与 API Key 向兼容端点探测并自动填充模型列表。
      密钥不回显：apiKey 与 headers 的值由主进程以哨兵文本回传，保存时按位置还原为磁盘上的原值。
      本区块只提交这一个条目，不提供 modelOverrides 的专用表单（仍可在原始 JSON 里编辑）；
      保存与取消按钮由抽屉底栏承载，这里把提交入口、校验结论与脏状态暴露给抽屉。 -->
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { MODELS_CONFIG_SECRET_SENTINEL, type ModelsConfigFetchedModel } from '../../../../shared/models-config-api'
 import { useModelsConfigStore } from '../stores/models-config'
@@ -57,12 +57,10 @@ const fetchModelsError = ref<string | null>(null)
 const providerId = ref(props.providerId)
 /** 条目的 JSON 文本；唯一事实来源。 */
 const rawText = ref(props.initialRawText)
-const sections = [
-  { id: 'connection', label: '连接' },
-  { id: 'models', label: '模型定义' },
-  { id: 'json', label: '高级 JSON' }
-] as const
-const activeSection = ref<(typeof sections)[number]['id']>(props.pullOnOpen ? 'models' : 'connection')
+const rawEdit = ref<string | null>(null)
+const rawEditor = ref<HTMLTextAreaElement | null>(null)
+const rawTrigger = ref<HTMLElement | null>(null)
+const modelsSection = ref<HTMLElement | null>(null)
 const modelQuery = ref('')
 const focusedModelIndex = ref<number | null>(null)
 
@@ -102,14 +100,30 @@ const formReady = computed(() => parsedDraft.value !== null)
 /** headers 的本地编辑行；允许暂时留空名字，写入时丢弃空名字行。 */
 const headerDraft = ref<{ name: string; value: string }[]>(readHeaderRows())
 
-/** 原始 JSON 编辑区：写入后重新读取 headers 行，保持两个视图一致。 */
-const rawTextInput = computed({
-  get: () => rawText.value,
-  set: (value: string) => {
-    rawText.value = value
-    headerDraft.value = readHeaderRows()
+/** JSON 模式只有应用后才替换表单草稿，取消不影响连接与候选模型。 */
+function openRawEditor(): void {
+  rawEdit.value = rawText.value
+  void nextTick(() => rawEditor.value?.focus())
+}
+
+const rawEditError = computed(() => {
+  if (rawEdit.value === null) return null
+  try {
+    return isRecord(JSON.parse(rawEdit.value)) ? null : '条目必须是一个 JSON 对象。'
+  } catch {
+    return '先修正 JSON 才能应用。'
   }
 })
+
+function closeRawEditor(apply: boolean): void {
+  if (apply) {
+    if (rawEdit.value === null || rawEditError.value !== null) return
+    rawText.value = rawEdit.value
+    headerDraft.value = readHeaderRows()
+  }
+  rawEdit.value = null
+  void nextTick(() => rawTrigger.value?.querySelector('button')?.focus())
+}
 
 function updateDraft(mutate: (draft: Record<string, unknown>) => void): void {
   const draft = parsedDraft.value
@@ -147,6 +161,7 @@ const apiType = computed({
 })
 
 /** 已保存的密钥以哨兵回传，因此输入框显示为空；留空即表示不改动。 */
+const hasStoredApiKey = readText('apiKey') === MODELS_CONFIG_SECRET_SENTINEL
 const apiKeyInput = computed({
   get: () => (readText('apiKey') === MODELS_CONFIG_SECRET_SENTINEL ? '' : readText('apiKey')),
   set: (value: string) => {
@@ -154,13 +169,10 @@ const apiKeyInput = computed({
       writeText('apiKey', value)
       return
     }
-    const current = readText('apiKey')
-    // 清空表示不改动已保存的密钥；原本没有密钥时删除该字段。
-    writeText('apiKey', current === MODELS_CONFIG_SECRET_SENTINEL ? MODELS_CONFIG_SECRET_SENTINEL : '')
+    // 输入后清空是撤销替换，恢复打开抽屉时的已存密钥。
+    writeText('apiKey', hasStoredApiKey ? MODELS_CONFIG_SECRET_SENTINEL : '')
   }
 })
-
-const hasStoredApiKey = computed(() => readText('apiKey') === MODELS_CONFIG_SECRET_SENTINEL)
 
 const modelList = computed<readonly unknown[]>(() => {
   const value = parsedDraft.value?.models
@@ -265,12 +277,20 @@ function addModel(): void {
 }
 
 function removeModel(index: number): void {
+  const position = modelIndexes.value.indexOf(index)
   focusedModelIndex.value = null
   updateDraft((draft) => {
     const list = Array.isArray(draft.models) ? [...draft.models] : []
     list.splice(index, 1)
     if (list.length === 0) delete draft.models
     else draft.models = list
+  })
+  void nextTick(() => {
+    const next = modelIndexes.value[Math.min(Math.max(0, position), modelIndexes.value.length - 1)]
+    const target = next === undefined
+      ? modelsSection.value?.querySelector<HTMLElement>('[data-add-model], [data-model-search]')
+      : modelsSection.value?.querySelector<HTMLElement>(`[data-model-id-input="${next}"]`)
+    target?.focus()
   })
 }
 
@@ -307,7 +327,15 @@ function clearCandidates(): void {
   fetchModelsNotice.value = null
   fetchModelsError.value = null
 }
-watch([rawText, providerId], clearCandidates, { flush: 'sync' })
+// 模型别名和运行参数不改变端点，不应清空已选候选。
+const endpointFingerprint = computed(() => JSON.stringify({
+  provider: providerId.value.trim(),
+  url: baseUrl.value.trim(),
+  api: apiType.value,
+  apiKey: readText('apiKey'),
+  headers: parsedDraft.value?.headers ?? null
+}))
+watch(endpointFingerprint, clearCandidates, { flush: 'sync' })
 
 /** 只追加新模型；新建时替换唯一的空白占位行，不重建已有模型。 */
 function importSelected(): void {
@@ -319,12 +347,16 @@ function importSelected(): void {
     const placeholder = props.mode === 'create' && list.length === 1 && isRecord(first) && first.id === '' && Object.keys(first).length === 1
     draft.models = placeholder ? additions : [...list, ...additions]
   })
+  clearCandidates()
   modelQuery.value = ''
   fetchModelsNotice.value = `已将 ${additions.length} 个模型加入草稿，保存供应商后生效。`
 }
 
 onMounted(() => {
-  if (props.pullOnOpen && props.mode === 'edit') void onFetchEndpointModels()
+  if (props.pullOnOpen && props.mode === 'edit') {
+    modelsSection.value?.scrollIntoView({ block: 'start' })
+    void onFetchEndpointModels()
+  }
 })
 
 /** 拉取只生成候选，不直接修改条目。 */
@@ -417,6 +449,7 @@ function removeHeader(index: number): void {
 
 /** 保存被阻止时的原因；为空表示可以保存。 */
 const saveBlockReason = computed<string | null>(() => {
+  if (rawEdit.value !== null) return '先应用 JSON 或返回表单。'
   if (jsonError.value !== null) return '先修正 JSON 才能保存。'
   if (fetchingModels.value) return '正在拉取模型…'
   if (selectedIds.value.size) return '请先导入所选模型或取消选择。'
@@ -450,7 +483,8 @@ const idInvalidReason = computed<string | null>(() => {
 const idInvalid = computed(() => idInvalidReason.value !== null)
 
 /** 是否与传入的初始内容不同；弹窗在关闭前用它决定要不要先确认。 */
-const dirty = computed(() => providerId.value !== props.providerId || rawText.value !== props.initialRawText)
+const dirty = computed(() => providerId.value !== props.providerId || rawText.value !== props.initialRawText
+  || (rawEdit.value !== null && rawEdit.value !== rawText.value))
 
 async function submit(): Promise<void> {
   if (!canSave.value) return
@@ -466,16 +500,8 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
 
 <template>
   <div class="provider-definition">
-    <nav aria-label="供应商编辑分区" class="flex flex-wrap gap-2">
-      <AppButton
-        v-for="section in sections"
-        :key="section.id"
-        :variant="activeSection === section.id ? 'primary' : 'default'"
-        :aria-pressed="activeSection === section.id"
-        @click="activeSection = section.id; focusedModelIndex = null"
-      >{{ section.label }}</AppButton>
-    </nav>
-    <template v-if="activeSection === 'connection'">
+    <template v-if="rawEdit === null">
+    <h3 class="provider-definition__block-title">连接</h3>
     <div class="provider-definition__fields">
       <label class="space-y-1">
         <span class="field-label">供应商 ID</span>
@@ -536,8 +562,9 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
       </label>
     </div>
 
-    <!-- headers：空名字的行只在界面上保留，不会写进配置。 -->
-    <div class="provider-definition__block">
+    <!-- 空名字的请求头只在界面上保留。 -->
+    <details class="provider-definition__block">
+      <summary>高级 · 请求头</summary>
       <div class="provider-definition__block-heading">
         <h3 class="provider-definition__block-title">请求头</h3>
         <AppButton variant="compact" :disabled="!formReady" @click="addHeader">添加请求头</AppButton>
@@ -568,12 +595,10 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           ×
         </AppButton>
       </div>
-    </div>
-
-    </template>
+    </details>
 
     <!-- 模型：表单只覆盖常用字段，其余字段在原始 JSON 里编辑。 -->
-    <div v-else-if="activeSection === 'models'" class="provider-definition__block">
+    <div ref="modelsSection" class="provider-definition__block">
       <div class="provider-definition__block-heading">
         <h3 class="provider-definition__block-title">模型</h3>
         <div class="flex items-center gap-2">
@@ -584,7 +609,7 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           >
             {{ fetchingModels ? '正在拉取…' : '从端点拉取模型' }}
           </AppButton>
-          <AppButton v-if="!candidates.length" variant="compact" :disabled="!formReady || fetchingModels" @click="addModel">添加模型</AppButton>
+          <AppButton v-if="!candidates.length" variant="compact" data-add-model :disabled="!formReady || fetchingModels" @click="addModel">添加模型</AppButton>
         </div>
       </div>
       <section v-if="candidates.length" class="grid gap-3" aria-label="端点模型候选">
@@ -622,7 +647,8 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
       <template v-else>
       <label class="mb-3 grid gap-1">
         <span class="field-label">筛选模型</span>
-        <input v-model="modelQuery" type="search" class="text-control" placeholder="模型 ID 或显示名">
+        <input v-model="modelQuery"
+          data-model-search type="search" class="text-control" placeholder="模型 ID 或显示名">
       </label>
       <p v-if="fetchModelsNotice !== null" role="status" class="hint-text text-desk-accent mb-2">
         {{ fetchModelsNotice }}
@@ -646,6 +672,7 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           <input
             class="text-control font-mono"
             :aria-label="`模型 ${index + 1} ID`"
+            :data-model-id-input="index"
             placeholder="模型 ID，例如 deepseek-chat"
             :value="modelField(index, 'id')"
             :disabled="!formReady"
@@ -724,12 +751,19 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
       </template>
     </div>
 
+    <div ref="rawTrigger">
+      <AppButton variant="ghost" :disabled="fetchingModels || busy" @click="openRawEditor">编辑原始 JSON</AppButton>
+    </div>
+    </template>
+
     <!-- 原始 JSON：高级字段（compat、thinkingLevelMap、cost、modelOverrides 等）在这里编辑。 -->
     <div v-else class="provider-definition__block grid gap-2">
       <h3 class="provider-definition__block-title">高级供应商字段</h3>
-        <p v-if="jsonError !== null" role="alert" class="status-notice status-notice-error">{{ jsonError }}</p>
+        <p v-if="rawEditError !== null" role="alert" class="status-notice status-notice-error">{{ rawEditError }}</p>
         <textarea
-          v-model="rawTextInput"
+          ref="rawEditor"
+          :value="rawEdit"
+          @input="rawEdit = inputValue($event)"
           class="text-control provider-definition__json font-mono text-xs"
           spellcheck="false"
           aria-label="供应商条目原始 JSON"
@@ -738,6 +772,10 @@ defineExpose({ submit, canSave, saveBlockReason, dirty })
           条目里已有的密钥显示为 <span class="font-mono">{{ MODELS_CONFIG_SECRET_SENTINEL }}</span>；
           保留它表示沿用原值，改成别的字面值才会替换。
         </p>
+        <div class="flex flex-wrap gap-2">
+          <AppButton @click="closeRawEditor(false)">放弃 JSON 修改</AppButton>
+          <AppButton variant="primary" :disabled="rawEditError !== null" @click="closeRawEditor(true)">应用并返回表单</AppButton>
+        </div>
     </div>
   </div>
 </template>

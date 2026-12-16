@@ -1,6 +1,7 @@
 /**
  * 认证执行端的唯一持有者：懒启动并管理认证辅助进程，把辅助进程的帧投影为 Provider 状态与登录流程
- * 快照，编排登录、提示回应、取消、退出登录、外链打开、Codex 与 OpenCode Go 额度与受控的云端模型目录刷新。
+ * 快照，编排登录、提示回应、取消、退出登录、外链打开、Codex 与 OpenCode Go 额度查询及云端目录刷新。
+ * 单模型测试由主进程转发并限制等待，模型解析、凭据与推理由辅助进程中的 Pi SDK 处理。
  *
  * 边界：
  * - 凭据内容全部由官方 SDK 在辅助进程内读写，落在 `<agent-dir>/auth.json`；主进程不读取任何已有凭据
@@ -123,6 +124,7 @@ function mapHelperCode(code: AuthHelperErrorCode): AuthErrorCode {
     case 'AUTH_CODEX_NOT_LOGGED_IN': return 'AUTH_CODEX_NOT_LOGGED_IN'
     // 没有可用于额度查询的 OpenCode Go API Key 同样是预期状态。
     case 'AUTH_OPENCODE_NOT_CONFIGURED': return 'AUTH_OPENCODE_NOT_CONFIGURED'
+    case 'AUTH_MODEL_TEST_FAILED': return 'AUTH_MODEL_TEST_FAILED'
     default: return 'AUTH_UNAVAILABLE'
   }
 }
@@ -186,6 +188,7 @@ export class AuthManager {
   private readonly pending = new Map<string, PendingRequest>()
   private readonly listeners = new Set<(snapshot: AuthFlowSnapshot) => void>()
   private flow: LoginFlowState | null = null
+  private preparingLogin = false
   private disposed = false
 
   constructor(private readonly options: AuthManagerOptions) {}
@@ -242,11 +245,18 @@ export class AuthManager {
    * 结果（完成、失败、取消）由流程快照与事件收敛。
    */
   async beginLogin(providerId: string, method: AuthMethod): Promise<AuthFlowSnapshot> {
-    if (this.flow !== null && !isTerminal(this.flow.phase)) {
+    if (this.preparingLogin || (this.flow !== null && !isTerminal(this.flow.phase))) {
       throw new AuthManagerError('AUTH_LOGIN_CONFLICT', '已有一个登录流程在进行中，请先完成或取消它。')
     }
 
-    const deviceId = await this.readDeviceId()
+    // 读取设备 ID 前同步预留入口，但不公开尚未开始的流程。
+    this.preparingLogin = true
+    let deviceId: string | null
+    try {
+      deviceId = await this.readDeviceId()
+    } finally {
+      this.preparingLogin = false
+    }
     const flow: LoginFlowState = {
       flowId: randomUUID(),
       providerId,
@@ -367,6 +377,12 @@ export class AuthManager {
     const outcome = await this.request({ type: 'logout', providerId }, LOGOUT_TIMEOUT_MS)
     if (!outcome.ok) throw new AuthManagerError(outcome.code, outcome.message)
     return this.readStatus()
+  }
+
+  /** 由辅助进程解析已保存的配置，执行一次有界的模型调用。 */
+  async testModel(providerId: string, modelId: string): Promise<void> {
+    const outcome = await this.request({ type: 'test-model', providerId, modelId }, 20_000)
+    if (!outcome.ok) throw new AuthManagerError(outcome.code, outcome.message, outcome.detail)
   }
 
   /** 从云端刷新指定或全部 Provider 的模型目录并更新本地持久化缓存。 */

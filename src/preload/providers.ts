@@ -28,6 +28,7 @@ import {
   isModelsConfigSetOverrideRequest
 } from '../shared/models-config-api'
 import { AUTH_CODEX_USAGE_CHANNEL, AUTH_OPENCODE_USAGE_CHANNEL, isAuthOpencodeUsageResult, isAuthCodexUsageResult, AUTH_FLOW_EVENT, AUTH_LOGIN_CANCEL_CHANNEL, AUTH_LOGIN_RESPOND_CHANNEL, AUTH_LOGIN_START_CHANNEL, AUTH_LOGOUT_CHANNEL, AUTH_OPEN_URL_CHANNEL, AUTH_REFRESH_MODELS_CHANNEL, AUTH_STATUS_CHANNEL, isAuthFlowResult, isAuthFlowSnapshot, isAuthLogoutResult, isAuthRefreshModelsResult, isAuthStatusResult } from '../shared/auth-api'
+import { AUTH_TEST_MODEL_CHANNEL, isAuthTestModelRequest, isAuthTestModelResult, type AuthTestModelRequest, type AuthTestModelResult } from '../shared/auth-api'
 import type { PiCompactionResult, PiCompactionSetRequest, PiDefaultModelResult, PiModelThinkingRequest, PiModelThinkingResult } from '../shared/pi-settings-api'
 import type {
   ModelsConfigDeleteRequest,
@@ -215,6 +216,16 @@ export const providersApi = {
   async logoutAuthProvider(providerId: string): Promise<AuthLogoutResult> {
     const response: unknown = await ipcRenderer.invoke(AUTH_LOGOUT_CHANNEL, { providerId })
     return isAuthLogoutResult(response) ? response : invalidAuthLogoutResponse()
+  },
+
+  async testAuthModel(request: AuthTestModelRequest): Promise<AuthTestModelResult> {
+    if (!isAuthTestModelRequest(request)) {
+      return { ok: false, error: { code: 'INVALID_REQUEST', message: '模型测试参数格式不正确。', detail: null } }
+    }
+    const response: unknown = await ipcRenderer.invoke(AUTH_TEST_MODEL_CHANNEL, request)
+    return isAuthTestModelResult(response) ? response : {
+      ok: false, error: { code: 'INVALID_RESPONSE', message: '模型测试响应格式不正确。', detail: null }
+    }
   },
 
   async refreshAuthProviderModels(providerId?: string): Promise<AuthRefreshModelsResult> {

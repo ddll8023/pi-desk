@@ -37,6 +37,7 @@ const section = ref<InstanceType<typeof ProviderDefinitionSection> | null>(null)
 const titleId = useId()
 /** 未保存确认视图：与表单同层切换，不产生第二层焦点陷阱。 */
 const confirmingDiscard = ref(false)
+let editorFocusBeforeDiscard: HTMLElement | null = null
 
 const title = computed(() => {
   if (confirmingDiscard.value) return '放弃未保存的改动？'
@@ -46,22 +47,35 @@ const title = computed(() => {
 const subtitle = computed(() => (
   confirmingDiscard.value
     ? '关闭后这次编辑的内容不会写入 models.json。'
-    : '只修改 models.json 里这一个供应商条目；其他供应商、其他顶层键与未涉及的字段原样保留。'
+    : '保存后，此供应商的配置才会生效。'
 ))
 
 const canSave = computed(() => section.value?.canSave === true)
 const saveBlockReason = computed(() => section.value?.saveBlockReason ?? null)
-const submitLabel = computed(() => (props.mode === 'create' ? '新增供应商' : '保存供应商'))
+const submitLabel = '保存供应商'
 
 /** 有关闭请求时先确认未保存的改动；确认视图内按 Escape 回到编辑，不直接关闭。 */
 function requestClose(): void {
   if (busy.value) return
   if (section.value?.dirty === true) {
+    if (confirmingDiscard.value) return
+    const active = document.activeElement
+    editorFocusBeforeDiscard = active instanceof HTMLElement && panel.value?.contains(active) ? active : null
     confirmingDiscard.value = true
     void nextTick(() => panel.value?.focus())
     return
   }
   emit('cancel')
+}
+
+function continueEditing(): void {
+  confirmingDiscard.value = false
+  const target = editorFocusBeforeDiscard
+  editorFocusBeforeDiscard = null
+  void nextTick(() => {
+    if (target?.isConnected) target.focus()
+    else panel.value?.focus()
+  })
 }
 
 function submit(): void {
@@ -75,7 +89,7 @@ function onKeydown(event: KeyboardEvent): void {
   event.preventDefault()
   event.stopPropagation()
   if (busy.value) return
-  if (confirmingDiscard.value) confirmingDiscard.value = false
+  if (confirmingDiscard.value) continueEditing()
   else requestClose()
 }
 
@@ -87,6 +101,7 @@ watch(
   (open) => {
     if (open) {
       confirmingDiscard.value = false
+      editorFocusBeforeDiscard = null
       window.addEventListener('keydown', onKeydown)
       return
     }
@@ -146,7 +161,7 @@ onUnmounted(() => {
 
             <div class="provider-editor-footer">
               <template v-if="confirmingDiscard">
-                <AppButton @click="confirmingDiscard = false">继续编辑</AppButton>
+                <AppButton @click="continueEditing">继续编辑</AppButton>
                 <AppButton variant="danger" @click="emit('cancel')">放弃改动</AppButton>
               </template>
               <template v-else>

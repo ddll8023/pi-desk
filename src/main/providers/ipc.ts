@@ -15,6 +15,8 @@ import {
   AUTH_OPENCODE_USAGE_CHANNEL,
   AUTH_REFRESH_MODELS_CHANNEL,
   AUTH_STATUS_CHANNEL,
+  AUTH_TEST_MODEL_CHANNEL,
+  isAuthTestModelRequest,
   isAuthCodexUsageRequest,
   isAuthLoginRespondRequest,
   isAuthLoginStartRequest,
@@ -27,6 +29,7 @@ import type {
   AuthFlowResult,
   AuthLogoutResult,
   AuthOpencodeUsageResult,
+  AuthTestModelResult,
   AuthRefreshModelsRequest,
   AuthRefreshModelsResult,
   AuthStatusResult
@@ -117,7 +120,7 @@ export function authLogoutFailure(code: AuthErrorCode, message: string, detail: 
   return { ok: false, error: { code, message, detail } }
 }
 
-export function authRefreshModelsFailure(code: AuthErrorCode, message: string, detail: string | null = null): AuthRefreshModelsResult {
+export function authRefreshModelsFailure(code: AuthErrorCode, message: string, detail: string | null = null): Extract<AuthRefreshModelsResult, { ok: false }> {
   return { ok: false, error: { code, message, detail } }
 }
 
@@ -537,6 +540,24 @@ export function registerAuthHandlers(pageUrl: string): void {
       } catch (error) {
         const failure = authErrorOf(error)
         return authLogoutFailure(failure.code, failure.message)
+      }
+    }
+  )
+
+  handle(
+    AUTH_TEST_MODEL_CHANNEL,
+    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<AuthTestModelResult> => {
+      if (!isTrustedCaller(event, pageUrl)) return authRefreshModelsFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
+      const request = args[0]
+      if (args.length !== 1 || !isAuthTestModelRequest(request)) {
+        return authRefreshModelsFailure('INVALID_REQUEST', '模型测试参数格式不正确。')
+      }
+      try {
+        await authManager.testModel(request.providerId, request.modelId)
+        return { ok: true }
+      } catch (error) {
+        const failure = authErrorOf(error)
+        return authRefreshModelsFailure(failure.code, failure.message)
       }
     }
   )
