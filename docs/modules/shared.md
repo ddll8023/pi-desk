@@ -160,7 +160,7 @@
 | `scripts/package-portable.mjs` | 按主机平台／架构调用打包器，准备镜像默认值及 PTY 助手权限 |
 | `scripts/ensure-environment.mjs` | 开发启动与出包前的幂等预检：npm 依赖与 Electron 二进制，缺哪项补哪项，失败即停 |
 | `scripts/stage-agent-resources.mjs` | 将 `resources/agent/` 原样暂存到宿主产物旁并生成内容指纹清单 |
-| `scripts/sync-skill-setup.mjs` | 从维护电脑的全局规则生成 pi-skill-setup 的两份规则模板，并清理技能目录 `assets/` 名单外文件；`--check` 只比对不写 |
+| `scripts/sync-skill-setup.mjs` | 将维护电脑的全局规则直接同步到 `pi-skill-setup/assets/AGENTS.md`，并清理 `assets/` 中的其他条目及技能根目录的 `.DS_Store`；`--check` 只比对不写 |
 | `scripts/fix-node-pty-permissions.mjs` | 修正 PTY 预编译助手执行权限，供开发与发行准备使用 |
 | `resources/agent/` | 子代理委派扩展、子代理规范文件的唯一维护源，构建时原样暂存进宿主产物（记忆是宿主内联实现，见 `src/sdk-host/memory/`） |
 | `build/icon.svg` | 应用图标源 |
