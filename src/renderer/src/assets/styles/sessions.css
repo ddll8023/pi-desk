@@ -223,28 +223,27 @@
   }
 
 /* 两列：左列一级分类行、右列二级面板。面板始终展开，宽度固定，切换分类时菜单不跳。
-     一级列 7.75rem 不收缩，面板列吃掉剩下的 12.75rem；窄窗口下先压面板，候选名截断但菜单不越界。 */
+     菜单宽 24rem，一级列 7rem 不收缩，面板列吃掉剩下的 16rem；窄窗口先压面板，候选名截断但菜单不越界。 */
 .prompt-composer-shell .prompt-composer-plus-menu {
     position: absolute;
     bottom: calc(100% + 0.375rem);
     left: 0;
     display: flex;
     flex-direction: row;
-    gap: 0;
-    width: min(20.5rem, 84vw);
+    gap: 0.25rem;
+    width: min(24rem, 88vw);
     /* 高度固定：各面板内容长短不一，若按内容收缩，切分类时整个菜单会上下跳。 */
-    height: min(20rem, 50vh);
+    height: min(21rem, 55vh);
     overflow: hidden;
-    padding: 0.25rem;
-    /* 材质只叠在现有 pop 阴影之上：一条顶部内高光 + 一层自上淡出的强调渐变，让浮层在白底上有面的厚度；
-       白光与渐变都从现有令牌算得，深浅主题各自成立，不新增颜色。 */
+    padding: 0.35rem;
+    /* 纯净实色表面与柔和阴影，不加顶部杂色渐变。 */
     transform-origin: left bottom;
     border-color: color-mix(in srgb, var(--color-desk-accent) 14%, var(--color-desk-line));
-    background-image: linear-gradient(180deg, color-mix(in srgb, var(--color-desk-accent) 7%, transparent), transparent 34%);
-    box-shadow: var(--shadow-desk-pop), inset 0 1px 0 color-mix(in srgb, var(--color-desk-surface) 75%, #ffffff);
+    background: var(--color-desk-surface);
+    box-shadow: var(--shadow-desk-pop);
   }
 /* 进场：从左下角生长。时长沿用两档令牌，进场 240ms 说明它是一块展开的面板，退场与 pop 同档更快。
-     一级行按 0 / 18 / 36 / 54 / 72ms 错开落位，末行结束（304ms）晚于外层动画，但入场类被移除时只截断行动画，浮层本身已就位。 */
+     一级行按 0 / 18 / 36ms 错开落位（最多三行：添加图片、技能、常用消息）。 */
 .prompt-composer-plus-menu.plus-menu-motion-enter-active {
     animation: plus-menu-in var(--motion-duration-slow) var(--motion-ease-entrance) both;
   }
@@ -260,12 +259,6 @@
 .prompt-composer-plus-menu.plus-menu-motion-enter-active .prompt-composer-plus-nav-row:nth-child(3) {
     animation-delay: 36ms;
   }
-.prompt-composer-plus-menu.plus-menu-motion-enter-active .prompt-composer-plus-nav-row:nth-child(4) {
-    animation-delay: 54ms;
-  }
-.prompt-composer-plus-menu.plus-menu-motion-enter-active .prompt-composer-plus-nav-row:nth-child(5) {
-    animation-delay: 72ms;
-  }
 @keyframes plus-menu-in {
     from { opacity: 0; transform: translateY(6px) scale(0.96); }
     to { opacity: 1; transform: translateY(0) scale(1); }
@@ -278,19 +271,22 @@
     from { opacity: 0; transform: translateY(6px); }
     to { opacity: 1; transform: none; }
   }
-/* 一级列：分类行竖排；图片行是唯一直接执行的动作，其余四行只切换右侧面板。 */
+/* 一级列：分类行竖排；图片行是唯一直接执行的动作，其余行只切换右侧面板。
+     赋予轻量底色与圆角，与右侧面板形成清晰的主从双栏层级。 */
 .prompt-composer-plus-nav {
     @apply flex flex-none flex-col;
-    width: 7.75rem;
+    width: 7rem;
+    background: var(--color-desk-surface-subtle);
+    border-radius: var(--radius-desk-md);
+    padding: 0.25rem;
+    gap: 0.25rem;
   }
-/* 二级面板：吃掉一级列之外的全部宽度，内容超出时由内部列表自己滚动。
-     两列之间只用一条发丝线分开，不加底色块：两列同底才能让一级行的强调反馈与面板里的选中态落在同一层。 */
+/* 二级面板：吃掉一级列之外的全部宽度，内容超出时由内部列表自己滚动。 */
 .prompt-composer-plus-panel {
     @apply flex min-h-0 flex-col overflow-hidden;
     flex: 1 1 auto;
     min-width: 0;
     padding: 0.25rem;
-    border-left: 1px solid var(--color-desk-line);
   }
 /* 面板内的提示行：清单读取失败等，用危险色说明当前面板为什么不可用。 */
 .prompt-composer-plus-panel-note {
@@ -303,68 +299,32 @@
     flex: 1 1 auto;
     min-height: 0;
   }
-/* 可滚动时上下渐隐：提示列表还有内容，也不让被截断的行看起来像半行错误。 */
-.prompt-composer-plus-list.can-scroll {
-    mask-image: linear-gradient(180deg, transparent 0, #000 0.5rem, #000 calc(100% - 0.5rem), transparent 100%);
-  }
-/* 菜单里的行：一级分类行与面板里的选项行共用同一套最小高度与反馈。
-     悬停用「左竖条 + 左浓右淡的强调渐变」两层，而不是铺满平涂色：平涂会把相邻两行糊成一片，
-     渐变自动作名一侧淡出，行动线仍然清楚；两层只做装饰，不接事件。 */
+/* 菜单里的行：一级分类行与面板里的选项行统一采用干净的圆角底色反馈。 */
 .prompt-composer-plus-nav-row,
   .prompt-composer-plus-row {
-    @apply relative flex w-full shrink-0 items-center gap-2 rounded-desk-md pl-3 pr-2 text-left text-xs;
+    @apply flex w-full shrink-0 items-center gap-2 rounded-desk-md px-2.5 py-1.5 text-left text-xs;
     min-height: 2rem;
+    transition: background-color var(--default-transition-duration) ease, color var(--default-transition-duration) ease;
   }
-/* 常用消息短语可换行，行高按内容增长，最小高度与菜单行一致。 */
+/* 常用消息短语可换行，行高按内容增长，对齐顶部避免长文本居中错位。 */
 .prompt-composer-quick-send-row {
-    min-height: 2rem;
+    align-items: flex-start;
+    min-height: 2.25rem;
     padding-block: 0.25rem;
+    line-height: 1.45;
   }
-.prompt-composer-plus-nav-row::before,
-  .prompt-composer-plus-row::before {
-    content: "";
-    position: absolute;
-    z-index: 1;
-    top: 7px;
-    bottom: 7px;
-    left: 0;
-    width: 2px;
-    border-radius: 999px;
-    background: var(--color-desk-accent);
-    transform: scaleY(0);
-    transform-origin: center;
-    transition: transform var(--motion-duration-base) var(--motion-ease-entrance);
+.prompt-composer-plus-nav-row:not(:disabled):hover,
+  .prompt-composer-plus-nav-row:focus-visible,
+  .prompt-composer-plus-row:not(:disabled):hover,
+  .prompt-composer-plus-row:focus-visible {
+    background: var(--color-desk-surface-subtle);
   }
-.prompt-composer-plus-nav-row::after,
-  .prompt-composer-plus-row::after {
-    content: "";
-    position: absolute;
-    z-index: 0;
-    inset: 0;
-    border-radius: inherit;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--color-desk-accent-soft) 94%, transparent), transparent 78%);
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity var(--motion-duration-base) ease;
-  }
-.prompt-composer-plus-nav-row > *,
-  .prompt-composer-plus-row > * {
-    position: relative;
-    z-index: 1;
-  }
-.prompt-composer-plus-nav-row:not(:disabled):hover::before,
-  .prompt-composer-plus-nav-row:focus-visible::before,
-  .prompt-composer-plus-nav-row.is-open::before,
-  .prompt-composer-plus-row:not(:disabled):hover::before,
-  .prompt-composer-plus-row:focus-visible::before,
-  .prompt-composer-plus-row.is-selected::before {
-    transform: scaleY(1);
-  }
-.prompt-composer-plus-nav-row:not(:disabled):hover::after,
-  .prompt-composer-plus-nav-row:focus-visible::after,
-  .prompt-composer-plus-row:not(:disabled):hover::after,
-  .prompt-composer-plus-row:focus-visible::after {
-    opacity: 1;
+/* 一级列当前分类：在浅底侧栏上用浮起白的卡片与阴影表态，与右侧面板的强调色选中区分层。 */
+.prompt-composer-plus-nav-row.is-open {
+    @apply font-semibold;
+    background: var(--color-desk-surface);
+    box-shadow: var(--shadow-desk-raise);
+    color: var(--color-desk-accent);
   }
 /* 不可提交或不能添加附件时置灰：本行没有底色与描边可退，只能压低文字并换成禁止光标，
      否则点下去毫无反应且外观与可用项一致。 */
@@ -389,25 +349,9 @@
     transform: rotate(90deg);
     color: var(--color-desk-accent);
   }
-/* 展开的一级行：竖条常亮 + 字重与强调色，与面板里的选中项同一套表达。 */
-.prompt-composer-plus-nav-row.is-open {
-    @apply font-semibold;
-    color: var(--color-desk-accent);
-  }
-.prompt-composer-plus-nav-row.is-open::after {
-    opacity: 0.7;
-  }
 /* 斜杠开头的常用消息是命令，与补全列表里的命令名同样用等宽字体区分。 */
 .prompt-composer-plus-row.is-command {
     font-family: var(--font-mono);
-  }
-/* 已选模式：竖条常亮 + 字重与强调色，仍不额外加一个勾选图标。 */
-.prompt-composer-plus-row.is-selected {
-    @apply font-semibold;
-    color: var(--color-desk-accent);
-  }
-.prompt-composer-plus-row.is-selected::after {
-    opacity: 0.7;
   }
 /* 悬停时说明文字跟自己提亮一档：行是一个整体，说明不该比动作名更早退出。
      禁用态由下面的 :disabled 规则压低，不参与悬停。 */
@@ -2332,11 +2276,9 @@
     .prompt-composer-plus-menu.plus-menu-motion-enter-active .prompt-composer-plus-nav-row {
       animation: none !important;
     }
-    .prompt-composer-plus-nav-row::before,
-    .prompt-composer-plus-nav-row::after,
+    .prompt-composer-plus-nav-row,
+    .prompt-composer-plus-row,
     .prompt-composer-plus-nav-arrow,
-    .prompt-composer-plus-row::before,
-    .prompt-composer-plus-row::after,
     .prompt-composer-plus-row-note,
     .prompt-composer-shell .prompt-composer-char-glyph {
       transition: none !important;

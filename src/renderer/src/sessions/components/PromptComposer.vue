@@ -201,10 +201,6 @@ watch(() => sessionViewStore.requestedInput, applyRequestedInput)
 const quickSendMessages = computed(() => preferencesStore.quickSendMessages)
 /** 菜单开关；菜单把图片附件、技能与常用消息收在一处，模型与思考程度在输入行胶囊里。 */
 const plusMenuOpen = ref(false)
-/** 常用消息内容或条数变化会改变列表高度，打开菜单时重新计算滚动渐隐。 */
-watch(quickSendMessages, () => {
-  if (plusMenuOpen.value) void nextTick(refreshPlusListMask)
-})
 /** 菜单外层引用：判断一次点击是否落在触发键或菜单之内。 */
 const plusRoot = ref<HTMLElement | null>(null)
 const plusMenu = ref<HTMLElement | null>(null)
@@ -831,18 +827,6 @@ function togglePlusMenu(): void {
 function openPlusPanel(panel: PlusPanel): void {
   plusPanel.value = panel
 }
-
-/** 常用消息超出可见高度时才给列表挂上下渐隐，条数少时不挂，免得首行被无意义地淡掉；多行短语也按实际行高判定。 */
-function refreshPlusListMask(): void {
-  const list = plusMenu.value?.querySelector<HTMLElement>('.prompt-composer-plus-list')
-  if (!list) return
-  list.classList.toggle('can-scroll', list.scrollHeight - list.clientHeight > 2)
-}
-
-// 菜单打开与面板切换后都重算一次：常用消息条数来自界面偏好，切换前节点还不存在。
-watch([plusMenuOpen, plusPanel], () => {
-  if (plusMenuOpen.value) void nextTick(refreshPlusListMask)
-})
 
 function closePlusMenu(restoreFocus = false): void {
   if (!plusMenuOpen.value) return
@@ -1988,8 +1972,8 @@ onMounted(() => {
                     />
                   </template>
                   <template v-else>
-                    <!-- 常用消息：面板高度固定，内容超出可见高度时只在本区内滚动，滚动时重算上下渐隐。 -->
-                    <div class="prompt-composer-plus-list scroll-area" @scroll.passive="refreshPlusListMask">
+                    <!-- 常用消息：面板高度固定，内容超出可见高度时只在本区内滚动。 -->
+                    <div class="prompt-composer-plus-list scroll-area">
                       <AppButton
                         v-for="(message, index) in quickSendMessages"
                         :key="`${message}-${index}`"

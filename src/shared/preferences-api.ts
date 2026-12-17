@@ -137,7 +137,7 @@ export interface UiPreferences {
   readonly showHiddenFiles: boolean
   /** 文件排除/隐藏规则列表（名称、相对路径或通配符）。 */
   readonly fileExcludePatterns: readonly string[]
-  /** 会话快照面板的开合记录：按会话各记一份，最新的在后；未记录的会话按展开处理。 */
+  /** 会话快照面板的开合记录：按会话各记一份，最新的在后；未记录的会话按收起处理。 */
   readonly artifactsPanelOpenBySession: readonly { readonly sessionKey: string; readonly open: boolean }[]
   /** 任务合入后是否默认一并清理工作树；默认开。 */
   readonly gitAutoCleanWorktreeOnMerge: boolean

@@ -49,7 +49,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const rightPanelOpen = ref(true)
   /** 右侧面板宽度（像素）；拖拽期间由组件本地接管，松手后才走这里持久化。 */
   const rightPanelWidth = ref(DEFAULT_RIGHT_PANEL_WIDTH)
-  /** 会话快照面板开合记录：按会话键各记一份，最新在后；未记录的会话按展开处理。 */
+  /** 会话快照面板开合记录：按会话键各记一份，最新在后；未记录的会话按收起处理。 */
   const artifactsPanelOpenBySession = ref<readonly { readonly sessionKey: string; readonly open: boolean }[]>([])
   /** 右侧面板当前页签：文件树或源代码管理；切换只换内容，不改宽度与开合。 */
   const rightPanelTab = ref<RightPanelTab>('files')
@@ -128,15 +128,16 @@ export const usePreferencesStore = defineStore('preferences', () => {
     void persistUi()
   }
 
-  /** 该会话的会话快照面板是否展开；未登记会话或没有记录时按展开处理。 */
+  /** 该会话的会话快照面板是否展开；未登记会话或没有记录时按收起处理。 */
   function isArtifactsPanelOpen(sessionKey: string | null): boolean {
-    if (sessionKey === null) return true
-    return artifactsPanelOpenBySession.value.find(entry => entry.sessionKey === sessionKey)?.open ?? true
+    if (sessionKey === null) return false
+    return artifactsPanelOpenBySession.value.find(entry => entry.sessionKey === sessionKey)?.open ?? false
   }
 
   /**
    * 记录会话快照面板开合：本地立即生效，最新的放末尾并裁到上限；
-   * 保存失败只提示，不回滚用户操作。未登记会话（新对话草稿）不落记录，统一按展开处理。
+   * 保存失败只提示，不回滚用户操作。非会话键（新对话草稿、空闲态与未绑定实例）不落记录，统一按收起处理；
+   * 空闲与未绑定实例的键由调用方先拦成 null，避免多个实例共用一条记录。
    */
   function setArtifactsPanelOpen(sessionKey: string | null, next: boolean): void {
     if (sessionKey === null || isArtifactsPanelOpen(sessionKey) === next) return

@@ -29,7 +29,7 @@ import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { useQuickCommandsStore } from '../../preferences/stores/quick-commands'
 import { useSessionRunsStore } from '../../sessions/stores/session-runs'
 import { useSessionStore } from '../../sessions/stores/session'
-import { useSessionViewStore } from '../../sessions/stores/session-view'
+import { useSessionViewStore, isSessionKey } from '../../sessions/stores/session-view'
 import { useSettingsStore } from '../stores/settings'
 import { useTerminalStore } from '../../workspace/stores/terminal'
 import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
@@ -106,6 +106,13 @@ const chatVisible = computed(() => (
 /** 本地待发送内容可以先显示；原会话内容仍按身份或日志来源门禁。 */
 const chatContentHidden = computed(() => workspaceTabsStore.isChatNewDraft
   || (!workspaceTabsStore.isChatReady && !workspaceTabsStore.isChatLogPreview))
+
+/**
+ * 会话快照开合记录使用的会话键：只接受已绑定会话的键。
+ * 空闲态与未绑定实例的键（`idle`、`run:<id>`）不是会话键，传 null 按默认收起处理且不落记录，
+ * 否则多个未绑定实例会共用同一条开合记录，还白占一条记录名额。
+ */
+const artifactsSessionKey = computed(() => (isSessionKey(sessionViewStore.key) ? sessionViewStore.key : null))
 
 /** 后台运行终端仍保持挂载，但不能接收焦点与菜单交互。 */
 function isTerminalActive(session: TerminalSessionInfo): boolean {
@@ -274,11 +281,11 @@ function openCommandSettings(): void {
         <pre class="chat-column mx-auto widget-block">{{ widget.lines.join('\n') }}</pre>
       </div>
         </div>
-        <!-- 会话快照：与右侧文件树面板互斥，右侧面板占列时不渲染；开合按会话键持久化，画布不足或会话内容不可读时也不渲染。 -->
+        <!-- 会话快照：与右侧文件树面板互斥，右侧面板占列时不渲染；开合按会话键持久化，非会话键按默认收起且不落记录；画布不足或会话内容不可读时也不渲染。 -->
         <SessionArtifactsRail
           v-if="!chatContentHidden && artifactsFits"
-          :open="preferencesStore.isArtifactsPanelOpen(sessionViewStore.key)"
-          @toggle="preferencesStore.toggleArtifactsPanel(sessionViewStore.key)"
+          :open="preferencesStore.isArtifactsPanelOpen(artifactsSessionKey)"
+          @toggle="preferencesStore.toggleArtifactsPanel(artifactsSessionKey)"
         />
       </div>
     </div>

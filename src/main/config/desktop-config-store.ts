@@ -90,7 +90,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   gitAutoCleanWorktreeOnMerge: true,
   // 删除会话时只清理无未提交改动的关联工作树，默认开启以免残留堆积。
   gitAutoCleanWorktreeOnSessionDelete: true,
-  // 会话快照面板的开合记录：空数组即所有会话都按默认展开。
+  // 会话快照面板的开合记录：空数组即所有会话都按默认收起。
   artifactsPanelOpenBySession: []
 }
 
@@ -289,7 +289,7 @@ function sanitizeUiPreferences(value: unknown): UiPreferences {
 
 /**
  * 会话快照面板开合清洗：只保留非空键与布尔值，同一会话只留最后一条，并截到上限；
- * 缺失或非数组时回退到空记录（全部会话按展开处理）。
+ * 缺失或非数组时回退到空记录（全部会话按收起处理）。
  */
 function sanitizeArtifactsPanelOpen(value: unknown): readonly { readonly sessionKey: string; readonly open: boolean }[] {
   if (!Array.isArray(value)) return DEFAULT_UI_PREFERENCES.artifactsPanelOpenBySession
