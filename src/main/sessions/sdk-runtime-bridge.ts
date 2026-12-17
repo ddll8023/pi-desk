@@ -504,7 +504,7 @@ export class SdkRuntimeBridge {
 
   /**
    * 解除一个运行实例的全部订阅。释放失败时保留订阅：未确认的实例还要靠事件收敛状态。
-   * 重新接管同一宿主时会由 `attachRun` 重新挂接，运行实例编号单调不复用。
+   * 重新接管同一宿主或复用空闲实例时由 `attachRun` 重新挂接。
    */
   private detachRun(runId: number): void {
     const detach = this.detachers.get(runId)
@@ -823,7 +823,11 @@ export class SdkRuntimeBridge {
     if (origin === undefined) return null
     const run = this.sdkRuns().find(candidate => candidate.owner === origin)
     if (run !== undefined) {
-      if (this.canReuse(run, owner.projectPath)) return run
+      if (this.canReuse(run, owner.projectPath)) {
+        // 曾释放的空闲实例可能已被解除订阅；复用前确保挂接，避免流式投影断流。
+        if (!this.detachers.has(run.runId)) this.attachRun(run.runId, run.owner)
+        return run
+      }
       this.logHosts.delete(key)
       return null
     }
@@ -919,10 +923,18 @@ export class SdkRuntimeBridge {
     if (occupied !== null) return occupied
     // 优先复用原日志宿主：首页与稳定活动分别校验复用，但都不能替代 SDK 打开会话文件。
     const preferred = this.logHostOf(owner)
-    if (preferred !== null && preferred.runId !== reservedRunId) return preferred
+    if (preferred !== null && preferred.runId !== reservedRunId) {
+      // 日志宿主直接接管为运行实例时补齐事件订阅。
+      if (!this.detachers.has(preferred.runId)) this.attachRun(preferred.runId, preferred.owner)
+      return preferred
+    }
     const reusable = this.sdkRuns().find(run =>
       run.runId !== reservedRunId && this.canReuse(run, owner.projectPath))
-    if (reusable !== undefined) return reusable
+    if (reusable !== undefined) {
+      // 释放后的空闲实例保留在注册表中但已取消订阅：复用时必须补齐挂接，确保投影批次正常广播。
+      if (!this.detachers.has(reusable.runId)) this.attachRun(reusable.runId, reusable.owner)
+      return reusable
+    }
     // 新建会话没有会话标识，按会话寻址的池宿主根本命中不到；直接接住该项目在启动预热/列表读取时
     // 已建立的进程，首个新对话才不必再付一次完整冷启动。
     if (owner.sessionId === null) {
@@ -1528,6 +1540,7 @@ export class SdkRuntimeBridge {
             } else {
               this.keepAlive(occupied.runId)
             }
+            if (!this.detachers.has(occupied.runId)) this.attachRun(occupied.runId, occupied.owner)
             return { cancelled: false, runId: occupied.runId }
           }
         }
@@ -1535,6 +1548,8 @@ export class SdkRuntimeBridge {
     }
 
     const run = this.ensureRun(owner, selection === null ? this.foregroundRunId() : null)
+    // 确保任何路径取得的目标运行实例均已建立主进程事件订阅。
+    if (!this.detachers.has(run.runId)) this.attachRun(run.runId, run.owner)
     if (selection !== null) this.focusRun(run.runId)
     try {
       this.options.runs.beginOpen(run.runId, owner.projectPath, owner.sessionId, owner.workspaceId)
