@@ -124,7 +124,10 @@ export const projectsApi = {
   },
 
   async searchProjectFiles(input: ProjectFileSearchRequest) {
-    const request: ProjectFileSearchRequest = { projectPath: input.projectPath, workspaceId: input.workspaceId, query: input.query }
+    const request: ProjectFileSearchRequest = {
+      projectPath: input.projectPath, workspaceId: input.workspaceId, query: input.query,
+      ...(typeof input.includeDirectories === 'boolean' ? { includeDirectories: input.includeDirectories } : {})
+    }
     const response: unknown = await ipcRenderer.invoke(PROJECT_FILE_SEARCH_CHANNEL, request)
     return isProjectFileSearchResult(response) ? response : invalidProjectFileResponse()
   },

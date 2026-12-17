@@ -1,7 +1,7 @@
 <!-- 图片与编号说明由坞内附件区独立管理；点击发送即固定提示词、图片及标注快照，说明由 SDK 独立资料消息承接。
      结果未确认时可补读同步，确认结束原运行后恢复输入，不自动重发。
      原位新建以独立草稿承接输入：旧实例结束期间可编辑但不发送，首次发送才建立新会话（新会话草稿选定 Antigravity 时，提交后转为独立 ACP 会话面板，不经 Pi 宿主）。
-     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、技能、常用消息；常用消息一行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条））；中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（提交清单后出现）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
+     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件与目录引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，目录写成 `./<路径>/`，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、技能、常用消息；常用消息一行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条））；中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（提交清单后出现）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { beginResponse, sample } from '../services/performance'
@@ -199,6 +199,10 @@ watch(() => sessionViewStore.requestedInput, applyRequestedInput)
 
 /** 常用消息候选：与草稿内容无关，选中即用该短语发起一次提交；短语来自界面偏好，可在设置里编辑。 */
 const quickSendMessages = computed(() => preferencesStore.quickSendMessages)
+/** 常用消息条数变化会改变列表高度，打开菜单时重新计算滚动渐隐。 */
+watch(quickSendMessages, () => {
+  if (plusMenuOpen.value) void nextTick(refreshPlusListMask)
+})
 /** 菜单开关；菜单把图片附件、技能与常用消息收在一处，模型与思考程度在输入行胶囊里。 */
 const plusMenuOpen = ref(false)
 /** 菜单外层引用：判断一次点击是否落在触发键或菜单之内。 */
@@ -775,10 +779,10 @@ function onDrop(event: DragEvent): void {
     if (payload === null) return
     // 相对引用必须属于目标对话的工作区；同一项目的不同任务也不能互相解释路径。
     if (payload.projectPath !== (projectStore.currentProject?.path ?? null) || payload.workspaceId !== workspaceTabsStore.activeWorkspace?.id) {
-      showDropHint('只能插入当前对话所属工作区的文件。')
+      showDropHint('只能插入当前对话所属工作区的文件或目录。')
       return
     }
-    insertEntryReference(payload.path)
+    insertEntryReference(payload.path, payload.kind === 'directory')
     return
   }
   if (!carriesFiles(event)) return
@@ -788,9 +792,9 @@ function onDrop(event: DragEvent): void {
   addImageFiles(pickImageFiles([...(event.dataTransfer?.files ?? [])]))
 }
 
-/** 在光标处写入相对路径并补一个空格；光标停在插入的胶囊之后。 */
-function insertEntryReference(path: string): void {
-  editor.value?.insertText(projectEntryReferenceText(path))
+/** 在光标处写入相对路径并补一个空格；目录按工作区根写 `./<路径>/`，光标停在插入的胶囊之后。 */
+function insertEntryReference(path: string, directory: boolean): void {
+  editor.value?.insertText(projectEntryReferenceText(path, directory ? 'directory' : 'file'))
 }
 
 function removeImage(objectUrl: string): void {
@@ -828,7 +832,7 @@ function openPlusPanel(panel: PlusPanel): void {
   plusPanel.value = panel
 }
 
-/** 常用消息超出可见高度时才给列表挂上下渐隐，条数少时不挂，免得首行被无意义地淡掉。 */
+/** 常用消息超出可见高度时才给列表挂上下渐隐，条数少时不挂，免得首行被无意义地淡掉；多行短语也按实际行高判定。 */
 function refreshPlusListMask(): void {
   const list = plusMenu.value?.querySelector<HTMLElement>('.prompt-composer-plus-list')
   if (!list) return
@@ -1753,23 +1757,25 @@ function moveFileSuggestion(step: number): void {
   fileActiveIndex.value = (fileActiveIndex.value + step + count) % count
 }
 
-/** 候选行的两列：文件名与所在目录；根目录下的文件没有第二列。 */
+/** 候选行的两列：条目名与所在目录；目录尾 `/` 只是标记，显示时按去掉标记后的路径切分。 */
 function fileName(path: string): string {
-  const slash = path.lastIndexOf('/')
-  return slash >= 0 ? path.slice(slash + 1) : path
+  const trimmed = path.endsWith('/') ? path.slice(0, -1) : path
+  const slash = trimmed.lastIndexOf('/')
+  return slash >= 0 ? trimmed.slice(slash + 1) : trimmed
 }
 
 function fileDirectory(path: string): string {
-  const slash = path.lastIndexOf('/')
-  return slash >= 0 ? path.slice(0, slash) : ''
+  const trimmed = path.endsWith('/') ? path.slice(0, -1) : path
+  const slash = trimmed.lastIndexOf('/')
+  return slash >= 0 ? trimmed.slice(0, slash) : ''
 }
 
 /** 接受候选：把 `@查询串` 换成项目相对路径并补一个空格，光标停在插入内容之后。 */
 function acceptFileSuggestion(path: string | undefined): void {
   if (path === undefined || fileToken.value === null) return
 
-  // 与文件树拖入共用同一条路径引用规则：含空白的路径加双引号，末尾补一个空格。
-  editor.value?.acceptFileQuery(projectEntryReferenceText(path))
+  // 与文件树拖入共用同一条路径引用规则：目录尾 `/` 标记其类型，含空白的路径加双引号，末尾补一个空格。
+  editor.value?.acceptFileQuery(projectEntryReferenceText(path, path.endsWith('/') ? 'directory' : 'file'))
   fileToken.value = null
   filesDismissed.value = false
   cancelFileSearch()
@@ -1873,13 +1879,13 @@ onMounted(() => {
           </template>
         </ul>
 
-        <!-- 文件引用补全：候选是当前项目的相对路径，Enter 与 Tab 都接受候选，插入的只是路径文本，不读取文件内容。 -->
+        <!-- 文件与目录引用补全：候选是当前项目的相对路径（目录以 `/` 结尾），Enter 与 Tab 都接受候选，插入的只是路径文本，不读取文件内容。 -->
         <ul
           v-if="visibleFileEntries.length > 0"
           id="prompt-file-list"
           ref="fileList"
           role="listbox"
-          aria-label="项目文件"
+          aria-label="项目文件与目录"
           class="dialog-popover scroll-area bottom-full mb-1.5 max-h-64 w-full overflow-y-auto p-1"
         >
           <li v-for="(path, index) in visibleFileEntries" :key="path" role="presentation">
@@ -1988,13 +1994,13 @@ onMounted(() => {
                         v-for="(message, index) in quickSendMessages"
                         :key="`${message}-${index}`"
                         variant="unstyled"
-                        class="prompt-composer-plus-row"
+                        class="prompt-composer-plus-row prompt-composer-quick-send-row"
                         :class="isCommandMessage(message) ? 'is-command' : ''"
                         :disabled="quickSendDisabled"
                         :title="message"
                         @click="sendQuickMessage(message)"
                       >
-                        <span class="min-w-0 truncate">{{ message }}</span>
+                        <span class="min-w-0 whitespace-pre-wrap break-words py-1 leading-snug">{{ message }}</span>
                       </AppButton>
                       <p v-if="quickSendMessages.length === 0" class="prompt-composer-plus-row-note px-2 py-1">尚未配置常用消息，可在设置里添加。</p>
                     </div>

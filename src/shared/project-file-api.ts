@@ -67,16 +67,22 @@ export type ProjectFileEol = 'lf' | 'crlf'
 
 /**
  * 检索结果；entries 是相对请求工作区执行根的 POSIX 路径，候选数量由文件索引定义限制。
+ * 请求 includeDirectories 时目录条目以 `/` 结尾，未请求时只有文件；页面按尾斜杠区分条目类型。
  * 目录不可读或工作区失效返回错误，只有无匹配时返回空数组。
  * projectPath 表示逻辑归属，workspaceId 固定执行根；页面据此丢弃跨工作区的迟到结果。
  */
 export interface ProjectFileSearch extends WorkspaceTarget {
   readonly entries: readonly string[]
 }
-export interface ProjectFileSearchRequest extends WorkspaceTarget { readonly query: string }
+export interface ProjectFileSearchRequest extends WorkspaceTarget {
+  readonly query: string
+  /** 仅 `@` 候选需要目录；文件树检索按缺省的文件集合工作。 */
+  readonly includeDirectories?: boolean
+}
 export function isProjectFileSearchRequest(value: unknown): value is ProjectFileSearchRequest {
-  return isRecord(value) && isWorkspaceTarget(value) && Object.keys(value).every(key => ['projectPath', 'workspaceId', 'query'].includes(key))
+  return isRecord(value) && isWorkspaceTarget(value) && Object.keys(value).every(key => ['projectPath', 'workspaceId', 'query', 'includeDirectories'].includes(key))
     && typeof value.query === 'string' && value.query.length <= PROJECT_FILE_QUERY_MAX_CHARS
+    && (value.includeDirectories === undefined || typeof value.includeDirectories === 'boolean')
 }
 export function isProjectDirectoryListRequest(value: unknown): value is ProjectDirectoryListRequest {
   return isRecord(value) && isWorkspaceTarget(value) && Object.keys(value).every(key => ['projectPath', 'workspaceId', 'directory'].includes(key))

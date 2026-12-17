@@ -4,9 +4,9 @@
 
 ## 职责与入口
 
-负责项目内文件树、目录监听、`@` 文件引用检索、条目解析与系统文件管理器定位、用系统默认应用打开、条目安全删除（移入系统废纸篓）、文件内容读取／保存／磁盘基线，以及源码编辑、图片预览、Markdown 预览与富文本编辑、HTML 页面预览、电子表格／纯文本表格（Excel、CSV、TSV）结构化预览与文档文件（PDF、DOCX、DOC）只读排版预览。
+负责项目内文件树、目录监听、`@` 文件与目录引用检索、条目解析与系统文件管理器定位、用系统默认应用打开、条目安全删除（移入系统废纸篓）、文件内容读取／保存／磁盘基线，以及源码编辑、图片预览、Markdown 预览与富文本编辑、HTML 页面预览、电子表格／纯文本表格（Excel、CSV、TSV）结构化预览与文档文件（PDF、DOCX、DOC）只读排版预览。
 
-入口为右侧文件树、文件菜单、输入坞文件引用、文件标签及 Markdown 文档链接。输入坞可接受从文件树拖入的条目：只插入目标工作区相对路径文本（目录同样插入路径），不读文件内容，跨工作区拖动被拒绝。不执行 Agent 的文件工具，不拥有工作区标签顺序，不把桌面草稿当跨应用重启持久化。
+入口为右侧文件树、文件菜单、输入坞文件与目录引用、文件标签及 Markdown 文档链接。输入坞可接受从文件树拖入的条目：只插入目标工作区相对路径文本（目录写成 `./<相对路径>/`），不读文件内容，跨工作区拖动被拒绝。不执行 Agent 的文件工具，不拥有工作区标签顺序，不把桌面草稿当跨应用重启持久化。
 
 ## 专属文件
 
@@ -18,7 +18,7 @@
 | `src/main/projects/project-directory-watcher.ts` | 已加载目录层的监听集合、变化合并与 overflow |
 | `src/main/projects/project-directory-watcher.test.ts` | 现有目录归一、差异与批次调度用例 |
 | `src/main/projects/project-entry-path.ts` | 相对条目路径规范化、真实路径与项目边界 |
-| `src/main/projects/project-file-index.ts` | 项目文件检索与 Markdown 文档候选 |
+| `src/main/projects/project-file-index.ts` | 项目文件与目录检索（`@` 候选）与 Markdown 文档候选 |
 | `src/main/projects/project-file-content.ts` | 内容分类、文本／图片读取、磁盘基线与原子保存 |
 | `src/main/projects/project-html-preview.ts` | HTML 内存快照、隔离会话、项目内网页资源读取与预览释放 |
 | `src/main/projects/project-markdown-assets.ts` | 为所属 Markdown 文档导入本地或剪贴板图片 |

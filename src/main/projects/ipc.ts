@@ -284,7 +284,7 @@ export function registerProjectFileHandlers(pageUrl: string): void {
       }
       const request = args[0]
       if (args.length !== 1 || !isProjectFileSearchRequest(request)) return projectFileFailure('INVALID_REQUEST', '文件检索必须固定工作区和有界查询。')
-      return scopedFile(request, 'read', context => projectFileIndex.search(context, request.query))
+      return scopedFile(request, 'read', context => projectFileIndex.search(context, request.query, request.includeDirectories === true))
     }
   )
 

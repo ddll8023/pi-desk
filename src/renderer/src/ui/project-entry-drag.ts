@@ -3,7 +3,7 @@
  *
  * 拖拽只在应用内成立：载荷写进自定义 MIME，不写 `text/plain`，因此拖到应用外不会带出路径，
  * 也不会被别的输入框当成文本收下。载荷固定所属项目与工作区身份，落点复核这次拖动是否仍属于同一工作区。
- * 落点有两个：终端面板写入带引号的绝对路径，输入坞插入项目相对路径文本（不读文件内容）。
+ * 落点有两个：终端面板写入带引号的绝对路径，输入坞插入项目相对路径文本（目录写成 `./<路径>/`，不读文件内容）。
  *
  * 路径一律由主进程解析成绝对路径后才写入终端；这里的引号规则按终端实际启动的 shell 可执行名判定，
  * 因为终端的执行目录固定为对应工作区执行根，绝对路径由主进程解析，不依赖终端内当前的相对目录。
@@ -67,11 +67,15 @@ export function readProjectEntryDragData(event: DragEvent): ProjectEntryDragPayl
 }
 
 /**
- * 项目内条目的路径引用文本：含空白且不含双引号的路径用双引号包起来（含引号的路径原样写入，不删改字符），
+ * 项目内条目的路径引用文本：目录写成 `./<相对路径>/`，让顶层裸目录名也能被识别为当前工作区的路径；
+ * 文件保持原相对路径。含空白且不含双引号的路径用双引号包起来（含引号的路径原样写入，不删改字符），
  * 末尾补一个空格便于接着输入。输入坞的拖入落点与 `@` 补全共用这一条规则。
  */
-export function projectEntryReferenceText(path: string): string {
-  const quoted = /\s/u.test(path) && !path.includes('"') ? `"${path}"` : path
+export function projectEntryReferenceText(path: string, kind: ProjectDirectoryEntryKind = 'file'): string {
+  const directory = kind === 'directory' || path.endsWith('/')
+  const normalized = directory && !path.endsWith('/') ? `${path}/` : path
+  const reference = directory && !normalized.startsWith('./') ? `./${normalized}` : normalized
+  const quoted = /\s/u.test(reference) && !reference.includes('"') ? `"${reference}"` : reference
   return `${quoted} `
 }
 

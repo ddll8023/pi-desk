@@ -32,9 +32,10 @@ export async function importMarkdownImage(projectPath: string, path: string, byt
     ? { projectPath, workspaceId, path, source: 'clipboard', bytes: new Uint8Array(bytes) }
     : { projectPath, workspaceId, path, source: 'pick' })) : unavailable()
 }
-export async function searchProjectFiles(query: string, target: WorkspaceTarget): Promise<ProjectFileSearchResult> {
+/** 文件树检索按缺省只收文件；`@` 候选显式请求目录，两条消费路径互不改变彼此结果。 */
+export async function searchProjectFiles(query: string, target: WorkspaceTarget, includeDirectories = false): Promise<ProjectFileSearchResult> {
   const bridge = window.desktop
-  return bridge ? call(() => bridge.searchProjectFiles({ projectPath: target.projectPath, workspaceId: target.workspaceId, query })) : unavailable()
+  return bridge ? call(() => bridge.searchProjectFiles({ projectPath: target.projectPath, workspaceId: target.workspaceId, query, includeDirectories })) : unavailable()
 }
 export async function listProjectDirectory(directory: string, target: WorkspaceTarget): Promise<ProjectDirectoryListResult> {
   const bridge = window.desktop

@@ -46,17 +46,18 @@ let lastCommandQuery: string | null = null
  * 引用识别：命令必须位于行首或空白之后（与宿主的技能调用判定一致）；
  * 路径允许中文与其他非 ASCII 字符，因此字符类按「非空白、非引号、非常见标点」取，不用 \w。
  */
-const TOKEN_PATTERN = /(^|\s)(\/[A-Za-z][\w:.-]*)|(^|\s)("[^"\n]+"|[^\s"'`,;:()[\]<>]+[./\\][^\s"'`,;:()[\]<>]*\.[A-Za-z0-9]{1,8})/g
+const TOKEN_PATTERN = /(^|\s)(\/[A-Za-z][\w:.-]*)|(^|\s)("[^"\n]+"|[^\s"'`,;:()[\]<>]+[./\\][^\s"'`,;:()[\]<>]*\.[A-Za-z0-9]{1,8}|\.\/[^\s"'`,;:()[\]<>]*\/)/g
 
 /** 浏览器粘贴时可能生成的块级元素；序列化时按换行处理。 */
 const BLOCK_TAGS = new Set(['DIV', 'P', 'LI', 'PRE'])
 
 function baseName(value: string): string {
-  const slash = value.lastIndexOf('/')
-  return slash >= 0 ? value.slice(slash + 1) : value
+  const trimmed = value.endsWith('/') ? value.slice(0, -1) : value
+  const slash = trimmed.lastIndexOf('/')
+  return slash >= 0 ? trimmed.slice(slash + 1) : trimmed
 }
 
-/** 胶囊节点：图标 + 短标签，完整值放在 dataset 与 title，序列化时以它为准。 */
+/** 胶囊节点：图标 + 短标签，完整值放在 dataset 与 title，序列化时以它为准；目录标签去掉末尾的路径分隔符。 */
 function createToken(kind: 'file' | 'command', value: string): HTMLElement {
   const token = document.createElement('span')
   token.className = `prompt-token prompt-token-${kind}`
@@ -252,7 +253,8 @@ function refreshQueries(): void {
   }
 
   const slash = commandQueryStart(texts.before)
-  const commandQuery = slash === null ? null : texts.before.slice(slash + 1)
+  // `@` 查询里的 `/` 是路径分隔符（目录候选以 `/` 结尾），不能再当成斜杠命令起点。
+  const commandQuery = slash === null || (at !== null && slash > at) ? null : texts.before.slice(slash + 1)
   if (commandQuery !== lastCommandQuery) {
     lastCommandQuery = commandQuery
     emit('command-query', commandQuery)
