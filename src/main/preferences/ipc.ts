@@ -89,7 +89,7 @@ export function registerPreferencesHandlers(pageUrl: string): void {
         return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
       }
       if (args.length !== 1 || !isQuickSendPreference(args[0])) {
-        return { ok: false, error: { code: 'INVALID_REQUEST', message: '快捷发送短语必须是不超过上限的文本列表。' } }
+        return { ok: false, error: { code: 'INVALID_REQUEST', message: '快捷发送短语每条不能超过上限。' } }
       }
       return preferencesManager.setQuickSend(args[0])
     }

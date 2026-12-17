@@ -32,9 +32,8 @@ import {
   MAX_EXPANDED_PROJECTS,
   MAX_FILE_EXCLUDE_PATTERNS,
   MAX_FILE_EXCLUDE_PATTERN_LENGTH,
-  MAX_QUICK_SEND_MESSAGES,
-  MAX_QUICK_SEND_MESSAGE_LENGTH,
-  isRightPanelWidth
+  isRightPanelWidth,
+  normalizeQuickSendMessages
 } from '../../shared/preferences-api'
 import type { QuickCommand, QuickCommandsPreference } from '../../shared/quick-commands-api'
 import {
@@ -380,24 +379,13 @@ function sanitizeHiddenModels(value: unknown): ModelIdentity[] {
 }
 
 /**
- * 快捷发送短语：trim、内部空白折叠为单空格、丢弃空项、按文本去重（保留首个）、
- * 截断到数量与单条长度上限；规范化后为空时回落默认列表，因此下拉永远不会没有候选。
+ * 快捷发送短语：复用共享规范化（换行保留、行内空白折叠、去重与单条截断），
+ * 数量不设上限；规范化后为空时回落默认列表，因此下拉永远不会没有候选。
  */
 function sanitizeQuickSendMessages(value: unknown): string[] {
   if (!Array.isArray(value)) return [...DEFAULT_QUICK_SEND_MESSAGES]
-
-  const accepted: string[] = []
-  const seen = new Set<string>()
-  for (const entry of value) {
-    if (typeof entry !== 'string') continue
-    // 先截断再去重：超长项被截断后可能与已有项相同，按最终存储的文本判定。
-    const message = entry.replace(/\s+/gu, ' ').trim().slice(0, MAX_QUICK_SEND_MESSAGE_LENGTH)
-    if (message === '' || seen.has(message)) continue
-    seen.add(message)
-    accepted.push(message)
-    if (accepted.length >= MAX_QUICK_SEND_MESSAGES) break
-  }
-  return accepted.length === 0 ? [...DEFAULT_QUICK_SEND_MESSAGES] : accepted
+  const messages = normalizeQuickSendMessages(value)
+  return messages.length === 0 ? [...DEFAULT_QUICK_SEND_MESSAGES] : messages
 }
 
 /**

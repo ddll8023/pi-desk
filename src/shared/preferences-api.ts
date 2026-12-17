@@ -1,4 +1,4 @@
-/** 定义界面偏好（含文件排除规则、显隐模式与 Git 清理策略）、模型展示与子代理模型策略、快捷发送短语与扩展自动更新开关的受限 IPC；窗口状态由主进程独占，不经过 IPC。 */
+/** 定义界面偏好（含文件排除规则、显隐模式与 Git 清理策略）、模型展示与子代理模型策略、快捷发送短语与扩展自动更新开关的受限 IPC，以及快捷发送短语的共享规范化；窗口状态由主进程独占，不经过 IPC。 */
 import type { DesktopErrorCode } from './desktop-api'
 import type { ModelIdentity, ThinkingLevel } from './runtime-api'
 import { isModelIdentity, isThinkingLevel } from './runtime-api'
@@ -260,9 +260,31 @@ export type AutoUpdateResult =
 /** 快捷发送短语的默认值；配置缺失或规范化后为空时使用，主进程与页面共用同一份。 */
 export const DEFAULT_QUICK_SEND_MESSAGES: readonly string[] = ['继续', '确认', '提交', '推送']
 
-/** 快捷发送短语的数量与单条长度上限；页面编辑器与主进程校验共用。 */
-export const MAX_QUICK_SEND_MESSAGES = 20
-export const MAX_QUICK_SEND_MESSAGE_LENGTH = 50
+/** 快捷发送短语的单条长度上限；页面编辑器与主进程校验共用，条数不设上限。 */
+export const MAX_QUICK_SEND_MESSAGE_LENGTH = 200
+
+/**
+ * 快捷发送短语的规范化：统一换行为 `\n`、行内空白折叠为单空格、首尾修整，
+ * 单条截断到共享长度上限并按最终文本去重；数量不设上限，空列表由调用方决定回退方式。
+ * 主进程与页面共用同一份规则，避免两处行为漂移。
+ */
+export function normalizeQuickSendMessages(value: readonly unknown[]): string[] {
+  const accepted: string[] = []
+  const seen = new Set<string>()
+  for (const entry of value) {
+    if (typeof entry !== 'string') continue
+    // 先统一换行再折叠行内空白，保留用户手动插入的换行。
+    const message = entry
+      .replace(/\r\n?/gu, '\n')
+      .replace(/[^\S\n]+/gu, ' ')
+      .trim()
+      .slice(0, MAX_QUICK_SEND_MESSAGE_LENGTH)
+    if (message === '' || seen.has(message)) continue
+    seen.add(message)
+    accepted.push(message)
+  }
+  return accepted
+}
 
 export interface PreferencesApi {
   /** 读取对话页模型展示偏好；隐藏列表为空表示全部显示，不读取或修改 Pi 配置。 */
@@ -313,15 +335,14 @@ export function isModelDisplayPreference(value: unknown): value is ModelDisplayP
 }
 
 /**
- * 快捷发送短语的请求形状校验：只允许 `messages` 字段，数量与单条长度不超过上限。
- * trim、空白折叠、去重与空列表兜底由主进程存储层完成；页面提交前已做同样规范化，
+ * 快捷发送短语的请求形状校验：只允许 `messages` 字段，数量不设上限、单条长度不超过上限。
+ * 换行保留，trim、行内空白折叠、去重与空列表兜底由主进程存储层完成；页面提交前已做同样规范化，
  * 因此这里的长度按原文判断，不在这里改写用户输入。
  */
 export function isQuickSendPreference(value: unknown): value is QuickSendPreference {
   if (!isRecord(value)) return false
   if (!Object.keys(value).every((key) => key === 'messages')) return false
   return Array.isArray(value.messages)
-    && value.messages.length <= MAX_QUICK_SEND_MESSAGES
     && value.messages.every((message) => typeof message === 'string'
       && message.length <= MAX_QUICK_SEND_MESSAGE_LENGTH)
 }

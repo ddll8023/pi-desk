@@ -6,7 +6,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { MAX_QUICK_SEND_MESSAGES, MAX_QUICK_SEND_MESSAGE_LENGTH } from '../../../../shared/preferences-api'
+import { MAX_QUICK_SEND_MESSAGE_LENGTH, normalizeQuickSendMessages } from '../../../../shared/preferences-api'
 import { usePreferencesStore } from '../stores/preferences'
 import { usePluginsStore } from '../../shell/stores/plugins'
 import AppButton from '../../ui/AppButton.vue'
@@ -21,26 +21,11 @@ const pluginDisabled = computed(() => pluginsStore.isDisabled('quick-send'))
 /** 编辑中的短语；顺序即下拉展示顺序。 */
 const draft = ref<string[]>([...quickSendMessages.value])
 
-/** 与主进程一致的规范化：trim、空白折叠为单空格、丢弃空项、去重（保留首个）、截断到上限。 */
-function normalize(messages: readonly string[]): string[] {
-  const accepted: string[] = []
-  const seen = new Set<string>()
-  for (const entry of messages) {
-    const message = entry.replace(/\s+/gu, ' ').trim().slice(0, MAX_QUICK_SEND_MESSAGE_LENGTH)
-    if (message === '' || seen.has(message)) continue
-    seen.add(message)
-    accepted.push(message)
-    if (accepted.length >= MAX_QUICK_SEND_MESSAGES) break
-  }
-  return accepted
-}
-
-const normalized = computed(() => normalize(draft.value))
+const normalized = computed(() => normalizeQuickSendMessages(draft.value))
 const saving = computed(() => quickSendView.value.phase === 'saving')
 /** 用不可见分隔符拼接后比较，避免短语内容本身影响判定。 */
 const dirty = computed(() => normalized.value.join('\u0000') !== quickSendMessages.value.join('\u0000'))
 const canSave = computed(() => ready.value && !saving.value && dirty.value && normalized.value.length > 0)
-const atLimit = computed(() => draft.value.length >= MAX_QUICK_SEND_MESSAGES)
 /** 保存会改写草稿内容（存在空项或重复短语）时的提示；条数不同即说明规范化会丢弃内容。 */
 const willNormalize = computed(() => normalized.value.length !== draft.value.length)
 
@@ -50,7 +35,6 @@ watch(quickSendMessages, (next) => {
 })
 
 function addMessage(): void {
-  if (atLimit.value) return
   draft.value = [...draft.value, '']
 }
 
@@ -95,20 +79,20 @@ async function save(): Promise<void> {
     <section class="settings-section" aria-labelledby="settings-quick-send-title">
       <div class="settings-section-heading">
         <h3 id="settings-quick-send-title" class="settings-section-title">短语清单</h3>
-        <span class="text-2xs text-desk-muted">{{ draft.length }} / {{ MAX_QUICK_SEND_MESSAGES }}</span>
+        <span class="text-2xs text-desk-muted">{{ draft.length }} 条</span>
       </div>
 
       <ul v-if="draft.length > 0" class="mt-4 space-y-2">
-        <li v-for="(message, index) in draft" :key="index" class="flex items-center gap-2">
-          <input
+        <li v-for="(message, index) in draft" :key="index" class="flex items-start gap-2">
+          <textarea
             v-model="draft[index]"
-            type="text"
-            class="text-control flex-1"
+            class="text-control flex-1 resize-y"
+            rows="2"
             :maxlength="MAX_QUICK_SEND_MESSAGE_LENGTH"
             :disabled="saving"
             :aria-label="`第 ${index + 1} 条快捷输入`"
-            placeholder="例如：继续"
-          >
+            placeholder="例如：继续（支持换行）"
+          ></textarea>
           <AppButton
             variant="compact"
             :disabled="saving || index === 0"
@@ -144,7 +128,7 @@ async function save(): Promise<void> {
       <AppButton
         variant="compact"
         class="mt-2"
-        :disabled="saving || atLimit"
+        :disabled="saving"
         aria-label="添加快捷输入"
         @click="addMessage"
       >
@@ -153,9 +137,8 @@ async function save(): Promise<void> {
 
       <div class="settings-row">
         <p class="text-xs text-desk-muted">
-          <template v-if="atLimit">已达到 {{ MAX_QUICK_SEND_MESSAGES }} 条上限，删除一条后可继续添加。</template>
-          <template v-else-if="willNormalize">保存时会忽略空白项、合并重复短语。</template>
-          <template v-else>每条 {{ MAX_QUICK_SEND_MESSAGE_LENGTH }} 字以内，顺序即下拉里的顺序。</template>
+          <template v-if="willNormalize">保存时会忽略空白项、合并重复短语。</template>
+          <template v-else>每条 {{ MAX_QUICK_SEND_MESSAGE_LENGTH }} 字以内，支持手动换行，顺序即下拉里的顺序。</template>
         </p>
         <div class="flex items-center gap-2">
           <AppButton variant="compact" :disabled="saving || !dirty" @click="resetDraft">恢复</AppButton>

@@ -199,12 +199,12 @@ watch(() => sessionViewStore.requestedInput, applyRequestedInput)
 
 /** 常用消息候选：与草稿内容无关，选中即用该短语发起一次提交；短语来自界面偏好，可在设置里编辑。 */
 const quickSendMessages = computed(() => preferencesStore.quickSendMessages)
-/** 常用消息条数变化会改变列表高度，打开菜单时重新计算滚动渐隐。 */
+/** 菜单开关；菜单把图片附件、技能与常用消息收在一处，模型与思考程度在输入行胶囊里。 */
+const plusMenuOpen = ref(false)
+/** 常用消息内容或条数变化会改变列表高度，打开菜单时重新计算滚动渐隐。 */
 watch(quickSendMessages, () => {
   if (plusMenuOpen.value) void nextTick(refreshPlusListMask)
 })
-/** 菜单开关；菜单把图片附件、技能与常用消息收在一处，模型与思考程度在输入行胶囊里。 */
-const plusMenuOpen = ref(false)
 /** 菜单外层引用：判断一次点击是否落在触发键或菜单之内。 */
 const plusRoot = ref<HTMLElement | null>(null)
 const plusMenu = ref<HTMLElement | null>(null)
@@ -1988,7 +1988,7 @@ onMounted(() => {
                     />
                   </template>
                   <template v-else>
-                    <!-- 常用消息：面板高度固定，条数多时只在本区内滚动，滚动时重算上下渐隐。 -->
+                    <!-- 常用消息：面板高度固定，内容超出可见高度时只在本区内滚动，滚动时重算上下渐隐。 -->
                     <div class="prompt-composer-plus-list scroll-area" @scroll.passive="refreshPlusListMask">
                       <AppButton
                         v-for="(message, index) in quickSendMessages"

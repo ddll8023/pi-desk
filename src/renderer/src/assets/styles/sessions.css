@@ -307,12 +307,18 @@
 .prompt-composer-plus-list.can-scroll {
     mask-image: linear-gradient(180deg, transparent 0, #000 0.5rem, #000 calc(100% - 0.5rem), transparent 100%);
   }
-/* 菜单里的行：一级分类行与面板里的选项行共用同一套行规格与反馈。
+/* 菜单里的行：一级分类行与面板里的选项行共用同一套最小高度与反馈。
      悬停用「左竖条 + 左浓右淡的强调渐变」两层，而不是铺满平涂色：平涂会把相邻两行糊成一片，
      渐变自动作名一侧淡出，行动线仍然清楚；两层只做装饰，不接事件。 */
 .prompt-composer-plus-nav-row,
   .prompt-composer-plus-row {
-    @apply relative flex h-8 w-full shrink-0 items-center gap-2 rounded-desk-md pl-3 pr-2 text-left text-xs;
+    @apply relative flex w-full shrink-0 items-center gap-2 rounded-desk-md pl-3 pr-2 text-left text-xs;
+    min-height: 2rem;
+  }
+/* 常用消息短语可换行，行高按内容增长，最小高度与菜单行一致。 */
+.prompt-composer-quick-send-row {
+    min-height: 2rem;
+    padding-block: 0.25rem;
   }
 .prompt-composer-plus-nav-row::before,
   .prompt-composer-plus-row::before {

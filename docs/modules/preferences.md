@@ -13,7 +13,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | `src/main/preferences/preferences-manager.ts` | 通过共享配置实例读取／保存偏好，返回页面结果 |
-| `src/shared/preferences-api.ts` | 主题、界面字号、布局、终端链接模式、文件排除与显隐、Git 清理策略、模型显示、快捷输入与自动更新的契约及校验 |
+| `src/shared/preferences-api.ts` | 主题、界面字号、布局、终端链接模式、文件排除与显隐、Git 清理策略、模型显示、自动更新与快捷发送短语的契约及校验，以及短语共享规范化 |
 | `src/renderer/src/preferences/stores/preferences.ts` | 偏好展示与动作状态、布局修改的保存状态 |
 | `src/renderer/src/preferences/services/preferences.ts` | 固定偏好桥接与普通载荷重建 |
 | `src/renderer/src/preferences/ui-font.ts` | 把界面字号写入根节点 `--ui-font-size`；文字阶梯据此换算，布局尺寸不变 |
