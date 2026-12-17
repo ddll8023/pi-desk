@@ -24,7 +24,7 @@ import type {
 /**
  * 主进程与 SDK 宿主共用的通信协议版本。协议字段变更时同步更新两端的类型与校验，并递增版本。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 24
+export const SDK_HOST_PROTOCOL_VERSION = 25
 /**
  * 队列撤回只回填文本：条数上限是产出端的宽松余量（宿主另按 QUEUE_DEPTH_MAX 收窄入队深度），
  * 单条上限与主进程 Prompt 字节上限同值，因此宿主产出的合法队列不会被这里判成越界帧。

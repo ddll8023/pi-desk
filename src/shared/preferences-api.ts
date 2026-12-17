@@ -220,16 +220,24 @@ export type ModelDisplayResult =
   | { readonly ok: true; readonly data: ModelDisplayPreference }
   | { readonly ok: false; readonly error: PreferencesError }
 
-/** 子代理的模型和思考档位分别继承，不再按任务类型区分；默认档位为空时由 Pi 决定。 */
+/** 子代理并发上限：与批内任务数上限一致，再多没有意义；两者共用同一取值。 */
+export const MIN_SUB_AGENT_CONCURRENCY = 1
+export const MAX_SUB_AGENT_CONCURRENCY = 6
+export const DEFAULT_SUB_AGENT_CONCURRENCY = 3
+
+/** 子代理的模型、思考档位与并发上限分别继承，不再按任务类型区分；默认档位为空时由 Pi 决定。 */
 export interface SubAgentModelPreference {
   readonly defaultModel: ModelIdentity | null
   readonly defaultThinkingLevel: ThinkingLevel | null
+  /** 单次委派同时运行的子代理进程数上限，旧配置缺此字段时取默认值。 */
+  readonly maxConcurrentSubAgents: number
 }
 
-/** 旧桌面配置缺少该项时沿用当前会话模型与 Pi 的默认档位。 */
+/** 旧桌面配置缺少该项时沿用当前会话模型、Pi 的默认档位与默认并发数。 */
 export const DEFAULT_SUB_AGENT_MODEL_PREFERENCE: SubAgentModelPreference = {
   defaultModel: null,
-  defaultThinkingLevel: null
+  defaultThinkingLevel: null,
+  maxConcurrentSubAgents: DEFAULT_SUB_AGENT_CONCURRENCY
 }
 
 export type SubAgentModelResult =
@@ -367,12 +375,15 @@ export function isModelDisplayResult(value: unknown): value is ModelDisplayResul
     && PREFERENCES_ERROR_CODES.includes(value.error.code)
 }
 
-/** 子代理策略只接受已声明的模型身份与思考档位。 */
+/** 子代理策略只接受已声明的模型身份、思考档位与范围内的并发上限整数。 */
 export function isSubAgentModelPreference(value: unknown): value is SubAgentModelPreference {
   if (!isRecord(value) || !Object.keys(value).every(key =>
-    key === 'defaultModel' || key === 'defaultThinkingLevel')) return false
+    key === 'defaultModel' || key === 'defaultThinkingLevel' || key === 'maxConcurrentSubAgents')) return false
   return (value.defaultModel === null || isModelIdentity(value.defaultModel))
     && (value.defaultThinkingLevel === null || isThinkingLevel(value.defaultThinkingLevel))
+    && Number.isInteger(value.maxConcurrentSubAgents)
+    && (value.maxConcurrentSubAgents as number) >= MIN_SUB_AGENT_CONCURRENCY
+    && (value.maxConcurrentSubAgents as number) <= MAX_SUB_AGENT_CONCURRENCY
 }
 
 export function isSubAgentModelResult(value: unknown): value is SubAgentModelResult {

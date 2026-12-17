@@ -70,7 +70,8 @@ export const preferencesApi = {
         provider: preference.defaultModel.provider,
         modelId: preference.defaultModel.modelId
       },
-      defaultThinkingLevel: preference.defaultThinkingLevel
+      defaultThinkingLevel: preference.defaultThinkingLevel,
+      maxConcurrentSubAgents: preference.maxConcurrentSubAgents
     }
     const response: unknown = await ipcRenderer.invoke(PREFERENCES_SET_SUB_AGENT_MODEL_CHANNEL, payload)
     return isSubAgentModelResult(response) ? response : invalidSubAgentModelResponse()

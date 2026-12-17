@@ -17,6 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { Type } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { SUB_AGENT_WRITE_POLICY } from '../../shared/sub-agent-types'
+import { DEFAULT_SUB_AGENT_CONCURRENCY, MAX_SUB_AGENT_CONCURRENCY, MIN_SUB_AGENT_CONCURRENCY } from '../../shared/preferences-api'
 import type { SubAgentModelPreference } from '../../shared/preferences-api'
 import { SUB_AGENT_VIEW_LIMITS } from '../../shared/sub-agent-view'
 import { toAbsoluteWriteScope } from '../write-scope'
@@ -104,10 +105,18 @@ const CLOSE_SETTLE_GRACE_MS = 5_000
  * 必须显著小于渲染层停滞阈值（`live-status.ts` 的 `STALL_THRESHOLD_MS`）。
  */
 const PROGRESS_HEARTBEAT_MS = 5_000
-/** 批内并发上限：并发子进程等于并发模型请求，过多容易触发供应商限流。 */
-const BATCH_CONCURRENCY = 3
 /** 一次委派允许的子任务数；与渲染端批次契约上限一致。 */
 const BATCH_TASK_LIMIT = 6
+/**
+ * 批内并发上限：并发子进程等于并发模型请求，过多容易触发供应商限流。
+ * 取会话授权时固定的子代理策略，已跨进程校验为 1–6；这里再兜底一次边界，避免上游契约漂移。
+ */
+function batchConcurrency(config: SubAgentWorkerConfig): number {
+  const value = config.modelPreference.maxConcurrentSubAgents
+  return Number.isInteger(value)
+    ? Math.min(MAX_SUB_AGENT_CONCURRENCY, Math.max(MIN_SUB_AGENT_CONCURRENCY, value))
+    : DEFAULT_SUB_AGENT_CONCURRENCY
+}
 /** 在途子进程：会话关闭或进程退出时统一收敛，不让子进程脱离父会话继续运行。 */
 const inFlightChildren = new Set<ChildProcess>()
 let exitHookInstalled = false
@@ -1233,7 +1242,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           }))
         }
         publish()
-        await runWithConcurrency(states, BATCH_CONCURRENCY, async state => {
+        await runWithConcurrency(states, batchConcurrency(config), async state => {
           if (state.phase !== 'queued') return
           state.phase = 'running'
           publish()

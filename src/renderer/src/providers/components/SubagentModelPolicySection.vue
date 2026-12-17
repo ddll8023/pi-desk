@@ -1,10 +1,10 @@
-<!-- 子代理模型和思考程度策略：只保存 Desktop 级默认值，新建或重新加载会话后生效。
+<!-- 子代理模型、思考程度与并发上限策略：只保存 Desktop 级默认值，新建或重新加载会话后生效。
      档位文案直出 Pi 的档位值，与输入坞的思考胶囊同一套说法，不另建中文映射。 -->
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { isThinkingLevel } from '../../../../shared/runtime-api'
 import type { ModelIdentity, ModelSummary, ThinkingLevel } from '../../../../shared/runtime-api'
-import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE } from '../../../../shared/preferences-api'
+import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE, MAX_SUB_AGENT_CONCURRENCY, MIN_SUB_AGENT_CONCURRENCY } from '../../../../shared/preferences-api'
 import type { SubAgentModelPreference } from '../../../../shared/preferences-api'
 import AppButton from '../../ui/AppButton.vue'
 import AppSelect from '../../ui/AppSelect.vue'
@@ -33,12 +33,14 @@ const notice = ref<string | null>(null)
 const reloadNeeded = ref(false)
 const defaultModel = ref<ModelIdentity | null>(DEFAULT_SUB_AGENT_MODEL_PREFERENCE.defaultModel)
 const defaultThinkingLevel = ref<ThinkingLevel | null>(DEFAULT_SUB_AGENT_MODEL_PREFERENCE.defaultThinkingLevel)
+const maxConcurrentSubAgents = ref<number>(DEFAULT_SUB_AGENT_MODEL_PREFERENCE.maxConcurrentSubAgents)
 const savedPreference = ref<SubAgentModelPreference | null>(null)
 
 const resolvedDefaultModel = computed(() => defaultModel.value ?? props.currentModel)
 const dirty = computed(() => savedPreference.value !== null && (
   !sameIdentity(defaultModel.value, savedPreference.value.defaultModel)
   || defaultThinkingLevel.value !== savedPreference.value.defaultThinkingLevel
+  || maxConcurrentSubAgents.value !== savedPreference.value.maxConcurrentSubAgents
 ))
 const canSave = computed(() => loaded.value && dirty.value && !saving.value)
 
@@ -70,13 +72,27 @@ function chooseThinkingLevel(value: string): void {
   defaultThinkingLevel.value = isThinkingLevel(value) ? value : null
 }
 
+const concurrencyGroups: readonly SelectGroup[] = [{
+  options: Array.from(
+    { length: MAX_SUB_AGENT_CONCURRENCY - MIN_SUB_AGENT_CONCURRENCY + 1 },
+    (_, index) => { const value = String(MIN_SUB_AGENT_CONCURRENCY + index); return { value, label: value } }
+  )
+}]
+
+function chooseConcurrency(value: string): void {
+  const parsed = Number(value)
+  if (!Number.isInteger(parsed) || parsed < MIN_SUB_AGENT_CONCURRENCY || parsed > MAX_SUB_AGENT_CONCURRENCY) return
+  maxConcurrentSubAgents.value = parsed
+}
+
 function copyPreference(value: SubAgentModelPreference): SubAgentModelPreference {
   return {
     defaultModel: value.defaultModel === null ? null : {
       provider: value.defaultModel.provider,
       modelId: value.defaultModel.modelId
     },
-    defaultThinkingLevel: value.defaultThinkingLevel
+    defaultThinkingLevel: value.defaultThinkingLevel,
+    maxConcurrentSubAgents: value.maxConcurrentSubAgents
   }
 }
 
@@ -84,6 +100,7 @@ function applyPreference(value: SubAgentModelPreference): void {
   const copy = copyPreference(value)
   defaultModel.value = copy.defaultModel
   defaultThinkingLevel.value = copy.defaultThinkingLevel
+  maxConcurrentSubAgents.value = copy.maxConcurrentSubAgents
   savedPreference.value = copy
 }
 
@@ -109,7 +126,8 @@ async function savePreference(): Promise<void> {
   reloadNeeded.value = false
   const result = await setSubAgentModel({
     defaultModel: defaultModel.value,
-    defaultThinkingLevel: defaultThinkingLevel.value
+    defaultThinkingLevel: defaultThinkingLevel.value,
+    maxConcurrentSubAgents: maxConcurrentSubAgents.value
   })
   saving.value = false
   if (!result.ok) {
@@ -127,11 +145,11 @@ async function reloadSession(): Promise<void> {
   if (sessionStore.opening) return
   const reloaded = await sessionStore.reloadCurrent()
   if (!reloaded) {
-    notice.value = '当前会话未能重新加载；模型策略会在下次新建或重新加载会话时应用。'
+    notice.value = '当前会话未能重新加载；子代理策略会在下次新建或重新加载会话时应用。'
     return
   }
   reloadNeeded.value = false
-  notice.value = '当前会话已重新加载，新的子代理模型策略已应用。'
+  notice.value = '当前会话已重新加载，新的子代理策略已应用。'
 }
 
 onMounted(() => { void loadPreference() })
@@ -174,6 +192,18 @@ onMounted(() => { void loadPreference() })
           @update:model-value="chooseThinkingLevel($event)"
         />
       </div>
+      <div class="subagent-policy__field">
+        <span id="subagent-max-concurrent-label" class="field-label">最大并发子代理数</span>
+        <AppSelect
+          id="subagent-max-concurrent"
+          label="最大并发子代理数"
+          aria-labelledby="subagent-max-concurrent-label subagent-max-concurrent"
+          :groups="concurrencyGroups"
+          :model-value="String(maxConcurrentSubAgents)"
+          :disabled="loading || saving || !loaded"
+          @update:model-value="chooseConcurrency($event)"
+        />
+      </div>
     </div>
 
     <p v-if="loadError !== null" role="alert" class="status-notice status-notice-error">
@@ -184,7 +214,7 @@ onMounted(() => { void loadPreference() })
     <div class="subagent-policy__footer">
       <p v-if="saveError !== null" role="alert" class="status-notice status-notice-error">{{ saveError }}</p>
       <p v-else-if="notice !== null" role="status" class="status-notice status-notice-info">{{ notice }}</p>
-      <p v-else class="subagent-policy__hint">仅影响委派的子代理。Pi 按模型能力适配档位；新会话生效，当前会话可重新加载。</p>
+      <p v-else class="subagent-policy__hint">仅影响委派的子代理。并发数为单次委派上限，Pi 按模型能力适配思考档位；新会话生效，当前会话可重新加载。</p>
       <div class="subagent-policy__actions">
         <AppButton
           v-if="reloadNeeded && !sessionStore.opening"
@@ -239,7 +269,7 @@ onMounted(() => { void loadPreference() })
 .subagent-policy__default {
   display: grid;
   max-inline-size: 48rem;
-  grid-template-columns: minmax(0, 1fr) minmax(9rem, 12rem);
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 12rem) minmax(7rem, 9rem);
   grid-template-rows: auto auto;
   gap: 0.25rem 0.5rem;
 }

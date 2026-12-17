@@ -115,7 +115,8 @@ export async function setSubAgentModel(preference: SubAgentModelPreference): Pro
         provider: preference.defaultModel.provider,
         modelId: preference.defaultModel.modelId
       },
-      defaultThinkingLevel: preference.defaultThinkingLevel
+      defaultThinkingLevel: preference.defaultThinkingLevel,
+      maxConcurrentSubAgents: preference.maxConcurrentSubAgents
     })
   } catch (error) {
     return callFailed(error)

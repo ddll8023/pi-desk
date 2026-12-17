@@ -22,7 +22,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { app } from 'electron'
 import { readMemoryToken, writeMemoryToken } from '../../shared-process/memory-token'
 import { projectIdForName } from './project-identity'
-import { DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode, isUiFontSize } from '../../shared/preferences-api'
+import { DEFAULT_SUB_AGENT_CONCURRENCY, DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode, isUiFontSize } from '../../shared/preferences-api'
 import type { AutoUpdatePreference, ModelDisplayPreference, QuickSendPreference, SubAgentModelPreference, UiPreferences, UiTheme } from '../../shared/preferences-api'
 import {
   DEFAULT_FILE_EXCLUDE_PATTERNS,
@@ -189,18 +189,20 @@ function cloneNetworkProxyPreference(value: NetworkProxyPreference): NetworkProx
 }
 
 /**
- * 只挑当前契约里的两个字段再校验：旧配置里的按任务类型覆盖会被丢弃，
- * 已保存的默认模型与档位仍然保留，不因多出未知字段整份回落默认。
+ * 只挑当前契约里的字段再校验：旧配置里的按任务类型覆盖会被丢弃，
+ * 已保存的默认模型、档位与并发数保留，不因多出未知字段整份回落默认。
  */
 function sanitizeSubAgentModelPreference(value: unknown): SubAgentModelPreference {
   const candidate = isRecord(value) ? {
     defaultModel: value.defaultModel ?? null,
-    defaultThinkingLevel: value.defaultThinkingLevel ?? null
+    defaultThinkingLevel: value.defaultThinkingLevel ?? null,
+    maxConcurrentSubAgents: value.maxConcurrentSubAgents ?? DEFAULT_SUB_AGENT_CONCURRENCY
   } : null
   const preference = isSubAgentModelPreference(candidate) ? candidate : DEFAULT_SUB_AGENT_MODEL_PREFERENCE
   return {
     defaultModel: preference.defaultModel === null ? null : { ...preference.defaultModel },
-    defaultThinkingLevel: preference.defaultThinkingLevel
+    defaultThinkingLevel: preference.defaultThinkingLevel,
+    maxConcurrentSubAgents: preference.maxConcurrentSubAgents
   }
 }
 
