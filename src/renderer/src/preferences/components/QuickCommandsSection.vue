@@ -165,9 +165,6 @@ async function confirmRemoval(): Promise<void> {
 
 <template>
   <div class="settings-section-stack">
-    <header>
-      <h2 class="text-lg font-semibold tracking-tight">快捷命令</h2>
-    </header>
 
     <section class="settings-section" aria-labelledby="settings-quick-commands-title">
       <div class="settings-section-heading">
@@ -187,7 +184,7 @@ async function confirmRemoval(): Promise<void> {
         </div>
       </div>
 
-      <div class="mt-4">
+      <div class="mt-3">
         <input
           v-model="query"
           class="text-control sm:max-w-64"
@@ -201,15 +198,15 @@ async function confirmRemoval(): Promise<void> {
         {{ saveError.message }}
       </p>
 
-      <p v-if="store.commands.length === 0" class="mt-4 text-xs text-desk-muted">
+      <p v-if="store.commands.length === 0" class="mt-3 text-xs text-desk-muted">
         还没有快捷命令，点「添加命令」新建一条。
       </p>
-      <p v-else-if="searching && filtered.length === 0" class="mt-4 text-xs text-desk-muted">
+      <p v-else-if="searching && filtered.length === 0" class="mt-3 text-xs text-desk-muted">
         没有命令与此搜索匹配。
       </p>
 
       <!-- 分组态没有逐行范围徽标：作用域由组头表达，徽标只在搜索后的扁平结果里出现。 -->
-      <div v-else class="mt-4 space-y-5">
+      <div v-else class="mt-3 space-y-5">
         <section
           v-for="group in displayGroups"
           :key="group.key"
@@ -237,7 +234,7 @@ async function confirmRemoval(): Promise<void> {
           </p>
 
           <p v-if="group.commands.length === 0" class="text-xs text-desk-muted">
-            还没有全局命令，点右侧「添加全局命令」新建一条。
+            还没有{{ group.scope === 'project' ? '此项目' : '全局' }}命令，点右侧「{{ group.scope === 'project' ? '在此项目添加' : '添加全局命令' }}」新建一条。
           </p>
 
           <ul v-else class="space-y-2">

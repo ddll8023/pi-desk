@@ -302,34 +302,29 @@ onUnmounted(() => {
 
 <template>
   <div class="settings-section-stack">
-    <!-- 顶栏标题与控制 -->
-    <div class="settings-section-header flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <h2 class="text-lg font-semibold tracking-tight">用量统计</h2>
-      </div>
-      <div class="flex items-center gap-3">
-        <span v-if="viewState.phase === 'ready'" class="text-2xs tabular-nums text-desk-muted">
-          更新于 {{ updatedText }}
-        </span>
-        <AppButton
-          variant="ghost"
-          size="sm"
-          type="button"
-          :disabled="viewState.phase === 'loading' || refreshing"
-          @click="loadData(true)"
-        >
-          {{ refreshing ? '正在扫描…' : '刷新统计' }}
-        </AppButton>
-      </div>
+    <!-- 工具行：标题已由插件身份头承担，这里只留更新时间与刷新入口 -->
+    <div class="flex flex-wrap items-center gap-3">
+      <span v-if="viewState.phase === 'ready'" class="text-2xs tabular-nums text-desk-muted">
+        更新于 {{ updatedText }}
+      </span>
+      <AppButton
+        variant="ghost"
+        size="sm"
+        type="button"
+        :disabled="viewState.phase === 'loading' || refreshing"
+        @click="loadData(true)"
+      >
+        {{ refreshing ? '正在扫描…' : '刷新统计' }}
+      </AppButton>
     </div>
 
     <!-- 加载中 -->
-    <p v-if="viewState.phase === 'loading'" class="mt-4 text-xs text-desk-muted" role="status">
+    <p v-if="viewState.phase === 'loading'" class="mt-3 text-xs text-desk-muted" role="status">
       正在读取并索引会话用量…
     </p>
 
     <!-- 错误状态 -->
-    <div v-else-if="viewState.phase === 'error'" class="mt-4 text-xs text-desk-danger" role="alert">
+    <div v-else-if="viewState.phase === 'error'" class="mt-3 text-xs text-desk-danger" role="alert">
       {{ viewState.message }}
     </div>
 
@@ -377,7 +372,7 @@ onUnmounted(() => {
           </div>
 
           <!-- 四个并列读数承载量级与规模，费用交给趋势指标与下方说明；四个分项交给构成条与图例。 -->
-          <dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+          <dl class="mt-3 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
             <div v-for="item in overviewMetrics" :key="item.key">
               <dt class="text-2xs text-desk-muted">{{ item.label }}</dt>
               <dd
@@ -390,7 +385,7 @@ onUnmounted(() => {
           </dl>
 
           <!-- 构成条 + 图例：四段同序同色，图例给出数值与占比，缓存读取额外带命中率。 -->
-          <div v-if="overviewSegments.length > 0" class="mt-5">
+          <div v-if="overviewSegments.length > 0" class="mt-3">
             <UsageCompositionBar :segments="overviewSegments" size="md" :label="overviewAriaLabel" />
             <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
               <div v-for="segment in overviewSegments" :key="segment.key">

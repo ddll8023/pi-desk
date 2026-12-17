@@ -25,7 +25,8 @@
 | `src/renderer/src/shell/components/AppTitleBar.vue` | 自绘标题栏、项目与会话信息、对话导航弹窗、分阶段 Runtime 状态与计时胶囊、布局切换入口 |
 | `src/renderer/src/shell/components/SettingsView.vue` | 设置导航与分节内容分发；MCP 服务器分节按需挂载，切换分节保留位置，切换项目重置；外观分节（主题与界面字号）设置入口、网络分节导航入口；插件分节的列表与配置面板宿主 |
 | `src/renderer/src/shell/components/PluginListPane.vue` | 插件分节左栏：搜索、条目选中与启停开关，只派发意图，不直接调用桌面桥接 |
-| `src/renderer/src/shell/components/PluginConfigPane.vue` | 插件分节右栏：按 `PLUGIN_SETTINGS_VIEWS` 渲染选中插件的设置组件，处理读取中、读取失败与清单里无此项 |
+| `src/renderer/src/shell/components/PluginConfigPane.vue` | 插件分节右栏：按 `PLUGIN_SETTINGS` 渲染选中插件的设置组件与紧凑档位，处理读取中、读取失败、尚未选择与清单里无此项 |
+| `src/renderer/src/shell/components/PluginIcon.vue` | 插件清单的图标：按插件标识渲染内联 SVG，列表行与配置面板身份头共用 |
 | `src/renderer/src/shell/components/SettingsNavIcon.vue` | 设置导航图标映射 |
 | `src/renderer/src/shell/components/RightPanel.vue` | 面板宽度与两类页签、文件目录和 Git 跟踪生命周期；按当前页签转交只读刷新 |
 | `src/renderer/src/shell/components/RightPanelTabs.vue` | 文件／源代码管理页签与 Git 改动角标 |
@@ -33,6 +34,7 @@
 | `src/renderer/src/shell/stores/settings.ts` | 设置页开关、当前分节与当前选中的插件目标，不保存设置值 |
 | `src/renderer/src/shell/services/desktop.ts` | 应用信息桥接与通信失败转换 |
 | `src/renderer/src/shell/settings-navigation.ts` | 分组、分节 ID、图标及关键词定义（含「网络」分节） |
+| `src/renderer/src/shell/plugin-status.ts` | 插件启停状态文案与样式类的唯一映射，列表与配置面板共用 |
 
 窗口与页面入口已读；标题栏和导航辅助组件通过直接调用定位。综合组装文件不在本表重复归属。
 

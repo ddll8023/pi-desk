@@ -166,9 +166,6 @@ onMounted(() => {
 
 <template>
   <div class="settings-section-stack">
-    <header>
-      <h2 class="text-lg font-semibold tracking-tight">记忆</h2>
-    </header>
 
     <p v-if="loading" role="status" class="text-xs text-desk-muted">读取记忆状态…</p>
     <p v-else-if="error !== null" role="alert" class="status-notice status-notice-error">{{ error }}</p>
@@ -270,13 +267,10 @@ onMounted(() => {
               class="text-control"
               type="password"
               autocomplete="off"
-              :placeholder="connectionConfigured ? '已保存，留空表示不修改' : 'Bearer 访问令牌'"
+              :placeholder="connectionConfigured ? '已保存，留空表示不修改' : 'Bearer 访问令牌（向管理员索取）'"
               :disabled="connectionBusy"
             >
           </label>
-          <p class="mt-2 text-2xs leading-5 text-desk-muted">
-            令牌由服务器管理员发放。
-          </p>
           <div class="mt-3 flex items-center gap-2">
             <AppButton
               variant="compact"
@@ -322,7 +316,7 @@ onMounted(() => {
           {{ assetsLoading ? '读取记忆资产…' : '尚未读取到资产。' }}
         </p>
         <template v-else>
-          <MemoryProfileSection :records="profiles" class="mt-4" @saved="onAssetSaved" />
+          <MemoryProfileSection :records="profiles" class="mt-3" @saved="onAssetSaved" />
           <MemoryStyleSection :records="styles" @saved="onAssetSaved" />
         </template>
       </section>

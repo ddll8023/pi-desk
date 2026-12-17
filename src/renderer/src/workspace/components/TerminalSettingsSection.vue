@@ -99,9 +99,6 @@ async function stopDaemon(): Promise<void> {
 
 <template>
   <div class="settings-section-stack">
-    <header>
-      <h2 class="text-lg font-semibold tracking-tight">终端</h2>
-    </header>
 
     <section class="settings-section" aria-labelledby="settings-terminal-link-title">
       <div class="settings-section-heading">

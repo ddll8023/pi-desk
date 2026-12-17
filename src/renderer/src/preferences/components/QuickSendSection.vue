@@ -18,10 +18,21 @@ const { quickSendMessages, quickSendView, ready } = storeToRefs(preferencesStore
 /** 快捷输入插件在本次启动是否被停用；停用时输入坞不展示常用消息，编辑入口照旧可用。 */
 const pluginDisabled = computed(() => pluginsStore.isDisabled('quick-send'))
 
-/** 编辑中的短语；顺序即下拉展示顺序。 */
-const draft = ref<string[]>([...quickSendMessages.value])
+/** 编辑中的短语；顺序即下拉展示顺序。id 只用于列表渲染，避免换位时复用错位节点。 */
+interface DraftMessage {
+  readonly id: number
+  text: string
+}
 
-const normalized = computed(() => normalizeQuickSendMessages(draft.value))
+let draftSeq = 0
+function createDraft(text: string): DraftMessage {
+  draftSeq += 1
+  return { id: draftSeq, text }
+}
+
+const draft = ref<DraftMessage[]>(quickSendMessages.value.map(createDraft))
+
+const normalized = computed(() => normalizeQuickSendMessages(draft.value.map(item => item.text)))
 const saving = computed(() => quickSendView.value.phase === 'saving')
 /** 用不可见分隔符拼接后比较，避免短语内容本身影响判定。 */
 const dirty = computed(() => normalized.value.join('\u0000') !== quickSendMessages.value.join('\u0000'))
@@ -31,11 +42,11 @@ const willNormalize = computed(() => normalized.value.length !== draft.value.len
 
 // 保存成功或读取结束后回到已保存内容；本区块是这份偏好的唯一编辑入口，因此直接覆盖草稿。
 watch(quickSendMessages, (next) => {
-  draft.value = [...next]
+  draft.value = next.map(createDraft)
 })
 
 function addMessage(): void {
-  draft.value = [...draft.value, '']
+  draft.value = [...draft.value, createDraft('')]
 }
 
 function removeMessage(index: number): void {
@@ -49,28 +60,26 @@ function moveMessage(index: number, step: number): void {
 
   const next = [...draft.value]
   const [moved] = next.splice(index, 1)
-  next.splice(target, 0, moved ?? '')
+  if (moved === undefined) return
+  next.splice(target, 0, moved)
   draft.value = next
 }
 
 function resetDraft(): void {
-  draft.value = [...quickSendMessages.value]
+  draft.value = quickSendMessages.value.map(createDraft)
 }
 
 async function save(): Promise<void> {
   if (!canSave.value) return
   // 提交规范化后的内容：主进程仍会重新校验，这里的规范化只为让用户看到实际保存结果。
   if (await preferencesStore.saveQuickSendMessages(normalized.value)) {
-    draft.value = [...quickSendMessages.value]
+    draft.value = quickSendMessages.value.map(createDraft)
   }
 }
 </script>
 
 <template>
   <div class="settings-section-stack">
-    <header>
-      <h2 class="text-lg font-semibold tracking-tight">快捷输入</h2>
-    </header>
 
     <p v-if="pluginDisabled" role="status" class="status-notice status-notice-warn">
       本插件已停用：本次启动输入坞不再显示常用消息，短语仍可在这里编辑，重新启用并重启后恢复。
@@ -82,10 +91,10 @@ async function save(): Promise<void> {
         <span class="text-2xs text-desk-muted">{{ draft.length }} 条</span>
       </div>
 
-      <ul v-if="draft.length > 0" class="mt-4 space-y-2">
-        <li v-for="(message, index) in draft" :key="index" class="flex items-start gap-2">
+      <ul v-if="draft.length > 0" class="mt-3 space-y-2">
+        <li v-for="(item, index) in draft" :key="item.id" class="flex items-start gap-2">
           <textarea
-            v-model="draft[index]"
+            v-model="item.text"
             class="text-control flex-1 resize-y"
             rows="2"
             :maxlength="MAX_QUICK_SEND_MESSAGE_LENGTH"
@@ -123,7 +132,7 @@ async function save(): Promise<void> {
         </li>
       </ul>
 
-      <p v-else class="mt-4 text-xs text-desk-muted">还没有短语，添加至少一条后才能保存。</p>
+      <p v-else class="mt-3 text-xs text-desk-muted">还没有短语，添加至少一条后才能保存。</p>
 
       <AppButton
         variant="compact"

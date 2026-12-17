@@ -19,7 +19,7 @@
   .settings-page-content--appearance > header {
     grid-column: 1 / -1;
   }
-  :is(.settings-page-content--reading, .plugin-pane--compact) :where(header > p, .settings-section p) {
+  :is(.settings-page-content--reading, .plugin-pane--compact) :where(header > p, .settings-section p, .plugin-card p) {
     max-inline-size: 60ch;
   }
   :is(.settings-page-content--reading, .plugin-pane--compact) .settings-row {
@@ -160,6 +160,27 @@
 .plugin-list-title {
     @apply text-sm font-semibold;
   }
+/* 计数徽标：与本行计数同值，底色取沉陷面，保证只表达数字而非状态。 */
+.plugin-list-count {
+    @apply shrink-0 rounded-full bg-desk-canvas-sunken px-2 py-0.5 text-2xs font-medium tabular-nums text-desk-muted;
+  }
+/* 搜索行：输入框与清空按钮共用一行，清空只在有词时出现，关焦时不闪烁。 */
+.plugin-list-search {
+    @apply relative mt-2;
+  }
+.plugin-list-search input {
+    @apply pr-7;
+  }
+/* 原生搜索框自带一个清除图标，与自定义清空键重复，这里只保留自定义键。 */
+.plugin-list-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+.plugin-search-clear {
+    @apply absolute top-1/2 right-1.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-desk-sm text-desk-muted transition-colors hover:bg-desk-surface-subtle hover:text-desk-ink;
+  }
+.plugin-search-clear svg {
+    @apply size-3.5;
+  }
 .plugin-list-note {
     @apply mt-2 px-1 text-xs text-desk-muted;
   }
@@ -179,7 +200,22 @@
     box-shadow: inset 2px 0 0 0 var(--color-desk-accent);
   }
 .plugin-list-main {
-    @apply flex min-w-0 flex-1 flex-col items-start gap-0.5 px-2 py-2 text-left;
+    @apply flex min-w-0 flex-1 items-center gap-2.5 px-2 py-2 text-left;
+  }
+/* 列表图标：与文字同列基线，选中用强调色、停用退到弱化色，与状态胶囊共用同一种弱化。 */
+.plugin-list-icon {
+    @apply shrink-0 text-desk-muted;
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+.plugin-list-row.is-selected .plugin-list-icon {
+    @apply text-desk-accent;
+  }
+.plugin-list-row.is-off .plugin-list-icon {
+    @apply text-desk-line-strong;
+  }
+.plugin-list-text {
+    @apply flex min-w-0 flex-col items-start gap-0.5;
   }
 .plugin-list-name {
     @apply truncate text-xs font-medium;
@@ -189,6 +225,28 @@
   }
 .plugin-list-row.is-off .plugin-list-name {
     @apply text-desk-muted;
+  }
+/* 依赖警告徽标：警告色底与描边，只在启用但缺席时出现，事实与状态胶囊不重复同一行。 */
+.plugin-list-warning {
+    @apply inline-flex items-center gap-1 rounded-desk-sm border px-1.5 py-px text-2xs font-medium;
+    border-color: color-mix(in srgb, var(--color-desk-warning) 32%, transparent);
+    background-color: var(--color-desk-warning-soft);
+    color: var(--color-desk-warning);
+  }
+.plugin-list-warning svg {
+    @apply size-3 shrink-0;
+  }
+/* 列表底部提示：待重启时提为强调，正文优先于技术细节；图标与文字同高，不撑大行高。 */
+.plugin-list-footer {
+    @apply mt-3 flex items-center gap-1.5 border-t border-desk-line px-1 pt-2.5 text-2xs text-desk-muted;
+  }
+.plugin-list-footer svg {
+    @apply size-3.5 shrink-0;
+  }
+/* 待重启时提示提为强调色：通过 is-pending 类切换文字色，模板据此判断待重启状态。 */
+.plugin-list-footer.is-pending {
+    @apply font-medium;
+    color: var(--color-desk-warning);
   }
 .plugin-chip {
     @apply rounded-full px-1.5 py-px text-2xs;
@@ -240,6 +298,89 @@
     @apply mb-3 rounded-desk-sm border border-desk-line px-3 py-2 text-xs;
     background-color: var(--color-desk-warning-soft);
     color: var(--color-desk-warning);
+  }
+/* 插件面板统一间距：覆盖只作用于 plugin-pane，外观/网络等其它设置分节保持原样。
+   档位为首区块 24px、卡片内边距 20px、设置行 16px + 发丝线。 */
+.plugin-pane .settings-section {
+    padding: 1.25rem;
+  }
+.plugin-pane .settings-row {
+    margin-top: 1rem;
+    padding-top: 1rem;
+  }
+/* 详情身份头：图标、名称、状态与摘要同组；标题只在这一处出现，避免子组件再画一份。 */
+.plugin-pane-header {
+    @apply flex items-start gap-3.5;
+    margin-bottom: 1.5rem;
+  }
+.plugin-pane-icon {
+    @apply flex size-11 shrink-0 items-center justify-center rounded-desk-lg border border-desk-line bg-desk-surface text-desk-accent shadow-desk-raise;
+  }
+.plugin-pane-icon svg {
+    @apply size-5;
+  }
+.plugin-pane-identity {
+    @apply min-w-0 flex-1;
+  }
+.plugin-pane-title-row {
+    @apply flex flex-wrap items-center gap-2.5;
+  }
+.plugin-pane-title {
+    @apply text-lg font-semibold tracking-tight;
+  }
+.plugin-pane-summary {
+    @apply mt-0.5 text-xs leading-relaxed text-desk-muted;
+  }
+/* 状态胶囊：状态色只出现在文字与圆点上，底色只作弱提示，避免整块抢走标题注意力。 */
+.plugin-pane-status {
+    @apply inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium;
+  }
+.plugin-pane-status-dot {
+    @apply size-1.5 rounded-full;
+    background-color: currentColor;
+  }
+.plugin-pane-status.is-on {
+    @apply border-desk-line text-desk-success;
+    background-color: var(--color-desk-success-soft);
+  }
+.plugin-pane-status.is-off {
+    @apply border-desk-line text-desk-muted;
+    background-color: var(--color-desk-surface-subtle);
+  }
+.plugin-pane-status.is-warn {
+    @apply border-desk-line text-desk-warning;
+    background-color: var(--color-desk-warning-soft);
+  }
+/* 分组卡：标签在卡外留白，卡内行与分区用发丝线分隔，减少卡片套卡片的边框噪音。 */
+.plugin-card {
+    @apply space-y-2;
+  }
+.plugin-card-label {
+    @apply px-1 text-xs font-medium text-desk-muted;
+  }
+.plugin-card-label-row {
+    @apply flex items-center justify-between gap-3 px-1;
+  }
+.plugin-card-label-row .plugin-card-label {
+    @apply px-0;
+  }
+.plugin-card-meta {
+    @apply shrink-0 text-xs tabular-nums text-desk-muted;
+  }
+.plugin-card-body {
+    @apply rounded-desk-lg border border-desk-line bg-desk-surface p-5 shadow-desk-raise;
+  }
+.plugin-card-row {
+    @apply flex flex-wrap items-center justify-between gap-4 p-5;
+  }
+.plugin-card-row > .segment {
+    @apply w-full sm:w-80;
+  }
+.plugin-card-zone {
+    @apply space-y-3 p-5;
+  }
+.plugin-card-row-title {
+    @apply text-sm font-medium text-desk-ink;
   }
 @media (max-width: 799px) {
     .plugin-split {

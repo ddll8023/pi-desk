@@ -159,9 +159,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="settings-section-stack" :aria-busy="loading || busy">
-    <header>
-      <h2 class="text-lg font-semibold tracking-tight">手机访问</h2>
-    </header>
 
     <section class="settings-section" aria-labelledby="lan-connect-title">
       <div class="settings-section-heading">
@@ -177,8 +174,8 @@ onBeforeUnmount(() => {
         >{{ action === 'start' ? '正在开启…' : action === 'stop' ? '正在关闭…' : running ? '关闭手机访问' : '开启手机访问' }}</AppButton>
       </div>
 
-      <p class="mt-2 text-xs text-desk-muted">手机与电脑需连接同一 Wi-Fi。</p>
-      <div v-if="serviceError" class="mt-4 status-notice status-notice-error" role="alert">
+      <p class="mt-3 text-xs text-desk-muted">手机与电脑需连接同一 Wi-Fi。</p>
+      <div v-if="serviceError" class="mt-3 status-notice status-notice-error" role="alert">
         <p>{{ serviceError }}</p>
         <AppButton v-if="!state" variant="compact" class="mt-2" :disabled="loading" @click="refresh">重新读取状态</AppButton>
       </div>
@@ -190,7 +187,6 @@ onBeforeUnmount(() => {
         </div>
         <div class="lan-connect-detail">
           <h4 class="text-base font-semibold">用手机相机扫一扫</h4>
-          <p class="mt-2 text-sm leading-6 text-desk-muted">扫码后直接进入项目页面，无需填写或确认。</p>
           <code class="lan-address">{{ activeOrigin }}</code>
           <AppButton variant="compact" :disabled="!pairingLink" @click="copyLink">复制连接链接</AppButton>
           <p class="mt-3 text-xs text-desk-muted">二维码自动更新；电脑和应用需保持运行。</p>
@@ -212,7 +208,7 @@ onBeforeUnmount(() => {
           </details>
         </div>
       </div>
-      <p v-else class="mt-4 text-sm text-desk-muted">{{ loading ? '正在读取连接状态…' : '开启后显示二维码，手机扫码即可使用。' }}</p>
+      <p v-else class="mt-3 text-sm text-desk-muted">{{ loading ? '正在读取连接状态…' : '开启后显示二维码，手机扫码即可使用。' }}</p>
       <p class="lan-footnote">每次启动应用默认关闭。关闭访问不会停止电脑上正在运行的任务。</p>
     </section>
 

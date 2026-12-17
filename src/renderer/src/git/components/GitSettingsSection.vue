@@ -324,9 +324,6 @@ onMounted(() => {
 
 <template>
   <div class="settings-section-stack">
-    <header>
-      <h2 class="text-lg font-semibold tracking-tight">Git</h2>
-    </header>
 
     <!-- 0. 盘点目标项目 -->
     <section class="settings-section" aria-labelledby="settings-git-target-title">
@@ -336,10 +333,10 @@ onMounted(() => {
         </div>
       </div>
 
-      <p v-if="projectStore.projects.length === 0" class="mt-4 text-xs text-desk-muted" role="status">
+      <p v-if="projectStore.projects.length === 0" class="mt-3 text-xs text-desk-muted" role="status">
         还没有任何项目，请先在左侧添加项目。
       </p>
-      <div v-else class="mt-4 space-y-1">
+      <div v-else class="mt-3 space-y-1">
         <span class="field-label">项目（仅改变本页清理对象）</span>
         <AppSelect
           id="git-cleanup-project"
@@ -367,16 +364,16 @@ onMounted(() => {
         <AppButton variant="compact" :disabled="inFlight || projectPath === ''" @click="refresh">刷新</AppButton>
       </div>
 
-      <p v-if="view.phase === 'loading'" class="mt-4 text-xs text-desk-muted" role="status">正在读取仓库信息…</p>
-      <p v-else-if="view.phase === 'unsupported'" class="mt-4 text-xs text-desk-muted" role="status">
+      <p v-if="view.phase === 'loading'" class="mt-3 text-xs text-desk-muted" role="status">正在读取仓库信息…</p>
+      <p v-else-if="view.phase === 'unsupported'" class="mt-3 text-xs text-desk-muted" role="status">
         当前版本未提供 Git 清理接口，请确认应用已完整加载。
       </p>
-      <p v-else-if="view.phase === 'error'" class="mt-4 text-xs text-desk-danger" role="alert">{{ view.message }}</p>
-      <p v-else-if="view.phase === 'not-repository'" class="mt-4 text-xs text-desk-muted" role="status">
+      <p v-else-if="view.phase === 'error'" class="mt-3 text-xs text-desk-danger" role="alert">{{ view.message }}</p>
+      <p v-else-if="view.phase === 'not-repository'" class="mt-3 text-xs text-desk-muted" role="status">
         {{ projectPath === '' ? '请先在顶部选择要盘点的项目。' : '所选项目不是 Git 仓库，没有可清理的资源。' }}
       </p>
       <template v-else-if="summary !== null">
-        <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div class="rounded-desk-sm border border-desk-line bg-desk-canvas-sunken px-3 py-2">
             <dt class="text-2xs text-desk-muted">.git 体积</dt>
             <dd class="mt-0.5 text-sm font-semibold">{{ formatBytes(summary.gitDirBytes) }}</dd>
