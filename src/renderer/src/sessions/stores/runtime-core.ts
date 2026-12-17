@@ -842,7 +842,20 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   function stashProjection(runId: number): void {
     if (view.value.phase !== 'ready') return
     if (logPage.value !== null || appliedRunId !== runId) {
-      backgroundProjections.delete(runId)
+      // 没有可复用的前台投影时仍保留空分片并标 stale：后台增量有归属可确认，
+      // 切回前台再按权威基准补齐，而不是静默丢弃导致宿主窗口打满。
+      backgroundProjections.set(runId, {
+        messages: [],
+        tools: [],
+        sync: 'stale',
+        truncated: false,
+        droppedMessages: 0,
+        droppedTools: 0,
+        appliedRuntimeId: null,
+        appliedSeq: 0,
+        history: emptyHistory(),
+        activity: null
+      })
       return
     }
     backgroundProjections.set(runId, {
@@ -895,11 +908,18 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
    * 没有基准或代际不符时不做无基准的增量，只标记为需要重取。
    */
   function applyBackgroundBatch(runId: number, batch: ProjectionBatch): void {
-    const slice = backgroundProjections.get(runId)
-    if (slice === undefined) return
     const target: RuntimeTarget = { runId, runtimeId: batch.runtimeId }
+    const slice = backgroundProjections.get(runId)
+    // 后台分片没有独立的基准读取通道，无法像前台那样取快照后再确认；
+    // 对无法应用的批次仍须确认到当前序号，否则宿主的未确认窗口打满会反复 resync、
+    // 把已经生成的增量整批作废。缺失的内容由切回前台时的权威基准补齐。
+    if (slice === undefined) {
+      ackRuntimeProjection(target, batch.seq)
+      return
+    }
     if (slice.appliedRuntimeId !== batch.runtimeId) {
       slice.sync = 'stale'
+      ackRuntimeProjection(target, batch.seq)
       return
     }
     if (batch.seq <= slice.appliedSeq) {
@@ -908,11 +928,13 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     }
     if (batch.resyncRequired || batch.seq !== slice.appliedSeq + 1) {
       slice.sync = 'stale'
+      ackRuntimeProjection(target, batch.seq)
       return
     }
     const applied = applyUpdates(slice.messages, slice.tools, batch.updates)
     if (applied === null) {
       slice.sync = 'stale'
+      ackRuntimeProjection(target, batch.seq)
       return
     }
     slice.messages = applied.messages
