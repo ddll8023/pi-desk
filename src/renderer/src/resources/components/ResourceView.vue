@@ -1,15 +1,18 @@
-<!-- Pi 资源视图：资源清单、Pi 运行目录与排障区。运行时就绪后展示会话资源，
+<!-- Pi 资源视图：分段切换资源清单、Pi 运行目录与排障区。运行时就绪后展示会话资源，
      未就绪时展示磁盘预读的技能；不直接修改 Pi 配置文件。 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
-import type { PiResourceEntry } from '../../../../shared/runtime-api'
 import { useProjectStore } from '../../projects/stores/project'
 import { useResourceStore } from '../stores/resource'
 import { useSessionStore } from '../../sessions/stores/session'
-import { copyText } from '../../ui/clipboard'
 import AppButton from '../../ui/AppButton.vue'
+import AppSegmented, { type SegmentedOption } from '../../ui/AppSegmented.vue'
 import AgentHomeSection from './AgentHomeSection.vue'
+import ResourceListPanel from './ResourceListPanel.vue'
+import ResourceDiagnosticsPanel from './ResourceDiagnosticsPanel.vue'
+
+type ResourceSectionTab = 'list' | 'home' | 'diagnostics'
 
 const resourceStore = useResourceStore()
 const sessionStore = useSessionStore()
@@ -27,22 +30,24 @@ const {
 } = storeToRefs(resourceStore)
 const { currentProject } = storeToRefs(projectStore)
 
-/** 资源名称与描述的过滤词；只过滤展示，不改变清单来源。 */
-const filter = ref('')
-/** 最近一次复制成功的区块标识，只用于给出「已复制」反馈。 */
-const copiedBlock = ref<string | null>(null)
-/** 最近一次复制失败的区块标识；失败必须可见，不能停在「复制」。 */
-const failedBlock = ref<string | null>(null)
+const activeTab = ref<ResourceSectionTab>('list')
 
 const resourceSourceLabel = computed(() => (runtimeReady.value ? '运行中 Runtime' : '磁盘预读'))
 /** 未就绪时展示预读结果；预读只含 Skill，模板与扩展命令仍需启动 Runtime。 */
 const previewing = computed(() => !runtimeReady.value && previewSkills.value.length > 0)
 
-/** 统一的重新读取入口：就绪时读运行中清单与诊断，未就绪时绕过缓存重读磁盘预读。 */
-function refreshList(): void {
-  if (runtimeReady.value) void resourceStore.refresh()
-  else void resourceStore.refreshPreview(true)
-}
+const effectiveSkills = computed(() => (
+  previewing.value ? previewSkills.value : resourceStore.skills
+))
+const effectivePrompts = computed(() => (
+  runtimeReady.value ? resourceStore.prompts : []
+))
+const effectiveCommands = computed(() => (
+  runtimeReady.value ? resourceStore.commands : []
+))
+const totalResourceCount = computed(() => (
+  effectiveSkills.value.length + effectivePrompts.value.length + effectiveCommands.value.length
+))
 
 const listLoading = computed(() => (
   runtimeReady.value ? resourcesView.value.phase === 'loading' : previewView.value.phase === 'loading'
@@ -68,112 +73,36 @@ const previewNotice = computed<{ readonly tone: 'info' | 'error'; readonly text:
   }
 })
 
-/** 资源分组只按条目自身的来源分类展示，不额外推断归属。 */
-const groups = computed(() => [
-  {
-    key: 'skill',
-    title: 'Skills',
-    hint: '发送 /skill:<名称> 可强制加载某个技能。',
-    empty: '当前清单里没有 Skill。',
-    items: resourceStore.skills
-  },
-  {
-    key: 'prompt',
-    title: 'Prompt Templates',
-    hint: '发送 /<名称> 展开模板，参数追加在其后。',
-    empty: runtimeReady.value ? '当前 Runtime 没有加载任何 Prompt Template。' : '模板需要启动 Runtime 后读取。',
-    items: resourceStore.prompts
-  },
-  {
-    key: 'extension',
-    title: '扩展命令',
-    hint: '由 Extensions 注册的命令，发送 /<名称> 执行。',
-    empty: runtimeReady.value ? '当前 Runtime 没有注册扩展命令。' : '扩展命令需要启动 Runtime 后读取。',
-    items: resourceStore.commands
-  }
-])
-
-/** 当前来源下的三组内容：未就绪时把预读到的 Skill 直接当成 Skill 组的内容，只读展示。 */
-const sourceGroups = computed(() => groups.value.map((group) => (
-  group.key === 'skill' && previewing.value ? { ...group, items: previewSkills.value } : group
-)))
-
-/** 未过滤的条目总数；过滤时用来给出「匹配 N / 共 M」，避免把匹配数当成总数。 */
-const totalResourceCount = computed(() => (
-  sourceGroups.value.reduce((total, group) => total + group.items.length, 0)
-))
-
-/** 过滤只作用于展示，不改变清单来源与总数。 */
-const displayGroups = computed(() => {
-  const keyword = filter.value.trim().toLowerCase()
-  if (keyword === '') return sourceGroups.value
-  return sourceGroups.value.map((group) => ({
-    ...group,
-    items: group.items.filter((entry) => (
-      entry.name.toLowerCase().includes(keyword)
-      || (entry.description ?? '').toLowerCase().includes(keyword)
-    ))
-  }))
-})
-
-/** 默认展开第一个有内容的分组：首屏先给出三组各自的数量，需要时再展开。 */
-const openGroupKey = computed(() => displayGroups.value.find((group) => group.items.length > 0)?.key ?? null)
-const resourceCount = computed(() => displayGroups.value.reduce((total, group) => total + group.items.length, 0))
-const filtered = computed(() => filter.value.trim() !== '')
-
 /** 排障区计数只统计真的出问题的条数，正常时不加噪声。 */
 const diagnosticCount = computed(() => diagnostics.value.length + extensionErrors.value.length)
 
+const tabOptions = computed<readonly SegmentedOption[]>(() => [
+  { value: 'list', label: `资源清单 (${totalResourceCount.value})` },
+  { value: 'home', label: '运行目录' },
+  {
+    value: 'diagnostics',
+    label: diagnosticCount.value > 0 ? `排障 (${diagnosticCount.value})` : '排障'
+  }
+])
 
-/** 调用方式与 Pi 一致：Skill 名带 `skill:<名称>` 前缀，三类命令都是 `/<名称>`。 */
-function invocation(entry: PiResourceEntry): string {
-  return `/${entry.name}`
+function setActiveTab(value: string): void {
+  if (value === 'home' || value === 'diagnostics') {
+    activeTab.value = value
+    return
+  }
+  activeTab.value = 'list'
 }
 
-function scopeLabel(scope: string | null): string {
-  switch (scope) {
-    case 'user': return '用户级'
-    case 'project': return '项目级'
-    case 'temporary': return '本次运行'
-    default: return '来源未知'
-  }
-}
-
-/** 包资源带 baseDir；其他情况只如实说明直接加载或归属未知。 */
-function originLabel(entry: PiResourceEntry): string {
-  if (entry.origin === 'package') {
-    return entry.baseDir === null ? '来自包' : `来自包 ${entry.baseDir}`
-  }
-  if (entry.origin === 'top-level') return '直接加载'
-  return '归属未知'
+/** 统一的重新读取入口：就绪时读运行中清单与诊断，未就绪时绕过缓存重读磁盘预读。 */
+function refreshList(): void {
+  if (runtimeReady.value) void resourceStore.refresh()
+  else void resourceStore.refreshPreview(true)
 }
 
 /** 重启式重载：复用既有的中断确认链，让 Pi 重新读取资源与模型快照。 */
 function reload(): void {
   void sessionStore.reloadCurrent()
 }
-
-/** 复制到剪贴板；成功与失败都就地反馈，不改变页面其他状态。 */
-async function copy(key: string, text: string): Promise<void> {
-  const copied = await copyText(text)
-  copiedBlock.value = copied ? key : null
-  failedBlock.value = copied ? null : key
-}
-
-function copyLabel(key: string): string {
-  if (copiedBlock.value === key) return '已复制'
-  return failedBlock.value === key ? '复制失败' : '复制'
-}
-
-
-
-
-/** 资源计数的展示文本：过滤时同时给出匹配数与总数，不用匹配数冒充总数。 */
-const resourceCountLabel = computed(() => (
-  filtered.value
-    ? `匹配 ${resourceCount.value} / 共 ${totalResourceCount.value}`
-    : `${totalResourceCount.value} 项`
-))
 
 /** 重载按钮的文案：就绪时重建当前会话的 SDK services；未就绪时这一步实际是启动 Runtime。 */
 const reloadLabel = computed(() => (runtimeReady.value ? '重新加载资源' : '启动 Runtime'))
@@ -184,20 +113,14 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
 
 <template>
   <div class="settings-section-stack">
-    <header>
-      <h1 class="text-xl font-semibold tracking-tight">Pi 资源</h1>
-    </header>
-
-    <!-- 资源：清单只展示当前生效的来源，未启动时才降级为磁盘预读。 -->
-    <section class="settings-section space-y-4" aria-labelledby="resource-list-title">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="resource-list-title" class="panel-section-title">资源</h2>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="chip">{{ resourceSourceLabel }}</span>
-          <span class="chip">{{ resourceCountLabel }}</span>
-        </div>
+    <header class="resource-page-header">
+      <div class="resource-title-group">
+        <h1 class="text-xl font-semibold tracking-tight">Pi 资源</h1>
+        <span class="resource-status-pill" :class="runtimeReady ? 'is-live' : ''">
+          <span class="resource-status-dot" aria-hidden="true"></span>
+          <span>{{ resourceSourceLabel }}</span>
+        </span>
       </div>
-      <p class="hint-text">资源与 MCP 配置改动后需重新加载会话才生效。</p>
       <div class="flex flex-wrap items-center gap-2">
         <AppButton
           :disabled="listLoading || resourceActionsDisabled"
@@ -206,156 +129,95 @@ const resourceActionsDisabled = computed(() => currentProject.value === null)
           {{ listLoading ? '正在读取…' : '重新读取' }}
         </AppButton>
         <AppButton
+          variant="primary"
           :disabled="sessionStore.opening || resourceActionsDisabled"
           @click="reload"
         >
           {{ sessionStore.opening ? '正在重新加载…' : reloadLabel }}
         </AppButton>
-        <input
-          v-if="totalResourceCount > 0 || filtered"
-          v-model="filter"
-          type="search"
-          placeholder="过滤名称或描述"
-          aria-label="过滤资源"
-          autocomplete="off"
-          spellcheck="false"
-          class="text-control max-w-72"
-        >
       </div>
+    </header>
 
-      <p
-        v-if="previewNotice !== null"
-        :role="previewNotice.tone === 'error' ? 'alert' : 'status'"
-        class="status-notice"
-        :class="previewNotice.tone === 'error' ? 'status-notice-error' : ''"
-      >
-        {{ previewNotice.text }}
-      </p>
+    <div>
+      <AppSegmented
+        id="resource-view-tabs"
+        label="Pi 资源视图切换"
+        :options="tabOptions"
+        :model-value="activeTab"
+        @update:model-value="setActiveTab"
+      />
+    </div>
 
-      <p
-        v-if="runtimeReady && resourcesView.phase === 'error'"
-        role="alert"
-        class="status-notice status-notice-error"
-      >
-        {{ resourcesView.error.message }}
-      </p>
+    <ResourceListPanel
+      v-if="activeTab === 'list'"
+      :runtime-ready="runtimeReady"
+      :resources-phase="resourcesView.phase"
+      :resources-error="resourcesView.phase === 'error' ? resourcesView.error : null"
+      :resources-truncated="resourcesTruncated"
+      :previewing="previewing"
+      :preview-notice="previewNotice"
+      :skills="effectiveSkills"
+      :prompts="effectivePrompts"
+      :commands="effectiveCommands"
+    />
 
-      <template v-if="runtimeReady ? resourcesView.phase === 'ready' : previewing">
-        <details
-          v-for="group in displayGroups"
-          :key="group.key"
-          class="fold-group"
-          :open="group.key === openGroupKey"
-        >
-          <summary>
-            <span class="disclosure"></span>
-            <span>{{ group.title }}</span>
-            <span class="chip">{{ group.items.length }}</span>
-          </summary>
-          <div class="fold-group-body">
-            <p class="hint-text">{{ group.hint }}</p>
-            <p v-if="group.items.length === 0" class="hint-text">
-              {{ filtered ? '没有匹配的条目。' : group.empty }}
-            </p>
-            <ul v-else class="space-y-1.5">
-              <li
-                v-for="entry in group.items"
-                :key="`${group.key}-${entry.name}`"
-                class="list-card"
-              >
-                <div class="flex flex-wrap items-start justify-between gap-2">
-                  <p class="font-mono text-xs text-desk-ink">{{ invocation(entry) }}</p>
-                  <AppButton
-                    variant="unstyled"
-                    class="copy-button"
-                    @click="copy(`${group.key}-${entry.name}`, invocation(entry))"
-                  >
-                    {{ copyLabel(`${group.key}-${entry.name}`) }}
-                  </AppButton>
-                </div>
-                <p v-if="entry.description !== null" class="mt-0.5 break-words text-2xs">
-                  {{ entry.description }}
-                </p>
-                <p class="mt-1 flex flex-wrap items-center gap-1.5 text-2xs text-desk-muted">
-                  <span class="chip">{{ scopeLabel(entry.scope) }}</span>
-                  <span>{{ originLabel(entry) }}</span>
-                </p>
-                <p v-if="entry.path !== null" class="mt-0.5 break-all font-mono text-2xs text-desk-muted">
-                  {{ entry.path }}
-                </p>
-              </li>
-            </ul>
-          </div>
-        </details>
+    <AgentHomeSection v-else-if="activeTab === 'home'" />
 
-        <p v-if="runtimeReady && resourcesTruncated" class="status-notice">
-          清单超过展示上限，这里只显示前一部分；完整的资源加载结果以 Pi 侧为准。
-        </p>
-      </template>
-    </section>
-
-
-    <!-- 排障：默认折叠，只在真的需要时展开；正常使用时这一区不占视觉权重。 -->
-    <details class="fold-group">
-      <summary>
-        <span class="disclosure"></span>
-        <span>排障</span>
-        <span v-if="diagnosticCount > 0" class="chip">{{ diagnosticCount }}</span>
-      </summary>
-      <div class="fold-group-body">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="panel-section-title">启动诊断</h3>
-          <AppButton
-            variant="compact"
-            :disabled="!runtimeReady || diagnosticsLoading"
-            @click="resourceStore.refresh()"
-          >
-            {{ diagnosticsLoading ? '正在读取…' : '重新读取' }}
-          </AppButton>
-        </div>
-        <p v-if="diagnosticsError !== null" role="alert" class="status-notice status-notice-error">
-          {{ diagnosticsError.message }}
-        </p>
-        <p v-else-if="diagnostics.length === 0" class="hint-text">没有诊断输出。</p>
-        <div v-else class="technical-detail">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-2xs text-desk-muted">SDK 会话诊断</span>
-            <AppButton
-              variant="unstyled"
-              class="copy-button"
-              @click="copy('stderr', diagnostics.join('\n'))"
-            >
-              {{ copyLabel('stderr') }}
-            </AppButton>
-          </div>
-          <pre class="technical-detail-text">{{ diagnostics.join('\n') }}</pre>
-        </div>
-
-        <h3 class="panel-section-title">Extension 运行时错误</h3>
-        <p v-if="extensionErrors.length === 0" class="hint-text">没有 Extension 运行时错误。</p>
-        <ul v-else class="space-y-1.5">
-          <li
-            v-for="(entry, index) in extensionErrors"
-            :key="`ext-error-${index}`"
-            class="list-card"
-          >
-            <p class="break-all font-mono text-2xs">
-              {{ entry.path ?? '来源未知' }} · {{ entry.event ?? '事件未知' }}
-            </p>
-            <p class="mt-0.5 break-words text-xs text-desk-danger">{{ entry.error }}</p>
-          </li>
-        </ul>
-
-        <h3 class="panel-section-title">启动失败时的逃生入口</h3>
-        <p class="hint-text">
-          该逃生入口已随旧的 Runtime 启停一并退役，不再提供。扩展导致会话无法建立时，
-          先移除项目 <span class="font-mono">.pi/extensions</span> 或 Pi agent 目录
-          <span class="font-mono">extensions</span> 里出错的扩展，再重新打开或新建会话。
-        </p>
-      </div>
-    </details>
-
-    <!-- 运行目录与首启导入：与资源清单同页，但不参与资源读取，也不改配置文件正文。 -->
-    <AgentHomeSection />
+    <ResourceDiagnosticsPanel
+      v-else
+      :runtime-ready="runtimeReady"
+      :diagnostics-loading="diagnosticsLoading"
+      :diagnostics-error="diagnosticsError"
+      :diagnostics="diagnostics"
+      :extension-errors="extensionErrors"
+      @refresh="resourceStore.refresh()"
+    />
   </div>
 </template>
+
+<style scoped>
+.resource-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.resource-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.resource-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-desk-line);
+  background: var(--color-desk-surface);
+  padding: 0.2rem 0.65rem;
+  font-size: var(--text-2xs);
+  font-weight: 500;
+  color: var(--color-desk-muted);
+}
+
+.resource-status-pill.is-live {
+  border-color: color-mix(in srgb, var(--color-desk-success) 35%, transparent);
+  background: var(--color-desk-success-soft);
+  color: var(--color-desk-success);
+}
+
+.resource-status-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: var(--color-desk-muted);
+}
+
+.resource-status-pill.is-live .resource-status-dot {
+  background: var(--color-desk-success);
+}
+</style>

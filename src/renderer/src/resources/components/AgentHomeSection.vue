@@ -64,13 +64,13 @@ onMounted(() => { void refresh() })
     <p v-else-if="error !== null" role="alert" class="status-notice status-notice-error">{{ error }}</p>
 
     <template v-if="snapshot !== null">
-      <div class="settings-row">
+      <div class="agent-home-kv">
         <span class="text-sm font-medium">产品运行目录（桌面读写）</span>
-        <p class="break-all text-2xs text-desk-muted">{{ snapshot.productDir }}</p>
+        <p class="break-all font-mono text-2xs text-desk-muted">{{ snapshot.productDir }}</p>
       </div>
-      <div class="settings-row">
+      <div class="agent-home-kv">
         <span class="text-sm font-medium">共享目录（只读规则与技能）</span>
-        <p class="break-all text-2xs text-desk-muted">
+        <p class="break-all font-mono text-2xs text-desk-muted">
           {{ snapshot.sharedDir }}
           <template v-if="!snapshot.sharedDirExists">（当前不存在）</template>
         </p>
@@ -83,17 +83,17 @@ onMounted(() => { void refresh() })
         已由 <code>PI_CODING_AGENT_DIR</code> 指定目录：产品与 CLI 暂时共用同一份配置，导入与隔离都不生效。
       </p>
 
-      <h3 class="panel-section-title">从 Pi 全局目录导入</h3>
-      <p class="max-w-prose text-xs leading-5 text-desk-muted">
-        登录凭据不复制，导入后需在桌面重新登录一次。
-      </p>
-
-      <div class="settings-row">
-        <span class="text-sm font-medium">导入状态</span>
-        <p class="text-2xs text-desk-muted">{{ stateLabels[snapshot.imported.state] }}</p>
+      <div class="agent-home-kv">
+        <span class="text-sm font-medium">Pi 全局目录导入</span>
+        <p class="text-2xs text-desk-muted">
+          当前状态：{{ stateLabels[snapshot.imported.state] }}（登录凭据不复制，导入后需重新登录）
+        </p>
       </div>
 
-      <ul v-if="snapshot.imported.items.length > 0" class="space-y-1">
+      <ul
+        v-if="snapshot.imported.items.length > 0 && (failedItems.length > 0 || feedback !== null)"
+        class="space-y-1"
+      >
         <li
           v-for="item in snapshot.imported.items"
           :key="item.id"
@@ -117,13 +117,13 @@ onMounted(() => { void refresh() })
       </p>
       <p v-if="feedback !== null" role="status" class="text-2xs text-desk-muted">{{ feedback }}</p>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <AppButton
           variant="primary"
           :disabled="busy || snapshot.explicitDirectory"
           @click="importNow"
         >
-          {{ busy ? '导入中…' : '重新导入' }}
+          {{ busy ? '导入中…' : (snapshot.imported.state === 'idle' || snapshot.imported.state === 'skipped' ? '从 Pi 全局目录导入' : '重新导入') }}
         </AppButton>
         <p v-if="snapshot.explicitDirectory" class="text-2xs text-desk-muted">
           目录被显式指定时不需要导入。
@@ -132,3 +132,13 @@ onMounted(() => { void refresh() })
     </template>
   </section>
 </template>
+
+<style scoped>
+.agent-home-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-top: 1px solid var(--color-desk-line);
+  padding-top: 1rem;
+}
+</style>

@@ -27,7 +27,9 @@
 | `src/renderer/src/resources/services/mcp-server-form.ts` | 预设与手动配置回填、命令参数拆分、校验及请求转换 |
 | `src/renderer/src/resources/services/mcp-json-import.ts` | 解析 JSON，识别不支持的字段、无效配置与名称冲突 |
 | `src/renderer/src/resources/services/mcp-server-display.ts` | 按会话与配置判定状态和动作，构造可展示、可搜索的字段 |
-| `src/renderer/src/resources/components/ResourceView.vue` | 资源分组、Pi 运行目录与会话诊断 |
+| `src/renderer/src/resources/components/ResourceView.vue` | 资源页头、运行态指示与分段视图切换 |
+| `src/renderer/src/resources/components/ResourceListPanel.vue` | 资源清单筛选、双栏列表与详情检视 |
+| `src/renderer/src/resources/components/ResourceDiagnosticsPanel.vue` | Extension 错误与启动诊断展示 |
 | `src/renderer/src/resources/components/McpServersSection.vue` | 独立 MCP 服务器分节、状态统计、筛选、滚动定位与保存反馈 |
 | `src/renderer/src/resources/components/McpServerEditor.vue` | 统一预设、手动配置和 JSON 导入入口，管理表单草稿与保存前检查 |
 | `src/renderer/src/resources/components/McpJsonImport.vue` | 逐条选择与修正配置，展示写入进度、停止和重试入口 |
