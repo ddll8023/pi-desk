@@ -156,7 +156,7 @@
 | `scripts/start-dev.cmd` | 对应平台的开发启动包装 |
 | `scripts/start-dev.command` | macOS 开发启动包装，可在 Finder 双击运行 |
 | `scripts/package-win.cmd` | 对应平台的便携出包包装 |
-| `scripts/package-mac.command` | macOS 便携出包包装，可在 Finder 双击运行 |
+| `scripts/mac打包.command` | macOS 便携出包包装，可在 Finder 双击运行 |
 | `scripts/package-portable.mjs` | 按主机平台／架构调用打包器，准备镜像默认值及 PTY 助手权限 |
 | `scripts/ensure-environment.mjs` | 开发启动与出包前的幂等预检：npm 依赖与 Electron 二进制，缺哪项补哪项，失败即停 |
 | `scripts/stage-agent-resources.mjs` | 将 `resources/agent/` 原样暂存到宿主产物旁并生成内容指纹清单 |
