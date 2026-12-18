@@ -21,6 +21,8 @@ const props = defineProps<{
   readonly providers: readonly ModelProviderChoice[]
   readonly currentModel: ModelIdentity | null
   readonly hasActiveSession: boolean
+  /** 可用模型清单的读取错误；清单读不到时不再把已选模型显示成“当前不可用”。 */
+  readonly modelsError?: string | null
 }>()
 
 const sessionStore = useSessionStore()
@@ -171,6 +173,7 @@ onMounted(() => { void loadPreference() })
           :model-value="defaultModel"
           :models="models"
           :providers="providers"
+          :models-error="modelsError ?? null"
           inherit-label="跟随当前会话模型"
           :resolved-model="currentModel"
           :disabled="loading || saving || !loaded"

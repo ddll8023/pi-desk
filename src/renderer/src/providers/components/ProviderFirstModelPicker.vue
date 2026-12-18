@@ -23,10 +23,13 @@ const props = withDefaults(defineProps<{
   readonly disabled?: boolean
   readonly loading?: boolean
   readonly error?: string | null
+  /** 可用模型清单自身的读取错误；有值时不再把已选模型误报为“当前不可用”。 */
+  readonly modelsError?: string | null
 }>(), {
   disabled: false,
   loading: false,
-  error: null
+  error: null,
+  modelsError: null
 })
 
 const emit = defineEmits<{
@@ -34,6 +37,7 @@ const emit = defineEmits<{
 }>()
 
 const providerSearchId = useId()
+const modelsErrorId = useId()
 const providerQuery = ref('')
 const modelQuery = ref('')
 const selectedProviderId = ref('')
@@ -69,7 +73,12 @@ const resolvedModel = computed(() => props.resolvedModel === null ? null : props
 const triggerLabel = computed(() => {
   if (props.loading) return '正在读取模型…'
   if (selectedModel.value !== null) return `${selectedModel.value.provider} / ${selectedModel.value.name ?? selectedModel.value.id}`
-  if (props.modelValue !== null) return `${props.modelValue.provider} / ${props.modelValue.modelId}（当前不可用）`
+  if (props.modelValue !== null) {
+    // 清单读取失败时已选模型无法比对，直接说明清单错误，避免误报该模型不可用。
+    return props.modelsError !== null
+      ? '模型清单读取失败'
+      : `${props.modelValue.provider} / ${props.modelValue.modelId}（当前不可用）`
+  }
   return props.inheritLabel
 })
 const visibleProviders = computed(() => {
@@ -152,11 +161,14 @@ onUnmounted(() => {
       class="provider-first-picker__trigger"
       :disabled="disabled || loading"
       :aria-expanded="open"
+      :aria-describedby="modelsError !== null ? modelsErrorId : undefined"
       @click="togglePicker"
     >
       <span class="provider-first-picker__trigger-text">{{ triggerLabel }}</span>
       <span class="provider-first-picker__chevron" aria-hidden="true">⌄</span>
     </button>
+    <!-- 常驻读屏文本：错误只在按钮处播报一次，浮层内不作为第二个 alert 重复朗读。 -->
+    <span v-if="modelsError !== null" :id="modelsErrorId" class="sr-only">{{ modelsError }}</span>
   </div>
 
   <Teleport to="body">
@@ -176,6 +188,7 @@ onUnmounted(() => {
         <button type="button" class="provider-first-picker__close" aria-label="关闭模型选择" @click="closePicker()">×</button>
       </div>
       <p v-if="error !== null" role="alert" class="provider-first-picker__error">{{ error }}</p>
+      <p v-if="modelsError !== null" class="provider-first-picker__error">{{ modelsError }}</p>
 
       <button type="button" class="provider-first-picker__inherit" @click="chooseInherited">
         <span><strong>{{ inheritLabel }}</strong><small>{{ resolvedLabel }}</small></span>

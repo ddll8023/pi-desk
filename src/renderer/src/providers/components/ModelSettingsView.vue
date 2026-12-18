@@ -100,6 +100,14 @@ const catalogModels = computed(() => [...modelsByProvider.value.values()].flat()
 function isRuntimeCandidate(model: ModelSummary): boolean {
   return availableModels.value.some(candidate => candidate.provider === model.provider && candidate.id === model.id)
 }
+
+/** 能力列：运行时清单读取失败或尚未就绪时先说明清单状态，仅清单就绪且非候选时显示“已配置”。 */
+function modelCapabilityLabel(model: ModelSummary): string {
+  if (availableModelsError.value !== null) return '清单读取失败'
+  if (!isRuntimeCandidate(model) && availableModelsPending.value) return '读取中'
+  if (!isRuntimeCandidate(model)) return '已配置'
+  return model.imageInput === true ? '图片输入' : model.imageInput === false ? '文本' : '能力未知'
+}
 const customProviderById = computed<ReadonlyMap<string, ModelsConfigProvider>>(() => (
   new Map(customProviders.value.map(provider => [provider.id, provider]))
 ))
@@ -328,9 +336,41 @@ const configLoadError = computed(() => configView.value.phase === 'error' ? conf
 const showingPreviousConfig = computed(() => displaySnapshot.value !== null
   && (configLoading.value || configLoadError.value !== null || parseError.value !== null))
 const configActionError = computed(() => actionError.value?.message ?? null)
-const catalogLoading = computed(() => runtimeStore.capabilitiesView.phase === 'loading' || runtimeStore.capabilitiesView.phase === 'idle')
-const catalogError = computed(() => runtimeStore.capabilitiesView.phase === 'error'
-  ? runtimeStore.capabilitiesView.error.message : null)
+/** 可用模型清单是否仍在读取：未就绪看预读；就绪看会话能力，代际不符也按读取中处理。 */
+const availableModelsPending = computed(() => {
+  const view = runtimeView.value
+  if (view.phase !== 'ready') {
+    const phase = runtimeStore.modelPreviewView.phase
+    return phase === 'loading' || phase === 'idle'
+  }
+  const capabilities = runtimeStore.capabilitiesView
+  return capabilities.phase === 'loading' || capabilities.phase === 'idle'
+    || (capabilities.phase === 'ready' && capabilities.data.runtimeId !== view.snapshot.runtimeId)
+})
+const catalogLoading = computed(() => availableModelsPending.value)
+/** 可用模型清单的读取错误：就绪取自会话能力，未就绪取自启动前预读；不含默认模型字段错误。 */
+const availableModelsError = computed<string | null>(() => {
+  if (runtimeView.value.phase === 'ready') {
+    const view = runtimeStore.capabilitiesView
+    if (view.phase === 'error') return view.error.message
+    return view.phase === 'ready' ? view.data.modelsError : null
+  }
+  const preview = runtimeStore.modelPreviewView
+  if (preview.phase === 'error') return preview.error.message
+  return preview.phase === 'ready' ? preview.data.modelsError : null
+})
+/** 模型目录相关错误各自列出，让清单错误与默认模型错误可以同时展示。 */
+const catalogErrors = computed<readonly { readonly key: 'models' | 'default'; readonly message: string }[]>(() => {
+  const errors: { key: 'models' | 'default'; message: string }[] = []
+  if (availableModelsError.value !== null) errors.push({ key: 'models', message: availableModelsError.value })
+  if (runtimeView.value.phase !== 'ready') {
+    const preview = runtimeStore.modelPreviewView
+    if (preview.phase === 'ready' && preview.data.defaultModelError !== null) {
+      errors.push({ key: 'default', message: preview.data.defaultModelError })
+    }
+  }
+  return errors
+})
 const authErrors = computed(() => {
   const entries: { readonly key: string; readonly error: AuthError }[] = []
   if (statusView.value.phase === 'error') entries.push({ key: 'status', error: statusView.value.error })
@@ -490,7 +530,9 @@ function refreshAll(): void {
   notice.value = null
   void modelsConfigStore.refresh()
   void authStore.refresh()
-  void runtimeStore.refreshModelPreview(true)
+  // 就绪态的清单来自会话能力，预读在非预读阶段直接返回，需按当前阶段选择刷新入口。
+  if (runtimeView.value.phase === 'ready') void runtimeStore.refreshCapabilities()
+  else void runtimeStore.refreshModelPreview(true)
 }
 
 /** 自定义端点先导入草稿；内置目录交给 Pi 刷新。 */
@@ -619,9 +661,10 @@ onUnmounted(() => authStore.dispose())
       :providers="subagentProviderChoices"
       :current-model="currentSessionModel"
       :has-active-session="hasActiveSession"
+      :models-error="availableModelsError"
     />
     <p v-if="snapshot?.truncated === true" class="status-notice status-notice-warn">条目过多，这里只展示了一部分；其余条目仍保留在文件里。</p>
-    <p v-if="catalogError !== null" role="alert" class="status-notice status-notice-error">{{ catalogError }}</p>
+    <p v-for="item in catalogErrors" :key="item.key" role="alert" class="status-notice status-notice-error">{{ item.message }}</p>
 
     <div class="model-settings__workbench">
       <aside class="model-settings__providers" aria-label="供应商列表" :aria-busy="statusView.phase === 'loading'">
@@ -680,7 +723,7 @@ onUnmounted(() => authStore.dispose())
             <li v-for="model in displayFilteredModelRows" :key="modelRowKey(model)" :data-model-row="modelRowKey(model)" class="model-settings__model-row">
               <button type="button" class="model-settings__model-select" aria-haspopup="dialog" :aria-label="`打开 ${model.name ?? model.id} 的模型设置`" @click="openModelSettings(model)">
                 <span class="model-settings__model-identity"><strong>{{ model.name ?? model.id }}</strong><code>{{ model.id }}</code></span>
-                <span class="model-settings__model-capability">{{ !isRuntimeCandidate(model) ? '已配置' : model.imageInput === true ? '图片输入' : model.imageInput === false ? '文本' : '能力未知' }}</span>
+                <span class="model-settings__model-capability">{{ modelCapabilityLabel(model) }}</span>
                 <span class="model-settings__model-context">{{ model.contextWindow === null ? '—' : `${Math.round(model.contextWindow / 1000)}K` }}</span>
               </button>
               <button type="button" role="switch" class="model-settings__visibility-switch" :class="{ 'is-on': !isHidden(model) }" :aria-checked="!isHidden(model)" :aria-label="`${isHidden(model) ? '在对话页显示' : '从对话页隐藏'} ${model.name ?? model.id}`" :disabled="!canToggle" @click="toggleModelVisibility(model)"><span aria-hidden="true" /></button>

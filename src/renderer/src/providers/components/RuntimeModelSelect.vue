@@ -1,5 +1,5 @@
 <!-- 输入坞内的模型胶囊：普通空标签与 `/new` 草稿使用模型目录预读，不把旧实例的模型用作新会话模型；未选项目时预读全局目录。
-     草稿选择只用于首发，绑定后仍可更正尚未发送的首发选择；通常切换只作用于当前会话，只有候选项里的「设为默认」才写 Pi 默认模型（settings.json）。候选项排除设置中隐藏的模型。
+     草稿选择只用于首发并以「待应用」展示，绑定后仍可更正尚未发送的首发选择；历史阅读态没有可操作 Runtime，点击模型会先激活该会话、就绪后按所选模型切换，未就绪期间保留待应用状态。通常切换只作用于当前会话，只有候选项里的「设为默认」才写 Pi 默认模型（settings.json）。候选项排除设置中隐藏的模型。
      新会话草稿在平台与插件可用时附加 Antigravity 分组，展示真实发现的模型或未就绪状态，不静默切回 Pi。 -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
@@ -66,6 +66,26 @@ const ready = computed(() => !props.newConversation && view.value.phase === 'rea
 const canPrepare = computed(() => (
   props.newConversation || view.value.phase === 'idle' || view.value.phase === 'closed' || view.value.phase === 'failed'
 ))
+/** 正在阅读会话历史（日志占位，未绑定可操作 Runtime）：点击模型需要先激活该会话。 */
+const readingHistory = computed(() => runtimeStore.logSessionId !== null)
+
+/** 阅读态点击后待切换的身份；会话激活到就绪时按该身份切换，不让选择只停在界面上。 */
+type PendingSwitch = {
+  readonly provider: string
+  readonly modelId: string
+  readonly sessionId: string
+  readonly projectPath: string
+  readonly tabKey: string
+}
+const pendingSwitch = ref<PendingSwitch | null>(null)
+let pendingTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 取消等待会话就绪的兜底计时。 */
+function clearPendingTimer(): void {
+  if (pendingTimer === null) return
+  clearTimeout(pendingTimer)
+  pendingTimer = null
+}
 const info = computed(() => ready.value && view.value.phase === 'ready' ? view.value.snapshot.info : null)
 const preview = computed(() => canPrepare.value && modelPreviewView.value.phase === 'ready'
   && modelPreviewView.value.data.projectPath === (projectStore.currentProject?.path ?? null)
@@ -129,6 +149,21 @@ const currentLabel = computed(() => {
       return agyModels.value.find(model => model.id === selectedModel.modelId)?.name ?? selectedModel.modelId
     }
     return agyStatusLabel(agyAvailability.value?.status)
+  }
+  const pending = pendingSwitch.value
+  if (pending !== null) {
+    const name = models.value.find(model => model.provider === pending.provider && model.id === pending.modelId)?.name ?? pending.modelId
+    return `待应用：${name} · 当前：历史记录`
+  }
+  if (!ready.value && !readingHistory.value) {
+    const draft = sessionViewStore.currentFirstSelection?.model
+    if (draft !== undefined && draft !== null) {
+      const draftName = models.value.find(model => model.provider === draft.provider && model.id === draft.modelId)?.name ?? draft.modelId
+      const fallback = piDefaultModel.value ?? preview.value?.defaultModel ?? null
+      const fallbackName = fallback === null ? '未选择模型'
+        : models.value.find(model => model.provider === fallback.provider && model.id === fallback.modelId)?.name ?? fallback.modelId
+      return `待应用：${draftName} · 当前：${fallbackName}`
+    }
   }
   if (!props.newConversation && view.value.phase === 'starting') {
     // 与状态胶囊、空态、输入坞同一份阶段映射。
@@ -316,6 +351,7 @@ const busy = computed(() => props.resetting || (props.newConversation && agyLoad
 /**
  * 模型选择按当前对话的实际绑定状态决定写入目标：
  * 未绑定的普通空标签与原位新草稿只记录首发选择；
+ * 历史阅读态先记住待切换模型并经会话打开链激活该会话，就绪后按该身份切换，激活超时或失败保留待应用状态并提示；
  * 已绑定时切换当前会话模型，也可更正保留的首发选择；
  * 另设全局默认只走候选项的次级动作（见 chooseDefaultModel）。
  * 反馈以实际结果为准，不在请求提交时宣告切换成功。
@@ -345,6 +381,22 @@ async function chooseModel(value: string): Promise<void> {
   const model = models.value.find(candidate => modelKey(candidate.provider, candidate.id) === value)
   if (model === undefined) return
   const selection = { provider: model.provider, modelId: model.id }
+  if (readingHistory.value) {
+    const sessionId = runtimeStore.logSessionId
+    const projectPath = projectStore.currentProject?.path ?? null
+    const tabKey = workspaceTabsStore.activeTab
+    if (sessionId === null || projectPath === null || tabKey === null) return
+    pendingSwitch.value = { ...selection, sessionId, projectPath, tabKey }
+    showNotice('success', '正在打开会话以切换模型…')
+    clearPendingTimer()
+    pendingTimer = setTimeout(() => {
+      if (pendingSwitch.value === null) return
+      pendingSwitch.value = null
+      showNotice('error', '会话未能就绪，模型切换未生效。')
+    }, 15_000)
+    void sessionStore.open(sessionId, false, projectPath, tabKey, 'execute')
+    return
+  }
   if (ready.value) {
     // 首发失败后允许用户更正选择；不能让重试重新应用已被替换的模型。
     if (sessionViewStore.currentFirstSelection !== null) sessionViewStore.updateFirstSelection({ runtime: 'pi', model: selection })
@@ -390,8 +442,24 @@ function showNotice(kind: 'success' | 'error', text: string): void {
   }, kind === 'success' ? 2500 : 6000)
 }
 
+/** 阅读态发起的切换：会话激活后按记录身份切换，避免只记录不生效。 */
+watch(() => {
+  const current = view.value
+  return [current.phase, current.phase === 'ready' ? current.snapshot.info?.sessionId : null] as const
+}, ([phase, sessionId]) => {
+  const pending = pendingSwitch.value
+  if (pending === null || phase !== 'ready' || sessionId !== pending.sessionId) return
+  if (workspaceTabsStore.activeTab !== pending.tabKey) return
+  clearPendingTimer()
+  pendingSwitch.value = null
+  void runtimeStore.switchModel(pending.provider, pending.modelId).then(() => {
+    if (modelSwitchView.value.phase === 'error') showNotice('error', `模型切换失败：${modelSwitchView.value.error.message}`)
+  })
+})
+
 onUnmounted(() => {
   if (noticeTimer !== null) clearTimeout(noticeTimer)
+  clearPendingTimer()
 })
 
 /** 手动刷新绕过预读缓存，并重新读取 Pi 默认模型与 Antigravity 就绪状态以解除读写失败状态。 */

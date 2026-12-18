@@ -42,7 +42,7 @@ import type {
   ProjectionBatch, ProjectionSnapshot, PromptDisposition, ResourceIssue, RuntimeDiagnostics, SessionActivity, SessionUsage, SubAgentUsageTotals, HistoryData, HistoryPage, HistoryQuery,
   ThinkingLevel
 } from '../shared/runtime-api'
-import { isreadAvailableThinkingLevels } from '../shared/runtime-api'
+import { readAvailableThinkingLevels } from '../shared/runtime-api'
 import { parseSubAgentView } from '../shared/sub-agent-view'
 import { readMcpSessionConfig } from '../shared-process/mcp-session-config'
 import type { McpSessionConfig } from '../shared-process/mcp-session-config'
