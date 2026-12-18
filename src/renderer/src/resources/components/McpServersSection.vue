@@ -1,6 +1,6 @@
 <!-- MCP 服务器管理：保留列表位置与筛选，添加与编辑统一交给 McpServerEditor。 -->
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import ServerRow from './McpServerRow.vue'
 import { serverDisplay, type ServerAction, type ServerDisplay } from '../services/mcp-server-display'
 import AlertDialog from '../../ui/AlertDialog.vue'
@@ -57,20 +57,10 @@ const configError = computed(() => (
   resourceStore.mcpConfigView.phase === 'error' ? resourceStore.mcpConfigView.error : null
 ))
 const mutateError = computed(() => resourceStore.mcpMutateError)
-const inspectError = computed(() => (
-  resourceStore.mcpInspectView.phase === 'error' ? resourceStore.mcpInspectView.error : null
-))
-const inspectData = computed(() => (
-  resourceStore.mcpInspectView.phase === 'ready' ? resourceStore.mcpInspectView.data : null
-))
-const inspecting = computed(() => resourceStore.mcpInspectView.phase === 'inspecting')
 
 const filter = ref('all')
 const categoriesOpen = ref(false)
-const displayRows = computed(() => {
-  const sources = resourceStore.mcpConfigSources
-  return resourceStore.mcpServers.map(row => serverDisplay(row, resourceStore, sources.get(row.name) === row.source))
-})
+const displayRows = computed(() => resourceStore.mcpServers.map(row => serverDisplay(row, resourceStore)))
 const matching = computed(() => {
   const keyword = query.value.trim().toLowerCase()
   return displayRows.value.filter(item => (!keyword || item.search.includes(keyword))
@@ -113,24 +103,14 @@ function dispatch(name: string, action: ServerAction): void {
   if (!row) return
   if (action === 'edit') openEdit(row)
   else if (action === 'remove') removeTarget.value = name
-  else if (action === 'check') {
-    if (expandedName.value !== name) void expand(name)
-    void resourceStore.checkSavedServer(row)
-  } else if (action === 'cancel') void resourceStore.cancelDraftCheck()
   else if (action === 'refresh') void resourceStore.requestMcpStatus()
-  else if (action === 'migrate-github') void resourceStore.migrateLegacyGithubServer(row)
-  else if (action !== 'tools') {
+  else {
     if (expandedName.value !== name) void expand(name)
     void resourceStore.runMcpServerCommand(action, name)
   }
 }
 
-function cancelRowCheck(): void {
-  if (resourceStore.checkingServer) resourceStore.clearDraftCheck()
-}
-onBeforeUnmount(cancelRowCheck)
-
-/** 草稿认证提示不是会话状态；只有用户点击后才进入原有的会话准备与授权流程。 */
+/** 保存反馈不是会话状态；只有用户点击后才进入原有的会话准备与授权流程。 */
 const saveFeedback = computed(() => {
   const saved = resourceStore.savedMcp
   if (!saved) return null
@@ -173,8 +153,7 @@ function runSavedAction(): void {
 
 const mcpCommandBlocked = computed(() => mcpWriteBlocked.value || resourceStore.mcpView.phase === 'requesting')
 const mcpWriteBlocked = computed(() => resourceStore.mcpActionBusy || resourceStore.mcpCommandView.phase === 'uncertain'
-  || resourceStore.mcpMutateAction !== null || resourceStore.draftBusy)
-const checkingBlocked = computed(() => mcpWriteBlocked.value || inspecting.value)
+  || resourceStore.mcpMutateAction !== null)
 
 watch([() => props.active, () => resourceStore.mcpBinding], ([active]) => {
   if (active && !resourceStore.mcpActionBusy) void resourceStore.requestMcpStatus()
@@ -199,12 +178,6 @@ const showCategoryBar = computed(() => filterCategories.value.length > 1 || cate
 
 function toggleExpanded(name: string): void {
   expandedName.value = expandedName.value === name ? null : name
-}
-
-
-function onInspectClick(): void {
-  if (inspecting.value) void resourceStore.cancelInspection()
-  else void resourceStore.inspectServers()
 }
 
 const editorOpen = ref(false)
@@ -275,7 +248,6 @@ watch(() => resourceStore.mcpServers, async () => {
 // 弹窗通过 Teleport 挂在页面之外，隐藏分节时也必须解除背景锁。
 watch(() => props.active, active => {
   if (!active) {
-    cancelRowCheck()
     closeEditor()
     removeTarget.value = null
   }
@@ -305,7 +277,7 @@ watch(() => props.active, active => {
         v-model="query"
         class="text-control mcp-search"
         type="search"
-        placeholder="搜索服务器、命令或已取得的工具名称"
+        placeholder="搜索服务器名称或连接目标"
         aria-label="过滤 MCP 服务器"
       >
       <AppSegmented
@@ -319,10 +291,6 @@ watch(() => props.active, active => {
       <span v-if="resourceStore.mcpMutateAction !== null" class="hint-text">正在写入…</span>
     </div>
 
-    <div v-if="resourceStore.checkingServer && !visible.some(item => item.checking)" class="mcp-toolbar" role="status">
-      正在检查 {{ resourceStore.checkingServer }}
-      <AppButton variant="compact" @click="resourceStore.cancelDraftCheck()">取消检查</AppButton>
-    </div>
     <div class="mcp-cats" role="group" aria-label="按连接状态筛选">
       <button v-for="option in counts" :key="option.id" class="mcp-cat" type="button"
         :aria-pressed="filter === option.id" :class="{ 'is-on': filter === option.id }" @click="filter = option.id">
@@ -330,9 +298,6 @@ watch(() => props.active, active => {
       </button>
       <AppButton v-if="showCategoryBar" variant="compact" :aria-expanded="categoriesOpen" @click="categoriesOpen = !categoriesOpen">
         {{ CATEGORIES.find(item => item.id === categoryFilter)?.label ?? '分类' }}
-      </AppButton>
-      <AppButton class="ml-auto" variant="compact" :disabled="resourceStore.draftBusy || resourceStore.mcpMutateAction !== null" @click="onInspectClick">
-        {{ inspecting ? '取消检查' : inspectError ? '重试全部检查' : '检查全部' }}
       </AppButton>
     </div>
     <div v-if="showCategoryBar && categoriesOpen" class="mcp-cats" role="group" aria-label="按分类筛选">
@@ -364,19 +329,13 @@ watch(() => props.active, active => {
     <p v-if="mutateError !== null" role="alert" class="status-notice status-notice-error">
       配置写入失败，请检查配置内容和文件权限。
     </p>
-    <p v-if="inspectError !== null" role="alert" class="status-notice status-notice-error">
-      {{ inspectError.code === 'RUNTIME_TIMEOUT' ? '连接检查超时。' : '连接检查未完成，请重试。' }}
-    </p>
 
     <p v-if="resourceStore.mcpAdapterConflict" role="status" class="status-notice status-notice-error">
       pi-mcp-adapter 接管了当前会话的 /mcp 命令，无法使用内置登录和重连。请停用该扩展、启用内置 MCP 后重新加载会话。
     </p>
-    <p v-if="inspectData" role="status" class="hint-text">
-      全量检查：{{ inspectData.servers.filter(item => item.enabled && item.state === 'connected').length }} / {{ inspectData.servers.filter(item => item.enabled).length }} 已连接，结果不代表当前会话。
-    </p>
     <div v-if="visible.length" class="server-list">
       <ServerRow v-for="item in visible" :key="item.name" :item="item" :expanded="expandedName === item.name"
-        :active="active" :blocked="mcpWriteBlocked" :command-blocked="mcpCommandBlocked" :checking-blocked="checkingBlocked"
+        :active="active" :blocked="mcpWriteBlocked" :command-blocked="mcpCommandBlocked"
         @expand="expand(item.name)" @toggle="toggle(item.name)" @action="dispatch(item.name, $event)" />
     </div>
     <div v-else-if="!configError" class="empty">
@@ -402,12 +361,6 @@ watch(() => props.active, active => {
         <p v-else-if="!resourceStore.mcpSessionAvailable" class="hint-text">请打开当前项目的会话。</p>
       </div>
       <p v-if="resourceStore.mcpSessionServers" class="hint-text">已识别 {{ resourceStore.mcpSessionServers.size }} 个会话服务器，逐项状态见列表。</p>
-    </details>
-
-    <details v-if="inspectData !== null && (inspectData.note !== null || inspectData.configErrors.length > 0)" class="technical-detail">
-      <summary class="text-2xs text-desk-muted">探测说明</summary>
-      <p v-if="inspectData.note" class="hint-text">独立检查与当前会话的项目配置范围可能不同。</p>
-      <p v-if="inspectData.configErrors.length" class="hint-text">发现 {{ inspectData.configErrors.length }} 条配置错误，请检查 mcp.json。</p>
     </details>
 
     <McpServerEditor v-if="editorOpen" :row="editingRow" @close="closeEditor" @added="locateAdded" />

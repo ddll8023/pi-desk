@@ -137,46 +137,6 @@ export type McpStatusResult =
   | { readonly ok: false; readonly error: RuntimeError }
 
 /**
- * 官方 MCP 报告的桌面投影。全量检查跨进程返回前按配置来源过滤工具及覆盖表，
- * 清空传输摘要并将错误转为分类提示。探测状态不代表当前会话状态。
- */
-export interface McpServerReport {
-  readonly name: string
-  readonly scope: string
-  /** 定义该服务器的配置文件路径。 */
-  readonly source: string
-  /** 项目级覆盖的来源路径；无覆盖为 null。 */
-  readonly override: string | null
-  readonly enabled: boolean
-  readonly exposure: string
-  /** 仅在主进程解析阶段包含 CLI 传输摘要；全量检查返回页面时为空字符串。 */
-  readonly transport: string
-  readonly state: string
-  readonly tools: readonly string[]
-  /** 全量检查仅保留可展示工具的暴露策略；无覆盖时为 null，过滤后可为空对象。 */
-  readonly toolExposure: Readonly<Record<string, string>> | null
-  /** 该服务器是否提供资源；官方 CLI 只报告有无，不报告资源与模板数量。 */
-  readonly hasResources: boolean
-  /** 全量检查返回安全分类提示，无错误时为 null。 */
-  readonly error: string | null
-}
-
-/**
- * 全量检查使用独立连接，不修改服务器配置。configErrors 以固定提示保留错误项数，
- * note 只提示检查范围差异；inspectedAt 是桌面生成报告的时间（纪元毫秒）。
- */
-export interface McpInspection {
-  readonly servers: readonly McpServerReport[]
-  readonly configErrors: readonly string[]
-  readonly note: string | null
-  readonly inspectedAt: number
-}
-
-export type McpInspectionResult =
-  | { readonly ok: true; readonly data: McpInspection }
-  | { readonly ok: false; readonly error: RuntimeError }
-
-/**
  * Pi 的 mcp.json 里配置的一条 MCP 服务器，只来自配置文件的浅层读取。
  * `enabled` 缺省视为启用；`transport` 是配置文本的摘要（不解析 `${VAR}`、不推断 exposure 默认值）；
  * `scope` 为 `global`（`<agent-dir>/mcp.json`）或 `project`（`<项目>/.pi/mcp.json`）。
@@ -205,7 +165,7 @@ export interface McpConfigServer {
   readonly authReadOnly: boolean
   /** 显式配置或从 Bearer 请求头提取的变量名。 */
   readonly bearerTokenEnvVar: string | null
-  /** 配置里显式写出的说明文本；未写为 null，不从模板或探测结果补。 */
+  /** 配置里显式写出的说明文本；未写为 null，不从模板补。 */
   readonly description: string | null
   /** 配置里显式写出的 exposure；未写为 null（Pi 的默认值由 Pi 决定，这里不推断）。 */
   readonly exposure: string | null
@@ -227,11 +187,6 @@ export interface McpConfigListing {
 
 export type McpConfigResult =
   | { readonly ok: true; readonly data: McpConfigListing }
-  | { readonly ok: false; readonly error: RuntimeError }
-
-/** aborted 表示是否向匹配的探测发出中止请求；无任务或标识不匹配时为 false，不表示进程退出。 */
-export type McpInspectAbortResult =
-  | { readonly ok: true; readonly data: { readonly aborted: boolean } }
   | { readonly ok: false; readonly error: RuntimeError }
 
 /** 内置模板的分组；与 Pi 无关，只用于界面归类。 */
@@ -292,26 +247,6 @@ export function isMcpHttpAuth(headers: unknown, bearer: unknown, oauth: unknown)
   return oauth === null || (auth.length === 0 && bearer === null && isMcpOAuth(oauth))
 }
 
-/** 草稿检查沿用添加请求；标识用于防止过期取消误杀下一次检查。 */
-export interface McpDraftRequest {
-  readonly id: string
-  readonly server: McpAddRequest
-}
-
-const draftStates = ['connected', 'needs-auth', 'invalid', 'missing-env', 'missing-command',
-  'missing-directory', 'unauthorized', 'forbidden', 'timeout', 'exited', 'failed'] as const
-
-export interface McpDraftReport {
-  readonly state: typeof draftStates[number]
-  readonly elapsedMs: number
-  readonly tools: readonly string[]
-  readonly message: string
-}
-
-export type McpDraftResult =
-  | { readonly ok: true; readonly data: McpDraftReport }
-  | { readonly ok: false; readonly error: RuntimeError }
-
 /** 表单、导入和 IPC 共用地址边界，不允许在 URL 内嵌认证信息。 */
 export function isMcpHttpUrl(value: unknown): value is string {
   if (typeof value !== 'string' || !/^https?:\/\/[^/\\?#\s]/i.test(value) || /[\s\\]/.test(value)) return false
@@ -321,21 +256,7 @@ export function isMcpHttpUrl(value: unknown): value is string {
   } catch { return false }
 }
 
-export function isMcpDraftRequest(value: unknown): value is McpDraftRequest {
-  return isRecord(value) && typeof value.id === 'string' && /^[a-f0-9-]{36}$/i.test(value.id)
-    && isMcpAddRequest(value.server)
-}
-
-export function isMcpDraftResult(value: unknown): value is McpDraftResult {
-  if (!isRecord(value)) return false
-  if (value.ok !== true) return isRuntimeErrorResult(value)
-  const data = value.data
-  return isRecord(data) && draftStates.some(state => state === data.state)
-    && typeof data.message === 'string' && isStringArray(data.tools)
-    && typeof data.elapsedMs === 'number' && Number.isSafeInteger(data.elapsedMs) && data.elapsedMs >= 0
-}
-
-/** 新增、编辑及草稿检查共用的配置载荷。连接字段供 Pi 使用，createOnly 仅控制桌面写入。 */
+/** 新增与编辑共用的配置载荷。连接字段供 Pi 使用，createOnly 仅控制桌面写入。 */
 export interface McpAddRequest {
   /** true 只新增，false 只编辑；未指定时按同名条目是否存在决定。 */
   readonly createOnly?: boolean
@@ -1136,43 +1057,6 @@ function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
 }
 
-function isToolExposure(value: unknown): value is Record<string, string> {
-  if (!isRecord(value)) return false
-  return Object.values(value).every((item) => typeof item === 'string')
-}
-
-function isMcpServerReport(value: unknown): value is McpServerReport {
-  if (!isRecord(value)) return false
-  if (typeof value.name !== 'string' || value.name === '') return false
-  if (typeof value.scope !== 'string' || typeof value.source !== 'string') return false
-  if (value.override !== null && typeof value.override !== 'string') return false
-  if (typeof value.enabled !== 'boolean') return false
-  if (typeof value.exposure !== 'string' || typeof value.transport !== 'string') return false
-  if (typeof value.state !== 'string' || value.state === '') return false
-  if (!isStringArray(value.tools)) return false
-  if (value.toolExposure !== null && !isToolExposure(value.toolExposure)) return false
-  if (typeof value.hasResources !== 'boolean') return false
-  return value.error === null || typeof value.error === 'string'
-}
-
-/** MCP 探测结果跨进程校验；服务器报告、配置错误、说明文本与探测时刻都只放行已声明的形状。 */
-export function isMcpInspectionResult(value: unknown): value is McpInspectionResult {
-  if (!isRecord(value)) return false
-
-  if (value.ok === true) {
-    const data = value.data
-    return isRecord(data)
-      && Array.isArray(data.servers)
-      && data.servers.every(isMcpServerReport)
-      && isStringArray(data.configErrors)
-      && (data.note === null || typeof data.note === 'string')
-      && typeof data.inspectedAt === 'number'
-      && Number.isInteger(data.inspectedAt)
-      && data.inspectedAt >= 0
-  }
-  return isRuntimeErrorResult(value)
-}
-
 /** 预读请求只接受显式的 `force` 布尔值；其他字段与缺字段都按契约不符处理。 */
 export function isResourcePreviewRequest(value: unknown): value is ResourcePreviewRequest {
   if (!isRecord(value)) return false
@@ -1215,15 +1099,6 @@ export function isMcpConfigResult(value: unknown): value is McpConfigResult {
       && typeof data.globalConfigPath === 'string'
       && (data.projectConfigPath === null || typeof data.projectConfigPath === 'string')
       && typeof data.projectConfigTrusted === 'boolean'
-  }
-  return isRuntimeErrorResult(value)
-}
-
-/** 中止探测结果校验：只允许布尔 `aborted`。 */
-export function isMcpInspectAbortResult(value: unknown): value is McpInspectAbortResult {
-  if (!isRecord(value)) return false
-  if (value.ok === true) {
-    return isRecord(value.data) && typeof value.data.aborted === 'boolean'
   }
   return isRuntimeErrorResult(value)
 }

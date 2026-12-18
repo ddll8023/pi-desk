@@ -8,9 +8,6 @@
  */
 import type { McpCatalogEntry } from './runtime/resources'
 
-/** 旧版内置 GitHub 远程端点；仅用于识别并引导用户迁移到内置浏览器 OAuth。 */
-export const LEGACY_GITHUB_MCP_URL = 'https://api.githubcopilot.com/mcp/'
-
 /** 内置 GitHub stdio 首次工具调用需等待用户在浏览器完成 OAuth/2FA，适当放宽单次请求超时（秒）。 */
 export const GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS = 180
 

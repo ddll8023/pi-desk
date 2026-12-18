@@ -1,7 +1,7 @@
 <!-- MCP 统一编辑弹窗：草稿只在本次打开期间持有；配置由资源 Store 写入。 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { LEGACY_GITHUB_MCP_URL, MCP_CATALOG, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
+import { MCP_CATALOG, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
 import McpJsonImport from './McpJsonImport.vue'
 import type { McpAddRequest } from '../../../../shared/runtime-api'
 import AppButton from '../../ui/AppButton.vue'
@@ -23,7 +23,6 @@ let disposed = false
 onBeforeUnmount(() => {
   disposed = true
   if (importing.value) store.stopMcpImport()
-  store.clearDraftCheck()
 })
 const modes = [{ value: 'catalog', label: '常用预设' }, { value: 'manual', label: '手动配置' }, { value: 'json', label: 'JSON 导入' }]
 const kinds = [{ value: 'stdio', label: '本地命令' }, { value: 'http', label: '远程服务' }]
@@ -44,7 +43,6 @@ const importing = computed(() => store.mcpMutateAction === 'import')
 const form = computed(() => importDraft.value ?? drafts[scene.value])
 const preset = computed(() => findMcpCatalogEntry(scene.value))
 const http = computed(() => scene.value === 'http')
-const legacyGithub = computed(() => http.value && form.value.url.trim() === LEGACY_GITHUB_MCP_URL)
 const error = ref<Issue | null>(null)
 const reveal = ref(false)
 const bulkOpen = ref(false)
@@ -56,9 +54,8 @@ const names = computed(() => new Map(store.mcpServers.map(row => [row.name, row]
 const parts = computed(() => splitCommand(form.value.line))
 const title = computed(() => importDraft.value ? '编辑待导入配置' : editing[scene.value] && tab.value === 'form' ? '编辑 ' + editing[scene.value] : '添加 MCP 服务器')
 const keyLabel = computed(() => http.value ? '请求头' : '环境变量')
-const check = computed(() => store.draftCheck)
 const editable = computed(() => tab.value === 'manual' || tab.value === 'form')
-const blocked = computed(() => saving.value || store.draftBusy || store.mcpMutateAction !== null || store.mcpActionBusy || store.mcpCommandView.phase === 'uncertain')
+const blocked = computed(() => saving.value || store.mcpMutateAction !== null || store.mcpActionBusy || store.mcpCommandView.phase === 'uncertain')
 for (const d of Object.values(drafts)) snapshots.set(d.scene, JSON.stringify(d))
 
 function loadRow(row: McpServerRow): void {
@@ -72,7 +69,6 @@ function loadRow(row: McpServerRow): void {
 if (props.row) loadRow(props.row)
 
 function resetFeedback(): void {
-  store.clearDraftCheck()
   error.value = null
   reveal.value = false
   bulkOpen.value = Boolean(form.value.bulk)
@@ -110,11 +106,6 @@ function choose(id: string): void {
     return
   }
   if (row && !initialized.has(id)) {
-    if (id === 'github' && row.url === LEGACY_GITHUB_MCP_URL) {
-      loadRow(row)
-      switchTab('form')
-      return
-    }
     if (fromServer(row).scene !== id) {
       error.value = { field: '', message: '同名配置使用了自定义参数，请从服务器列表编辑。' }
       return
@@ -134,7 +125,6 @@ async function finish(added?: string): Promise<void> {
 }
 function cancel(): void {
   if (saving.value || importing.value) return
-  if (store.draftBusy) void store.cancelDraftCheck()
   if (discard.value) discard.value = false
   else if (dirty.value) discard.value = true
   else void finish()
@@ -185,42 +175,6 @@ function applyBulk(): void {
   form.value.bulk = ''
   bulkOpen.value = false
 }
-/** 将旧版 GitHub 远程端点草稿原地切换为内置浏览器 OAuth 的本地 stdio 草稿。 */
-function switchLegacyGithubToOAuth(): void {
-  const base = newDraft('github')
-  const current = form.value
-  const migrated: Draft = {
-    ...base,
-    name: current.name,
-    exposure: current.exposure,
-    description: current.description && current.description !== '官方远程端点：访问仓库、议题与 PR'
-      ? current.description
-      : base.description
-  }
-  if (importDraft.value) {
-    importDraft.value = migrated
-  } else {
-    if (editing.http) editing.github = editing.http
-    drafts.github = migrated
-    initialized.add('github')
-  }
-  scene.value = 'github'
-  resetFeedback()
-}
-
-// 不让旧连接结果跟随新的参数；说明和工具展示方式不改变连接。
-watch(() => {
-  const { description, exposure, ...connection } = form.value
-  return JSON.stringify(connection)
-}, () => store.clearDraftCheck(true), { flush: 'sync' })
-
-async function checkConnection(): Promise<void> {
-  if (blocked.value || store.mcpInspectView.phase === 'inspecting') return
-  const request = toRequest(form.value)
-  if ('field' in request) return fail(request)
-  error.value = null
-  await store.checkMcpDraft(request)
-}
 
 async function save(): Promise<void> {
   if (blocked.value) return
@@ -263,10 +217,10 @@ function returnToPreview(): void {
           <h3 id="mcp-editor-title" class="dialog-title">{{ title }}</h3>
           <button type="button" class="dialog-close-button" aria-label="关闭" :disabled="saving || importing" @click="cancel" />
         </header>
-        <div v-if="!row && tab !== 'form'" class="tabs" :inert="saving || discard || store.draftBusy || importing">
+        <div v-if="!row && tab !== 'form'" class="tabs" :inert="saving || discard || importing">
           <AppSegmented id="mcp-tabs" :model-value="tab" label="添加方式" :options="modes" @update:model-value="switchTab" />
         </div>
-        <div class="dialog-body scroll-area" :inert="saving || discard || store.draftBusy">
+        <div class="dialog-body scroll-area" :inert="saving || discard">
           <div v-if="tab === 'catalog'">
             <div v-for="entry in MCP_CATALOG" :key="entry.id" class="line entry">
               <div class="grow">
@@ -375,10 +329,6 @@ function returnToPreview(): void {
             </div>
                   <p class="hint-text">令牌将明文写入全局 mcp.json。</p>
                 </template>
-                <div v-if="legacyGithub" class="line">
-                  <span class="hint-text grow">当前为旧版 GitHub 远程端点，可切换为内置本地服务（浏览器 OAuth，无需维护 PAT）。</span>
-                  <AppButton variant="compact" @click="switchLegacyGithubToOAuth">切换为浏览器 OAuth</AppButton>
-                </div>
               </template>
               <details v-else :open="form.registration !== 'auto' || !!form.port">
                 <summary>高级 OAuth 配置</summary>
@@ -462,25 +412,6 @@ function returnToPreview(): void {
             </details>
           </div>
         </div>
-        <div v-if="editable && !discard" class="check scroll-area" aria-live="polite">
-          <p v-if="check.phase === 'idle'" class="hint-text">
-            {{ http ? '检查会访问当前地址，不复用已登录的 OAuth 凭据。' : '检查会在受信项目中实际启动上方命令，请确认来源可信。' }}
-          </p>
-          <p v-else-if="check.phase === 'running'">{{ check.message ?? '正在连接服务器…' }}</p>
-          <p v-else-if="check.phase === 'cancelling'">正在取消检查…</p>
-          <p v-else-if="check.phase === 'stale'">配置已修改，请重新检查。</p>
-          <p v-else-if="check.phase === 'error'" role="alert">{{ check.message }}</p>
-          <template v-else-if="check.report">
-            <p :class="{ 'text-desk-danger': !['connected', 'needs-auth'].includes(check.report.state) }">
-              {{ check.report.message }} · {{ check.report.elapsedMs }} ms
-            </p>
-            <details v-if="check.report.tools.length">
-              <summary>查看工具（{{ check.report.tools.length }}）</summary>
-              <div v-for="(tool, index) in check.report.tools" :key="index" class="font-mono">{{ tool }}</div>
-            </details>
-            <p v-else-if="check.report.state === 'connected'" class="hint-text">未发现工具</p>
-          </template>
-        </div>
         <footer class="dialog-footer">
           <p v-if="error && !error.field" role="alert" tabindex="-1" class="w-full">{{ error.message }}</p>
           <template v-if="discard">
@@ -492,12 +423,8 @@ function returnToPreview(): void {
             <AppButton :disabled="store.importStopping" @click="store.stopMcpImport()">{{ store.importStopping ? '当前项完成后停止' : '停止导入' }}</AppButton>
           </template>
           <template v-else>
-            <AppButton v-if="importDraft" :disabled="store.draftBusy" @click="returnToPreview">← 返回预览</AppButton>
-            <AppButton v-else-if="!row && tab === 'form'" :disabled="saving || store.draftBusy" @click="switchTab('catalog')">← 返回预设</AppButton>
-            <AppButton v-if="editable && store.draftBusy" class="mr-auto" :disabled="check.phase === 'cancelling'" @click="store.cancelDraftCheck()">取消检查</AppButton>
-            <AppButton v-else-if="editable" class="mr-auto" :disabled="blocked || store.mcpInspectView.phase === 'inspecting'" @click="checkConnection">
-              {{ store.mcpInspectView.phase === 'inspecting' ? '全量探测中' : check.phase === 'idle' ? '检查连接' : '重新检查' }}
-            </AppButton>
+            <AppButton v-if="importDraft" @click="returnToPreview">← 返回预览</AppButton>
+            <AppButton v-else-if="!row && tab === 'form'" :disabled="saving" @click="switchTab('catalog')">← 返回预设</AppButton>
             <AppButton v-if="!importDraft" :disabled="saving" @click="cancel">{{ tab === 'json' && importer?.processed ? '完成' : tab === 'catalog' ? '关闭' : '取消' }}</AppButton>
             <template v-if="tab === 'json'">
               <AppButton v-if="importer?.retries" :disabled="blocked || !!importer.repairing" @click="importer?.run(true)">重试失败项（{{ importer.retries }}）</AppButton>
@@ -525,14 +452,5 @@ textarea { width: 100%; resize: vertical; }
 summary { padding-top: 0.75rem; color: var(--color-desk-accent); cursor: pointer; }
 details > .stack { margin-top: 0.75rem; }
 [role="alert"] { color: var(--color-desk-danger); font-size: 0.75rem; overflow-wrap: anywhere; }
-.check {
-  flex: none;
-  max-height: 22vh;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  padding: 0.75rem 1.25rem;
-  border-top: 1px solid var(--color-desk-line);
-}
-.check summary { padding-top: 0.25rem; }
 .dialog-footer { align-items: center; }
 </style>

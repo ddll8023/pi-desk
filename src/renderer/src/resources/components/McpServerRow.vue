@@ -1,6 +1,6 @@
 <!-- MCP 自适应列表行：保留名称按钮作为滚动锚点，窄容器将状态与快捷操作移到第二行。 -->
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed } from 'vue'
 import AppButton from '../../ui/AppButton.vue'
 import McpServerMenu from './McpServerMenu.vue'
 import McpServerDetail from './McpServerDetail.vue'
@@ -11,23 +11,16 @@ const props = defineProps<{
   expanded: boolean
   active: boolean
   blocked: boolean
-  checkingBlocked: boolean
   commandBlocked: boolean
 }>()
 const emit = defineEmits<{ expand: []; toggle: []; action: [id: ServerAction] }>()
-const showTools = ref(false)
 const menuItems = computed(() => props.item.menu.filter(action => !disabled(action.id)))
-watch(() => props.expanded, expanded => { if (!expanded) showTools.value = false })
 
 function dispatch(action: ServerAction): void {
-  if (action === 'tools') {
-    showTools.value = true
-    if (!props.expanded) emit('expand')
-  } else emit('action', action)
+  emit('action', action)
 }
 function disabled(action: ServerAction): boolean {
-  if (action === 'tools' || action === 'cancel' || action === 'refresh') return false
-  if (action === 'check') return props.checkingBlocked
+  if (action === 'refresh') return false
   return action === 'edit' ? props.blocked : props.commandBlocked
 }
 </script>
@@ -52,7 +45,7 @@ function disabled(action: ServerAction): boolean {
       </button>
       <div class="state" :class="item.tone" aria-live="polite">
         {{ item.label }}
-        <small v-if="item.count != null && !item.checking">· {{ item.count }} 个工具</small>
+        <small v-if="item.count != null">· {{ item.count }} 个工具</small>
       </div>
       <div class="quick" @click.stop>
         <AppButton v-if="item.quick" variant="compact" :disabled="disabled(item.quick.id)" @click="dispatch(item.quick.id)">{{ item.quick.label }}</AppButton>
@@ -64,7 +57,7 @@ function disabled(action: ServerAction): boolean {
         <McpServerMenu v-if="active && menuItems.length" :name="item.name" :items="menuItems" :disabled="blocked || commandBlocked" @action="dispatch" />
       </div>
     </div>
-    <McpServerDetail v-if="expanded" :item="item" v-model:show-tools="showTools" :blocked="blocked" :checking-blocked="checkingBlocked" @action="dispatch" />
+    <McpServerDetail v-if="expanded" :item="item" :blocked="blocked" @action="dispatch" />
   </article>
 </template>
 

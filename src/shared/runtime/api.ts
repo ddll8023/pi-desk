@@ -5,7 +5,7 @@
 
 import type { CapabilitiesResult } from './models'
 import type { BackgroundOutputRequest, BackgroundOutputResult, BackgroundStopRequest, BackgroundTasksResult, BackgroundTasksSnapshot } from './background'
-import type { McpDraftRequest, McpDraftResult, McpAddRequest, McpCommandAction, McpCommandResult, McpConfigResult, McpInspectAbortResult, McpInspectionResult, McpMutateResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
+import type { McpAddRequest, McpCommandAction, McpCommandResult, McpConfigResult, McpMutateResult, McpStatusResult, ResourcePreviewResult, ResourcesResult } from './resources'
 import type { ProjectionBatch, ProjectionResult } from './projection'
 import type { PromptBehavior, PromptImageInput, PromptResult, QueueAction, QueueViewResult, RuntimeCompactRequest, RuntimeDiagnosticsResult, RuntimeResult, RuntimeRewindRequest, RuntimeRewindResult, RuntimeSetModelRequest, RuntimeSetThinkingLevelRequest, RuntimeStatus, RuntimeSubAgentCancelRequest, RuntimeTarget } from './status'
 
@@ -75,12 +75,6 @@ export interface RuntimeApi {
   readonly removeRuntimeMcpServer: (name: string) => Promise<McpMutateResult>
   /** 启用或停用一条 MCP 服务器：Pi 无对应命令，主进程改 mcp.json 的 `enabled` 字段。 */
   readonly setRuntimeMcpServerEnabled: (name: string, enabled: boolean) => Promise<McpMutateResult>
-  /** 在受信项目中检查单台服务器（表单草稿或已保存条目），不复用正式目录的登录凭据。 */
-  readonly inspectRuntimeMcpDraft: (request: McpDraftRequest) => Promise<McpDraftResult>
-  /** 全量探测沿用正式目录，不接受自定义命令。 */
-  readonly inspectRuntimeMcpServers: () => Promise<McpInspectionResult>
-  /** 省略标识只中止全量检查；提供标识只中止匹配的单台检查，未匹配时返回 aborted: false。 */
-  readonly abortRuntimeMcpInspection: (draftId?: string) => Promise<McpInspectAbortResult>
   /** 异常时仅上报有限的数值时间线。 */
   readonly reportSessionTrace: (rows: readonly import('./performance').SessionSample[]) => void
   /** 确认目标运行实例已应用到的最高序号；即发即忘，结果不影响页面。 */

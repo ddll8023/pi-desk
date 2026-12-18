@@ -79,7 +79,7 @@
 | 文件 | 共享职责 | 已知消费者 |
 | --- | --- | --- |
 | `src/main/shared/managed-entry-runner.ts` | 一次性入口输出分帧、超时、退出判定、单飞执行槽 | 版本检查、扩展更新、运行时安装 |
-| `src/main/shared/pi-cli-process.ts` | 启动受管入口，MCP 单台检查与编辑生成使用独立 agent 目录 | 资源预读、MCP 配置与检查、版本与更新编排 |
+| `src/main/shared/pi-cli-process.ts` | 启动受管入口，MCP 编辑生成使用独立 agent 目录 | 资源预读、MCP 配置、版本与更新编排 |
 | `src/main/shared/pi-paths.ts` | 固定产品自有 agent 目录、只读共享目录与受管环境（含网络代理环境变量与随包 MCP 二进制目录 `PATH`）；注入 SDK 入口 | 会话文件、配置、认证、SDK 宿主、辅助入口与首启导入 |
 | `src/main/shared/shell-path.ts` | 图形界面启动时补齐登录 shell 的 PATH | 应用启动与后续外部命令 |
 | `src/main/network/system-proxy.ts` | 按偏好解析有效代理（自动优先环境变量，其次 Electron 系统代理/PAC；手动；关闭）；生成受管进程代理环境、主进程按目标解析的 fetch 入口与连接测试探测 | SDK 宿主、认证辅助、一次性入口、模型端点探测、远程记忆 API 与网络设置测试 |

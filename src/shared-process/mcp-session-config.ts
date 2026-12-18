@@ -1,8 +1,8 @@
 /**
  * 会话级 MCP 配置的读取与合并：把 agent 目录与受信项目两处 `mcp.json` 合并成一份服务器清单。
  *
- * 为什么在本地合并：SDK 只导出 `createMcpExtension` 的 `loadConfig` 钩子，不导出它自己那份
- * `loadMcpConfig`；要在钩子里交出同形状的结果就只能自己合并。合并规则与 Pi 文档一致：
+ * 为什么在本地合并：SDK 不从包入口导出 `loadMcpConfig`（只导出其返回类型 `LoadedMcpConfig`）；
+ * 要在 `createMcpExtension` 的 `loadConfig` 钩子里交出同形状的结果就只能自己合并。合并规则与 Pi 文档一致：
  * 项目条目缺少 `command`／`url`／`type` 时只覆盖同名全局条目的 `enabled`／`exposure`／`toolExposure`，
  * 否则整条替换；项目配置只在项目受信任时读取。
  * 这里只做键级读取，不展开变量、不连接服务器、不写任何文件；读不到或写坏按空配置处理。

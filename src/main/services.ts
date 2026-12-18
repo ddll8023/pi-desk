@@ -23,7 +23,6 @@ import { TurnSnapshotService } from './git/turn-snapshot-service'
 import { GitCleanupService } from './git/git-cleanup-service'
 import { UsageStatsService } from './usage/usage-stats-service'
 import { ProjectManager } from './projects/project-manager'
-import { McpInspectionManager } from './resources/mcp-inspection'
 import { createReadOnlyHost, SdkHostManager } from './sessions/sdk-host-manager'
 import { LogHostPool } from './sessions/log-host-pool'
 import { SdkRuntimeBridge } from './sessions/sdk-runtime-bridge'
@@ -122,9 +121,6 @@ export const sessionManager = new SessionManager({
 
 /** 手机访问管理器只装配依赖；局域网入口须显式开启，地址与端口自动确定，无需外部代理。 */
 export const lanRemote = new LanRemoteManager(configStore, sessionManager, sdkRuntime, trustManager)
-
-/** MCP 服务器探测与取消：与当前会话无关，只按项目跑一次性官方 CLI 进程。 */
-export const mcpInspection = new McpInspectionManager()
 
 /** Pi 版本检查：启动时后台跑一次，之后按页面请求重查；只读，不写 Pi 的任何配置。 */
 export const updateChecker = new UpdateChecker({

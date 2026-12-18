@@ -5,7 +5,6 @@
  * 只做键级读取：不解析 `${VAR}`、不推断 exposure 默认值、不重算 Pi 的校验与合并结果，
  * 也不连接任何服务器、不写任何文件。文件不存在按「没有配置」处理，解析或格式错误如实进入 `errors`；
  * 项目级配置是否会被 Pi 读取取决于信任决定，由调用方传入，这里只如实回传。
- * 使用 `pi mcp list --json` 探测连接状态是另一条通道：它没有「只列举不连接」的模式。
  * 另提供一份同步的全局服务器名单，供会话装配列举可用服务器。
  */
 import { readFile, stat } from 'node:fs/promises'
@@ -99,7 +98,7 @@ function readEnabled(value: Record<string, unknown>): boolean | null {
   return typeof value.enabled === 'boolean' ? value.enabled : null
 }
 
-/** 只回传配置里显式写出的非空文本，不从模板或探测结果补默认值。 */
+/** 只回传配置里显式写出的非空文本，不从模板补默认值。 */
 function readText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
 }

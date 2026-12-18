@@ -1,31 +1,24 @@
-/** Pi 资源与 MCP 的 IPC：只读资源清单、共享预读（资源、可用模型与默认模型）、启动诊断、MCP 状态、登录/退出/重连、配置列举、全量及单条检查与中止、MCP 服务器增删、编辑与启停。命令文本由主进程按固定调用点给出。 */
+/** Pi 资源与 MCP 的 IPC：只读资源清单、共享预读（资源、可用模型与默认模型）、启动诊断、MCP 状态、登录/退出/重连、配置列举、MCP 服务器增删、编辑与启停。命令文本由主进程按固定调用点给出。 */
 
 import { app } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import {
   RUNTIME_DIAGNOSTICS_CHANNEL,
   RUNTIME_MCP_ADD_CHANNEL,
-  RUNTIME_MCP_DRAFT_CHANNEL,
   RUNTIME_MCP_COMMAND_CHANNEL,
   RUNTIME_MCP_CONFIG_CHANNEL,
-  RUNTIME_MCP_INSPECT_ABORT_CHANNEL,
-  RUNTIME_MCP_INSPECT_CHANNEL,
   RUNTIME_MCP_REMOVE_CHANNEL,
   RUNTIME_MCP_SET_ENABLED_CHANNEL,
   RUNTIME_MCP_STATUS_CHANNEL,
   RUNTIME_RESOURCES_CHANNEL,
   RUNTIME_RESOURCE_PREVIEW_CHANNEL,
   isMcpAddRequest,
-  isMcpDraftRequest,
   isResourcePreviewRequest,
   isRuntimeTarget
 } from '../../shared/runtime-api'
 import type {
   McpCommandResult,
   McpConfigResult,
-  McpDraftResult,
-  McpInspectionResult,
-  McpInspectAbortResult,
   McpMutateResult,
   McpStatusResult,
   ResourcesResult,
@@ -38,7 +31,7 @@ import { readMcpConfigListing } from './mcp-config-reader'
 import { ResourcePreviewError, previewGlobalModels, previewProjectResources } from './resource-preview'
 import { handle, isMcpServerName } from '../ipc/dispatch'
 import { isTrustedCaller } from '../ipc/dispatch'
-import { sdkRuntime, projectManager, trustManager, mcpInspection } from '../services'
+import { sdkRuntime, projectManager, trustManager } from '../services'
 import { resolveTrustForCurrentProject } from '../trust/guards'
 
 export function resourcesFailure(code: RuntimeErrorCode, message: string): ResourcesResult {
@@ -54,14 +47,6 @@ export function diagnosticsFailure(code: RuntimeErrorCode, message: string): Run
 }
 
 export function mcpStatusFailure(code: RuntimeErrorCode, message: string): McpStatusResult {
-  return { ok: false, error: { code, message } }
-}
-
-export function mcpInspectionFailure(code: RuntimeErrorCode, message: string): McpInspectionResult {
-  return { ok: false, error: { code, message } }
-}
-
-export function mcpInspectionAbortFailure(code: RuntimeErrorCode, message: string): McpInspectAbortResult {
   return { ok: false, error: { code, message } }
 }
 
@@ -189,74 +174,6 @@ export function registerResourceHandlers(pageUrl: string): void {
         return mcpStatusFailure('INVALID_REQUEST', 'MCP 服务器名只能包含字母、数字、点、下划线与连字符。')
       }
       return sdkRuntime.runMcpCommand(target, fields.action, fields.serverName)
-    }
-  )
-
-  /**
-   * 全量检查无参数，以当前项目为工作目录执行固定的 `pi mcp list --json`。
-   * Pi 根据正式 agent 目录的信任记录决定项目配置是否参与；不复用前台会话的连接。
-   */
-  handle(
-    RUNTIME_MCP_INSPECT_CHANNEL,
-    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<McpInspectionResult> => {
-      if (!isTrustedCaller(event, pageUrl)) {
-        return mcpInspectionFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
-      }
-      if (args.length !== 0) {
-        return mcpInspectionFailure('INVALID_REQUEST', 'MCP 探测接口不接受参数。')
-      }
-      const projectPath = projectManager.currentProjectPath()
-      if (projectPath === null) {
-        return mcpInspectionFailure('INVALID_PROJECT_PATH', '请先选择一个项目，再探测 MCP 服务器。')
-      }
-      const result = await mcpInspection.inspect(projectPath)
-      // 探测期间项目可能已切换：此时结果属于旧项目，不能当作当前项目的状态交给页面。
-      if (result.ok && projectManager.currentProjectPath() !== projectPath) {
-        return mcpInspectionFailure('INVALID_PROJECT_PATH', '项目已切换，本次探测结果已丢弃。')
-      }
-      return result
-    }
-  )
-
-  /** 草稿可启动本地进程，必须校验页面、请求和当前项目的信任决定。 */
-  handle(RUNTIME_MCP_DRAFT_CHANNEL, async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<McpDraftResult> => {
-    if (!isTrustedCaller(event, pageUrl)) return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面检查连接。' } }
-    const request = args[0]
-    if (args.length !== 1 || !isMcpDraftRequest(request)) {
-      return { ok: false, error: { code: 'INVALID_REQUEST', message: '服务器配置无效。' } }
-    }
-    const path = projectManager.currentProjectPath()
-    if (!path) return { ok: false, error: { code: 'INVALID_PROJECT_PATH', message: '请先选择项目。' } }
-    const cancel = () => { mcpInspection.abort(request.id) }
-    event.sender.once('destroyed', cancel)
-    event.sender.once('render-process-gone', cancel)
-    try {
-      const result = await mcpInspection.checkDraft(path, request, async () => {
-        const trust = await resolveTrustForCurrentProject()
-        return !trust.requiresPrompt && trust.decision === 'trusted' && projectManager.currentProjectPath() === path
-      })
-      if (projectManager.currentProjectPath() !== path) {
-        return { ok: false, error: { code: 'INVALID_PROJECT_PATH', message: '项目已切换，已丢弃检查结果。' } }
-      }
-      return result
-    } finally {
-      event.sender.off('destroyed', cancel)
-      event.sender.off('render-process-gone', cancel)
-    }
-  })
-
-  /** 不带参数中止全量探测；草稿仅按对应标识终止。 */
-  handle(
-    RUNTIME_MCP_INSPECT_ABORT_CHANNEL,
-    (event: IpcMainInvokeEvent, ...args: unknown[]): McpInspectAbortResult => {
-      if (!isTrustedCaller(event, pageUrl)) {
-        return mcpInspectionAbortFailure('FORBIDDEN', '不允许此页面调用桌面接口。')
-      }
-      if (args.length === 0) return mcpInspection.abort()
-      if (args.length !== 1 || typeof args[0] !== 'string' || !/^[a-f0-9-]{36}$/i.test(args[0])) {
-        return mcpInspectionAbortFailure('INVALID_REQUEST', '检查标识无效。')
-      }
-      return mcpInspection.abort(args[0])
     }
   )
 

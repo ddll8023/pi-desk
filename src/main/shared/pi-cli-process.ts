@@ -63,7 +63,7 @@ export interface PiCliSpawnOptions {
 
 /**
  * 用 Electron 自带的 Node 启动受管入口。默认沿用应用的 agent 目录；
- * 单台 MCP 检查与编辑生成在组装环境后改用各自的临时目录。
+ * 编辑生成在组装环境后改用临时目录。
  * 独立进程组使超时终止能连同入口启动的子进程（例如 stdio MCP 服务器、git）一起收敛。
  */
 function spawnManagedEntry(
@@ -73,7 +73,7 @@ function spawnManagedEntry(
   isolatedAgentDir?: string
 ): ChildProcess {
   const env = getPiProcessEnvironment({ ELECTRON_RUN_AS_NODE: '1', ...options.env })
-  // 仅草稿检查可在统一环境组装完成后替换目录，不能通过普通 env 覆盖。
+  // 仅编辑生成可在统一环境组装完成后替换目录，不能通过普通 env 覆盖。
   if (isolatedAgentDir) env.PI_CODING_AGENT_DIR = isolatedAgentDir
   return spawn(process.execPath, [entryPath, ...args], {
     cwd: options.cwd,
@@ -82,12 +82,6 @@ function spawnManagedEntry(
     detached: process.platform !== 'win32',
     windowsHide: true
   })
-}
-
-/** 单条草稿不读取正式 agent 目录的配置、信任记录或 OAuth 凭据。 */
-export function spawnMcpDraftCli(cwd: string, agentDir: string): ChildProcess {
-  if (!agentDir) throw new Error('缺少隔离目录')
-  return spawnManagedEntry(getPiCliEntryPath(), ['mcp', 'list', '--json'], { cwd, stdin: false }, agentDir)
 }
 
 /** 仅供编辑时生成临时配置，不允许将其他 CLI 操作转入临时目录。 */

@@ -1,18 +1,17 @@
 /**
  * 保存 Pi 资源视图的展示状态：运行中会话已加载的资源清单、Runtime 未启动时的资源预读清单、启动诊断、
- * MCP 配置列举、独立探测、当前会话状态、配置写入和行内连接操作。
+ * MCP 配置列举、当前会话状态、配置写入和行内连接操作。
  *
  * 只保存主进程投影的副本，不缓存历史、不解析 Pi 配置文件；清单与诊断都只在 Runtime 就绪时读取，
  * 代际变化后自动重读（资源在会话建立或重载时加载，重载在同一宿主进程内重建该会话的 services）。
  * 预读清单只用于 Runtime 未启动时的展示与输入框补全，就绪后丢弃，不合并成同一份清单。
- * 配置按名称与来源建立索引，列表区分全量报告、单台检查和当前会话状态。
+ * MCP 列表以配置文件列举为骨架，连接状态只有当前会话的 /mcp 一个来源，不再另起进程探测。
  * 单条写入后重读配置；批量导入逐项标记待重载、结束时统一刷新。
- * 当前会话状态来自前台绑定的 /mcp；行内登录复用会话准备和 Pi 授权，切换项目或绑定后丢弃过期结果。
+ * 行内登录复用会话准备和 Pi 授权，切换项目或绑定后丢弃过期结果。
  * 连接命令超时后先读取会话状态，确认原操作结束后才允许重试。
  */
 import type { ImportRow } from '../services/mcp-json-import'
 import { defineStore } from 'pinia'
-import { GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS, LEGACY_GITHUB_MCP_URL, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
 import { computed, ref, watch } from 'vue'
 import type {
   ExtensionErrorEntry,
@@ -20,9 +19,6 @@ import type {
   McpCommandAction,
   McpConfigListing,
   McpConfigServer,
-  McpDraftReport,
-  McpInspection,
-  McpServerReport,
   PiResourceEntry,
   PromptDisposition,
   RuntimeError,
@@ -34,7 +30,6 @@ import { useSessionStore } from '../../sessions/stores/session'
 import { useProjectStore } from '../../projects/stores/project'
 import { parseMcpSessionStatus, summarizeMcpLogin, summarizeMcpLogout } from '../services/mcp-session-status'
 import {
-  abortMcpInspection,
   addMcpServer,
   removeMcpServer,
   setMcpServerEnabled,
@@ -42,8 +37,6 @@ import {
   getMcpConfig,
   getResourcePreview,
   getResources,
-  inspectMcpDraft,
-  inspectMcpServers,
   readMcpStatus,
   runMcpCommand
 } from '../services/resource'
@@ -68,13 +61,6 @@ type McpCommandViewState =
   | { phase: 'idle' }
   | { phase: 'preparing' | 'running' | 'uncertain' | 'error' | 'done'; action: McpRowAction; serverName: string; message: string; configureAuth?: boolean }
 
-/** MCP 服务器探测的展示状态；探测会另起官方 CLI 进程重新连接所有已启用服务器。 */
-type McpInspectViewState =
-  | { phase: 'idle' }
-  | { phase: 'inspecting' }
-  | { phase: 'ready'; data: McpInspection }
-  | { phase: 'error'; error: RuntimeError }
-
 /** MCP 配置文件列举的展示状态；`error` 与「确实没有配置服务器」区分。 */
 type McpConfigViewState =
   | { phase: 'idle' }
@@ -89,11 +75,8 @@ type PreviewViewState =
   | { phase: 'ready' }
   | { phase: 'error'; error: RuntimeError }
 
-/** MCP 列表行：以配置文件列举为骨架，按名叠加探测报告。 */
-export interface McpServerRow extends McpConfigServer {
-  /** 同名且同来源的全量报告；单条检查结果由 serverChecks 单独保存。 */
-  readonly report: McpServerReport | null
-}
+/** MCP 列表行：配置文件列举的一条服务器；连接状态不在此处，由当前会话的 /mcp 按名对应。 */
+export type McpServerRow = McpConfigServer
 
 export const useResourceStore = defineStore('resource', () => {
   const runtimeStore = useRuntimeStore()
@@ -109,92 +92,14 @@ export const useResourceStore = defineStore('resource', () => {
   const diagnosticsError = ref<RuntimeError | null>(null)
   const mcpView = ref<McpViewState>({ phase: 'idle' })
   const mcpCommandView = ref<McpCommandViewState>({ phase: 'idle' })
-  // 表单与列表共用单台检查通道；按请求标识接收结果，行内报告按服务器名保存。
-  const draftCheck = ref<{
-    phase: 'idle' | 'running' | 'cancelling' | 'stale' | 'done' | 'error'
-    report?: McpDraftReport
-    message?: string
-  }>({ phase: 'idle' })
-  const cancellingDraft = computed(() => draftCheck.value.phase === 'cancelling')
-  const draftBusy = computed(() => draftCheck.value.phase === 'running' || cancellingDraft.value)
-  const checkingServer = ref<string | null>(null)
-  const serverChecks = ref(new Map<string, McpDraftReport>())
   const savedMcp = ref<{ name: string; needsAuth: boolean; batch?: readonly string[] } | null>(null)
-  let activeDraft: string | null = null
-
-  /** 参数变更或离开编辑器时撤销结果，取消回执不能覆盖下一份草稿。 */
-  function clearDraftCheck(changed = false): void {
-    const id = activeDraft
-    activeDraft = null
-    checkingServer.value = null
-    const stale = changed && draftCheck.value.phase !== 'idle'
-    draftCheck.value = { phase: stale ? 'stale' : 'idle' }
-    if (id) void abortMcpInspection(id)
-  }
-
-  async function cancelDraftCheck(): Promise<void> {
-    const id = activeDraft
-    if (!id || draftCheck.value.phase !== 'running') return
-    draftCheck.value = { phase: 'cancelling' }
-    const result = await abortMcpInspection(id)
-    if (id !== activeDraft) return
-    if (!result.ok) draftCheck.value = { phase: 'running', message: '取消请求失败，可重试。' }
-  }
-
-  async function checkMcpDraft(server: McpAddRequest): Promise<void> {
-    if (draftBusy.value || mcpInspectView.value.phase === 'inspecting') return
-    const id = crypto.randomUUID()
-    activeDraft = id
-    draftCheck.value = { phase: 'running' }
-    const result = await inspectMcpDraft({ id, server })
-    if (id !== activeDraft) return
-    activeDraft = null
-    // 仅 UUID 匹配的请求能发布结果或解除占用，不再在外层 await 后按名称清理。
-    const owner = checkingServer.value
-    if (owner) {
-      if (!cancellingDraft.value) serverChecks.value.set(owner, result.ok ? result.data : {
-        state: 'failed', message: result.error.message, tools: [], elapsedMs: 0
-      })
-      clearDraftCheck()
-      return
-    }
-    if (cancellingDraft.value) draftCheck.value = { phase: 'idle' }
-    else draftCheck.value = result.ok ? { phase: 'done', report: result.data } : { phase: 'error', message: result.error.message }
-  }
-
-  /** 行内检查沿用独立草稿通道，不拿已有会话的连接状态代替探测结果。 */
-  async function checkSavedServer(row: McpServerRow): Promise<void> {
-    if (draftBusy.value || mcpInspectView.value.phase === 'inspecting' || !row.enabled || row.authReadOnly
-      || mcpConfigView.value.phase !== 'ready' || (!row.url && !row.command)) return
-    if (row.scope === 'project' && !mcpConfigView.value.data.projectConfigTrusted) return
-    const server: McpAddRequest = {
-      name: row.name, exposure: row.exposure, description: row.description,
-      transport: row.url
-        ? { kind: 'http', url: row.url, headers: { ...row.headers }, oauth: row.oauth ? { ...row.oauth } : null,
-            bearerTokenEnvVar: Object.keys(row.headers).some(k => k.toLowerCase() === 'authorization') ? null : row.bearerTokenEnvVar }
-        : { kind: 'stdio', command: row.command ?? '', args: [...row.args], cwd: row.cwd, env: { ...row.env } }
-    }
-    checkingServer.value = row.name
-    await checkMcpDraft(server)
-  }
-
-  const mcpInspectView = ref<McpInspectViewState>({ phase: 'idle' })
   const mcpConfigView = ref<McpConfigViewState>({ phase: 'idle' })
-  /** 与配置同寿命的索引，命令和探测状态刷新不会重建。 */
-  const mcpConfigSources = computed(() => {
-    const index = new Map<string, string>()
-    if (mcpConfigView.value.phase === 'ready') {
-      for (const row of mcpConfigView.value.data.servers) index.set(row.name, row.source)
-    }
-    return index
-  })
   const changedServers = ref<ReadonlyMap<string, readonly string[]>>(new Map())
   let statusRead: Promise<void> | null = null
   let mcpRequestId = 0
   let mcpProjectEpoch = 0
   let mcpBindingEpoch = 0
   let configRequestId = 0
-  let inspectionRequestId = 0
 
   /** 已读取过的 Runtime 代际；代际变化后重新读取清单与诊断。 */
   let loadedRuntimeId: number | null = null
@@ -205,8 +110,6 @@ export const useResourceStore = defineStore('resource', () => {
   let stopRuntimeWatch: (() => void) | null = null
   let stopProjectWatch: (() => void) | null = null
   let stopMcpBindingWatch: (() => void) | null = null
-  /** 用户已请求中止本次探测；中止成功后按取消处理，不当作失败展示。 */
-  let inspectionCancelled = false
 
   const runtimeReady = computed(() => runtimeStore.view.phase === 'ready')
   const currentRuntimeId = computed(() => (
@@ -389,7 +292,6 @@ export const useResourceStore = defineStore('resource', () => {
 
   /**
    * 手动刷新清单、诊断与 MCP 配置列举；Runtime 未就绪时只清空与代际绑定的展示状态。
-   * 探测结果属于探测那一刻的独立连接，切换项目或修改配置时作废对应结果。
    */
   async function refresh(): Promise<void> {
     await Promise.all([refreshResources(true), refreshDiagnostics(), refreshMcpConfig()])
@@ -407,8 +309,6 @@ export const useResourceStore = defineStore('resource', () => {
     if (mcpConfigView.value.phase !== 'ready') mcpConfigView.value = { phase: 'loading' }
     const result = await getMcpConfig()
     if (requestId !== configRequestId || projectStore.currentProjectId !== projectId) return
-    if (checkingServer.value) clearDraftCheck()
-    serverChecks.value.clear()
     mcpConfigView.value = result.ok
       ? { phase: 'ready', data: result.data }
       : { phase: 'error', error: result.error }
@@ -449,105 +349,11 @@ export const useResourceStore = defineStore('resource', () => {
   }
 
   /**
-   * 探测 MCP 服务器状态：由主进程另起一次固定的 `pi mcp list --json`，结果只反映探测那一刻。
-   * 正在探测时不重复发起；探测期间切换了项目就丢弃结果，不把旧项目的状态当成当前项目的。
+   * MCP 列表：配置文件列举的一行一台服务器；连接状态由展示层按名对应到当前会话状态。
    */
-  async function inspectServers(): Promise<void> {
-    if (draftBusy.value || mcpInspectView.value.phase === 'inspecting') return
-
-    const projectStore = useProjectStore()
-    const projectId = projectStore.currentProjectId
-    const requestId = ++inspectionRequestId
-    inspectionCancelled = false
-    mcpInspectView.value = { phase: 'inspecting' }
-    const result = await inspectMcpServers()
-    if (requestId !== inspectionRequestId) return
-    if (inspectionCancelled || projectStore.currentProjectId !== projectId) {
-      mcpInspectView.value = { phase: 'idle' }
-      return
-    }
-    if (result.ok) serverChecks.value.clear()
-    mcpInspectView.value = result.ok
-      ? { phase: 'ready', data: result.data }
-      : { phase: 'error', error: result.error }
-  }
-
-  /**
-   * 中止全量检查。取消回执仅更新发起时的请求代际，未中止时继续等原检查返回。
-   */
-  async function cancelInspection(): Promise<void> {
-    if (mcpInspectView.value.phase !== 'inspecting') return
-    if (inspectionCancelled) return
-    const requestId = inspectionRequestId
-    inspectionCancelled = true
-    const result = await abortMcpInspection()
-    if (requestId !== inspectionRequestId) return
-    if (!result.ok || !result.data.aborted) inspectionCancelled = false
-  }
-
-  /**
-   * MCP 列表：以配置文件列举为骨架，按名叠加探测报告；配置列举不可用时退化为探测结果，
-   * 只出现在探测结果里的条目也照实列出，不因为不在配置文件里就静默隐藏。
-   */
-  const mcpServers = computed<readonly McpServerRow[]>(() => {
-    const reports = new Map<string, McpServerReport>()
-    if (mcpInspectView.value.phase === 'ready') {
-      for (const server of mcpInspectView.value.data.servers) reports.set(server.name, server)
-    }
-    const listing = mcpConfigView.value.phase === 'ready' ? mcpConfigView.value.data : null
-    if (listing === null) {
-      return [...reports.values()].map((report) => ({
-        cwd: null,
-        name: report.name,
-        scope: report.scope,
-        source: report.source,
-        enabled: report.enabled,
-        transport: report.transport === '' ? null : report.transport,
-        command: null,
-        args: [],
-        env: {},
-        url: null,
-        headers: {},
-        bearerTokenEnvVar: null,
-        description: null,
-        exposure: report.exposure === '' ? null : report.exposure,
-        override: report.override,
-        oauth: null,
-        authReadOnly: true,
-        report
-      }))
-    }
-
-    const rows: McpServerRow[] = listing.servers.map((server) => ({
-      ...server,
-      report: reports.get(server.name)?.source === server.source ? reports.get(server.name) ?? null : null
-    }))
-    const configured = mcpConfigSources.value
-    for (const report of reports.values()) {
-      if (configured.has(report.name)) continue
-      rows.push({
-        cwd: null,
-        name: report.name,
-        scope: report.scope,
-        source: report.source,
-        enabled: report.enabled,
-        transport: report.transport === '' ? null : report.transport,
-        command: null,
-        args: [],
-        env: {},
-        url: null,
-        headers: {},
-        bearerTokenEnvVar: null,
-        description: null,
-        exposure: report.exposure === '' ? null : report.exposure,
-        override: report.override,
-        oauth: null,
-        authReadOnly: true,
-        report
-      })
-    }
-    return rows
-  })
+  const mcpServers = computed<readonly McpServerRow[]>(() => (
+    mcpConfigView.value.phase === 'ready' ? mcpConfigView.value.data.servers : []
+  ))
 
   /** MCP 写入动作的进行态：同时只允许一个动作，失败保留错误供界面就地提示。 */
   const mcpMutateAction = ref<'add' | 'remove' | 'enable' | 'import' | null>(null)
@@ -602,24 +408,21 @@ export const useResourceStore = defineStore('resource', () => {
   }
   const mcpMutateError = ref<RuntimeError | null>(null)
 
-  /** 只将已改动的服务器标为待重载，并作废其此前的探测结果。 */
+  /**
+   * 将已改动的服务器标为待重载，并清除它此前的命令回执（授权失败结论、已退出通知）；
+   * 连接状态由当前会话报告，重载前不作废。
+   */
   function invalidateMcpServer(name: string): void {
-    serverChecks.value.delete(name)
-    if (checkingServer.value === name) clearDraftCheck()
+    // 否则旧的失败结论会一直盖住登录入口。
+    const command = mcpCommandView.value
+    if ((command.phase === 'error' || command.phase === 'done') && command.serverName === name) {
+      mcpCommandView.value = { phase: 'idle' }
+    }
     const binding = mcpBinding.value
     if (binding !== null) {
       const next = new Map(changedServers.value)
       next.set(binding, [...(next.get(binding) ?? []).filter(item => item !== name), name])
       changedServers.value = next
-    }
-    const view = mcpInspectView.value
-    if (view.phase === 'ready') {
-      mcpInspectView.value = {
-        phase: 'ready',
-        data: { ...view.data, servers: view.data.servers.filter(server => server.name !== name) }
-      }
-    } else if (view.phase === 'inspecting') {
-      inspectionCancelled = true
     }
   }
 
@@ -647,7 +450,13 @@ export const useResourceStore = defineStore('resource', () => {
     invalidateMcpServer(request.name)
     await refreshMcpConfig()
     if (epoch !== mcpProjectEpoch) return false
-    savedMcp.value = { name: request.name, needsAuth: draftCheck.value.report?.state === 'needs-auth' }
+    // 未带 Authorization 且非 Bearer 变量的远程服务器可能需要 OAuth；是否真的需要由会话连接后报告，这里只提示入口。
+    const transport = request.transport
+    savedMcp.value = {
+      name: request.name,
+      needsAuth: transport.kind === 'http' && transport.bearerTokenEnvVar === null
+        && !Object.keys(transport.headers).some(key => key.toLowerCase() === 'authorization')
+    }
     return true
   }
 
@@ -691,41 +500,11 @@ export const useResourceStore = defineStore('resource', () => {
     return true
   }
 
-  /** 将旧版 GitHub 远程 PAT 条目原地切换为内置本地 stdio（浏览器 OAuth）。 */
-  async function migrateLegacyGithubServer(row: McpServerRow): Promise<boolean> {
-    if (row.url !== LEGACY_GITHUB_MCP_URL) return false
-    const github = findMcpCatalogEntry('github')
-    if (!github || github.transport !== 'stdio' || !github.command) return false
-    if (row.scope !== 'global' || row.authReadOnly) return false
-    const nextDescription = row.description && row.description !== '官方远程端点：访问仓库、议题与 PR'
-      ? row.description
-      : github.description
-    // 剔除静态 PAT 变量，防止旧环境变量覆盖本地 stdio 的浏览器 OAuth 流程。
-    const preservedEnv = Object.fromEntries(
-      Object.entries(row.env).filter(([key]) => key !== 'GITHUB_TOKEN' && key !== 'GITHUB_PERSONAL_ACCESS_TOKEN')
-    )
-    return await submitMcpServer({
-      createOnly: false,
-      name: row.name,
-      exposure: row.exposure,
-      description: nextDescription,
-      timeout: github.timeout ?? GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS,
-      transport: {
-        kind: 'stdio',
-        command: github.command,
-        args: [...github.args],
-        cwd: row.cwd,
-        env: preservedEnv
-      }
-    })
-  }
-
-  /** 已有 Bearer 或不支持动态注册的端点不能靠重复登录恢复。 */
+  /** 已有 Bearer 的端点不能靠重复登录恢复，需要改配置。 */
   function needsMcpAuthConfig(row: McpServerRow): boolean {
     const command = mcpCommandView.value
     if (command.phase === 'error' && command.serverName === row.name && command.configureAuth) return true
-    if (row.bearerTokenEnvVar || Object.keys(row.headers).some(key => key.toLowerCase() === 'authorization')) return true
-    return !row.oauth?.clientId && row.url === LEGACY_GITHUB_MCP_URL
+    return row.bearerTokenEnvVar !== null || Object.keys(row.headers).some(key => key.toLowerCase() === 'authorization')
   }
 
   /** 行内操作沿用会话重载、项目可信确认和 Pi 的浏览器授权。 */
@@ -868,7 +647,7 @@ export const useResourceStore = defineStore('resource', () => {
 
   /**
    * 应用启动时读取一次，并监听 Runtime 代际与当前项目的变化；重复调用无副作用。
-   * 项目监听丢弃 MCP 探测结果并重读预读清单：两者都只对发起时的项目成立，
+   * 项目监听丢弃保存反馈并重读预读清单与配置：两者都只对发起时的项目成立，
    * 而 Runtime 未启动时项目切换不会引起代际变化。
    */
   function initialize(): void {
@@ -900,13 +679,9 @@ export const useResourceStore = defineStore('resource', () => {
       stopProjectWatch = watch(
         () => projectStore.currentProjectId,
         () => {
-          inspectionRequestId++
-          clearDraftCheck()
-          serverChecks.value.clear()
           savedMcp.value = null
           mcpConfigView.value = { phase: 'idle' }
           mcpMutateError.value = null
-          mcpInspectView.value = { phase: 'idle' }
           void refreshPreview()
           void refreshMcpConfig()
         }
@@ -918,8 +693,6 @@ export const useResourceStore = defineStore('resource', () => {
 
   /** 应用卸载时释放监听；重复调用无副作用。 */
   function dispose(): void {
-    clearDraftCheck()
-    serverChecks.value.clear()
     savedMcp.value = null
     stopMcpBindingWatch?.()
     stopMcpBindingWatch = null
@@ -927,7 +700,6 @@ export const useResourceStore = defineStore('resource', () => {
     mcpBindingEpoch++
     mcpRequestId++
     configRequestId++
-    inspectionRequestId++
     statusRead = null
     changedServers.value = new Map()
     mcpView.value = { phase: 'idle' }
@@ -953,18 +725,8 @@ export const useResourceStore = defineStore('resource', () => {
     diagnosticsError,
     mcpView,
     mcpCommandView,
-    draftCheck,
-    draftBusy,
-    checkMcpDraft,
-    checkSavedServer,
-    serverChecks,
-    checkingServer,
-    cancelDraftCheck,
-    clearDraftCheck,
     savedMcp,
-    mcpInspectView,
     mcpConfigView,
-    mcpConfigSources,
     mcpServers,
     mcpSessionServers,
     mcpSessionComplete,
@@ -982,11 +744,8 @@ export const useResourceStore = defineStore('resource', () => {
     refreshPreview,
     refreshMcpConfig,
     requestMcpStatus,
-    inspectServers,
-    cancelInspection,
     runMcpServerCommand,
     submitMcpServer,
-    migrateLegacyGithubServer,
     importMcpRows,
     importStopping,
     stopMcpImport,
