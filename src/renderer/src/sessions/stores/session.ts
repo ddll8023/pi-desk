@@ -8,7 +8,7 @@
  * 上限由 MAX_SESSION_WINDOW 约束；窗口是前缀，所以每次响应都能整体替换分片，不需要偏移量或追加合并，
  * 两次请求之间列表重排、新增或删除也不会产生重复行或空洞。
  * 单次动作失败放在 `actionError`，不影响已加载的列表。
- * 打开前先按会话读取一页历史交给运行切片展示，未绑定时也能看内容；日志读取不排队，失败或过期一律不写入。
+ * 普通历史阅读只读取首页历史并按需续聊时才建立运行环境；同项目并发首页请求共用在途读取，命中有效投影时跳过日志预览。
  */
 import { defineStore } from 'pinia'
 import { computed, ref, shallowRef } from 'vue'
@@ -81,13 +81,16 @@ export const useSessionStore = defineStore('session', () => {
    */
   const actionError = ref<SessionError | ProjectError | null>(null)
   const opening = ref(false)
-  /** 最新打开意图固定项目与标签；已发出的请求收敛后才执行下一次，不并发改前台。 */
+  /** 最新打开意图固定的项目路径；普通同项目会话按目标分队列，新建、跨项目、确认与重载经全局屏障串行。 */
   const openingProjectPath = ref<string | null>(null)
   let openSequence = 0
   /** 日志读取序号：只让最后一次选择发起的日志首页落地，过期的历史不覆盖当前展示。 */
   let logSequence = 0
-  let queuedActions = 0
-  let actionTail: Promise<void> = Promise.resolve()
+  /** 只共用在途首页请求，响应归属仍由各自的选择序号和标签判定。 */
+  const pendingLogPages = new Map<string, ReturnType<typeof readSessionFirstPage>>()
+  // 普通会话按项目和会话排队；空键作为全局屏障，保护新建、跨项目、确认和重载。
+  const actionTails = new Map<string, Promise<void>>()
+  const activeLanes = ref(new Set<string>())
   let pendingTabKey: string | null = null
   /** 删除动作进行中；与打开互斥，避免同一会话同时被打开与删除。 */
   const deleting = ref(false)
@@ -274,12 +277,10 @@ export const useSessionStore = defineStore('session', () => {
     await requestList(projectPath, slice.limit)
   }
 
-  /** 扩大“最近 limit 条”的前缀窗口；已有读取时等待它收敛，不重复扩大或并行读取。 */
+  /** 扩大“最近 limit 条”的前缀窗口；已有读取时合并更高窗口，避免触底请求丢失。 */
   async function loadMore(projectPath?: string): Promise<void> {
     const target = projectPath ?? currentProjectPath()
     if (target === null) return
-    const pending = inflight.get(target)
-    if (pending !== undefined && !pending.closed) return pending.promise
     const slice = sliceOf(target)
     if (slice.remaining <= 0 || slice.limit >= MAX_SESSION_WINDOW) return
     await requestList(target, Math.min(slice.limit + SESSION_PAGE_SIZE, MAX_SESSION_WINDOW))
@@ -351,12 +352,14 @@ export const useSessionStore = defineStore('session', () => {
    * `preferredTabKey` 是调用方指名要复用的对话标签（`/new` 与新建入口已经建好或重置过它），
    * 只在新建会话时生效，用来避免按会话身份反查标签时落空并多出一个标签。
    * 新会话的默认模型由 Pi 自己的 settings.json 决定；信任或中断确认期间只保留目标，重试不重新选择。
+   * `purpose` 区分仅查看历史（`view`：无就绪实例时不建运行环境）、首次发送按需续聊（`execute`）与确认后的执行提交（`confirmed`）。
    */
   async function open(
     sessionId: string | null,
     allowInterrupt: boolean,
     projectPath?: string,
-    preferredTabKey: string | null = null
+    preferredTabKey: string | null = null,
+    purpose: 'view' | 'execute' | 'confirmed' = 'view'
   ): Promise<void> {
     const targetPath = projectPath ?? currentProjectPath()
     if (targetPath === null) return
@@ -365,17 +368,20 @@ export const useSessionStore = defineStore('session', () => {
     if (key === null) return
     const workspaceId = tabs.workspaceIdForTab(targetPath, key)
     const sequence = ++openSequence
-    // 日志读取不排队：先把已有历史显示出来，打开动作照旧串行提交；失败或过期都静默降级。
-    // 同一会话已经在展示日志历史时不重复请求：补提交的打开会因为重复清空再重发而闪一下。
+    // 浏览无就绪实例的历史不提交执行动作；显式续聊才进入绑定队列。
     const runtime = useRuntimeStore()
     const knownReadOnly = sessionId !== null && (tabs.isHistoryOnlyTab(targetPath, key)
       || (targetPath === currentProjectPath() && sessions.value.some(item =>
         item.sessionId === sessionId && item.backend === 'antigravity')))
     const logToken = ++logSequence
     let preview: Promise<SessionError | null> | null = null
-    if (sessionId === null || knownReadOnly || runtime.logSessionId !== sessionId) {
+    const readyRun = sessionId === null ? null : tabs.readyRunIdForTab(targetPath, key, sessionId)
+    const browse = purpose === 'view' && !allowInterrupt && sessionId !== null && readyRun === null && !knownReadOnly
+    if (sessionId === null || knownReadOnly || runtime.logSessionId !== sessionId || runtime.logProjectPath !== targetPath) {
       runtime.clearPreview()
-      if (sessionId !== null && !knownReadOnly) {
+      // 日志预览会占用投影展示位；已有同步分片时直接等正式绑定接管。
+      if (sessionId !== null && !knownReadOnly
+        && (isTargetOpening(targetPath, sessionId) || !runtime.canReuseProjection(readyRun, sessionId))) {
         preview = loadLogPage(runtime, targetPath, sessionId, logToken, key)
       }
     }
@@ -394,6 +400,17 @@ export const useSessionStore = defineStore('session', () => {
     clearPendingTarget()
     pendingReload.value = false
     actionError.value = null
+    // 同项目阅读不等待无关的执行动作。跨项目切换仍由原队列保护项目选择顺序。
+    if (browse && targetPath === currentProjectPath()) {
+      const error = await preview
+      if (sequence === openSequence && logToken === logSequence && tabs.hasChatTabKey(targetPath, key)) {
+        openingProjectPath.value = null
+        actionError.value = error
+      }
+      return
+    }
+    const lane = sessionId !== null && targetPath === currentProjectPath() && !allowInterrupt
+      && purpose !== 'confirmed' && !useProjectStore().switching ? JSON.stringify([targetPath, sessionId]) : ''
     await enqueueAction(async () => {
       if (sequence !== openSequence || !tabs.hasChatTabKey(targetPath, key)) return
       const projectStore = useProjectStore()
@@ -408,6 +425,11 @@ export const useSessionStore = defineStore('session', () => {
       const requestedSessionId = sessionId ?? tabs.sessionIdForTab(targetPath, key)
       if (requestedSessionId !== null && (knownReadOnly || tabs.isHistoryOnlyTab(targetPath, key))) {
         await openHistoryOnly(requestedSessionId)
+        return
+      }
+      if (browse) {
+        const error = await preview
+        if (sequence === openSequence && logToken === logSequence) actionError.value = error
         return
       }
       const result = await openSession(targetPath, requestedSessionId, allowInterrupt, workspaceId)
@@ -458,11 +480,11 @@ export const useSessionStore = defineStore('session', () => {
         return
       }
       actionError.value = result.error
-    })
+    }, lane)
   }
 
   /**
-   * 日志首页：普通 Pi 会话用它预读，失败不阻断运行绑定；绑定后由权威投影接管。
+   * 日志首页：普通 Pi 会话可独立阅读；续聊绑定后由权威投影接管。
    * 旧会话以它正式打开只读历史，失败由调用方展示，不创建运行实例。
    * 仅采纳仍属于原项目、会话和标签的响应，并将工作区归属绑定到原标签；后续翻页和展开沿用该历史身份。
    */
@@ -474,7 +496,15 @@ export const useSessionStore = defineStore('session', () => {
     tabKey: string,
     requireReadOnly = false
   ): Promise<SessionError | null> {
-    const result = await readSessionFirstPage(projectPath, sessionId)
+    const requestKey = JSON.stringify([projectPath, sessionId])
+    let request = pendingLogPages.get(requestKey)
+    if (request === undefined) {
+      request = readSessionFirstPage(projectPath, sessionId).finally(() => {
+        pendingLogPages.delete(requestKey)
+      })
+      pendingLogPages.set(requestKey, request)
+    }
+    const result = await request
     const tabs = useWorkspaceTabsStore()
     if (token !== logSequence || !tabs.hasChatTabKey(projectPath, tabKey)) return null
     if (!result.ok) return result.error
@@ -497,24 +527,35 @@ export const useSessionStore = defineStore('session', () => {
     await open(intent.sessionId, intent.allowInterrupt, intent.projectPath, intent.tabKey)
   }
 
-  /** 序列化会话动作；计数覆盖等待中的请求，不能在旧请求 finally 中提前开放输入。 */
-  async function enqueueAction(action: () => Promise<void>): Promise<void> {
-    queuedActions += 1
+  /** 当前目标是否被自身打开动作或全局生命周期屏障阻塞。 */
+  function isTargetOpening(projectPath: string | null, sessionId: string | null): boolean {
+    if (activeLanes.value.has('')) return true
+    return projectPath !== null && sessionId !== null && activeLanes.value.has(JSON.stringify([projectPath, sessionId]))
+  }
+
+  /** 独立目标只等本队尾和最近的全局屏障；屏障本身等待此前全部动作。 */
+  async function enqueueAction(action: () => Promise<void>, lane = ''): Promise<void> {
+    const before = lane === '' ? waitForOpenActions() : Promise.all([actionTails.get(''), actionTails.get(lane)])
+    const pending = before.then(action)
+    const tail = pending.catch(() => {})
+    actionTails.set(lane, tail)
+    activeLanes.value = new Set(actionTails.keys())
     opening.value = true
-    const pending = actionTail.then(action)
-    actionTail = pending.catch(() => {})
     try {
       await pending
     } finally {
-      queuedActions -= 1
-      opening.value = queuedActions > 0
+      if (actionTails.get(lane) === tail) {
+        actionTails.delete(lane)
+        activeLanes.value = new Set(actionTails.keys())
+      }
+      opening.value = actionTails.size > 0
       if (!opening.value) openingProjectPath.value = null
     }
   }
 
-  /** 关闭一个尚在打开中的标签前，先等待已提交动作报告其实际实例身份。 */
-  function waitForOpenActions(): Promise<void> {
-    return actionTail
+  /** 关闭标签前等待所有已提交动作报告实际实例身份，失败不阻断后续动作。 */
+  async function waitForOpenActions(): Promise<void> {
+    await Promise.all(actionTails.values())
   }
 
   function clearPendingTarget(): void {
@@ -650,7 +691,7 @@ export const useSessionStore = defineStore('session', () => {
     const projectPath = pendingProjectPath.value
     const key = pendingTabKey
     clearPendingTarget()
-    await open(target, false, projectPath ?? undefined, key)
+    await open(target, false, projectPath ?? undefined, key, 'confirmed')
   }
 
   /** 用户确认中断后带 `allowInterrupt` 重试待确认的切换或重载。 */
@@ -660,7 +701,7 @@ export const useSessionStore = defineStore('session', () => {
       void reloadCurrent(true)
       return
     }
-    void open(pendingSessionId.value, true, pendingProjectPath.value ?? undefined, pendingTabKey)
+    void open(pendingSessionId.value, true, pendingProjectPath.value ?? undefined, pendingTabKey, 'confirmed')
   }
 
   /** 放弃待确认的切换；运行中的操作不受影响。 */
@@ -680,6 +721,7 @@ export const useSessionStore = defineStore('session', () => {
     windowLimit,
     actionError,
     opening,
+    isTargetOpening,
     openingProjectPath,
     invalidateOpenSelection,
     waitForOpenActions,

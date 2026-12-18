@@ -1,5 +1,4 @@
-/** 单活动 SDK 会话的生命周期所有者：负责绑定、运行请求、按分支读取历史与注入审计，页面级投影与 ready 由主进程映射。
- * 绑定完成后对插件提供的 provider 做一次带网络的模型目录刷新：扩展的模型只能由它自己探测得到。 */
+/** 单活动 SDK 会话的生命周期所有者：负责绑定、运行请求、按分支读取历史，页面级投影与 ready 由主进程映射。 */
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -20,7 +19,7 @@ import { createPresentCardExtension } from './present-card-extension'
 // 后台任务：工具、进程登记与快照推送同属一个内联插件，由宿主在会话关闭时统一回收。
 import { createBackgroundTasksExtension } from './background-tasks/extension'
 import { BackgroundTaskRegistry } from './background-tasks/registry'
-// 记忆归「记忆」插件：工具、每轮背景注入与 /memory 命令随插件停用快照整体装载或整体不注册。
+// 记忆归「记忆」插件：工具与 /memory 命令随插件停用快照整体装载或整体不注册。
 import { createMemoryExtension, MEMORY_EXTENSION_NAME } from './memory'
 // 待办清单与写操作门禁：写文件前的执行清单由它登记。
 import { createTodoListExtension } from './todo-list'
@@ -39,11 +38,11 @@ import type {
   SdkSessionStatus, SdkSessionTarget
 } from './protocol'
 import type {
-  AgentCapabilities, BackgroundTaskView, ExtensionErrorEntry, McpStatus, MemoryInjectionSnapshot, ModelSummary, OutputRate, PiResourceEntry, PiResources,
+  AgentCapabilities, BackgroundTaskView, ExtensionErrorEntry, McpStatus, ModelSummary, OutputRate, PiResourceEntry, PiResources,
   ProjectionBatch, ProjectionSnapshot, PromptDisposition, ResourceIssue, RuntimeDiagnostics, SessionActivity, SessionUsage, SubAgentUsageTotals, HistoryData, HistoryPage, HistoryQuery,
   ThinkingLevel
 } from '../shared/runtime-api'
-import { isMemoryInjectionSnapshot, readAvailableThinkingLevels } from '../shared/runtime-api'
+import { isreadAvailableThinkingLevels } from '../shared/runtime-api'
 import { parseSubAgentView } from '../shared/sub-agent-view'
 import { readMcpSessionConfig } from '../shared-process/mcp-session-config'
 import type { McpSessionConfig } from '../shared-process/mcp-session-config'
@@ -261,8 +260,6 @@ const DIAGNOSTIC_PREFIXES: Readonly<Record<'info' | 'warning' | 'error', string>
 
 /** `/mcp` 是读取 MCP 状态的唯一固定命令；命令文本不接受页面传入。 */
 const MCP_STATUS_PROMPT = '/mcp'
-/** 记忆能力写入的注入审计条目类型；与 memory/context 的 INJECTION_TYPE 一致。 */
-const MEMORY_INJECTION_CUSTOM_TYPE = 'pi-memory.injection.v1'
 
 /** MCP 命令文本由宿主拼出；动作与服务器名都已由主进程校验。 */
 function mcpCommandPrompt(action: SdkMcpCommandAction, serverName: string): string {
@@ -651,8 +648,15 @@ export class SdkSessionRuntime {
         preflightResult: value => { disposition = value; reportAccepted() }
       }))
       // 执行失败与结果未知都不重发，由状态与事件收敛。
-      await Promise.race([accepted, prompt.then(() => undefined, (error: unknown) => { rejection = error }),
-        new Promise<void>(resolvePromise => setTimeout(resolvePromise, PROMPT_ACCEPT_TIMEOUT_MS))])
+      let acceptTimer: ReturnType<typeof setTimeout> | null = null
+      try {
+        await Promise.race([accepted, prompt.then(() => undefined, (error: unknown) => { rejection = error }),
+          new Promise<void>(resolvePromise => {
+            acceptTimer = setTimeout(resolvePromise, PROMPT_ACCEPT_TIMEOUT_MS)
+          })])
+      } finally {
+        if (acceptTimer !== null) clearTimeout(acceptTimer)
+      }
       void prompt.catch(() => {})
     } finally {
       this.promptInFlight = false
@@ -907,21 +911,6 @@ export class SdkSessionRuntime {
     return this.runMcpPrompt(bindingId, MCP_STATUS_PROMPT)
   }
 
-  /**
-   * 记忆注入审计：只读当前绑定会话分支里最近一条审计条目，不执行命令、不读库。
-   * 条目数据可能是旧版本或损坏内容，形状不符时按「没有审计」处理。
-   */
-  readMemoryInjection(bindingId: number): MemoryInjectionSnapshot | null {
-    const session = this.requireBoundSession(bindingId)
-    const branch = session.sessionManager.getBranch()
-    for (let index = branch.length - 1; index >= 0; index--) {
-      const entry = branch[index]
-      if (entry === undefined || entry.type !== 'custom' || entry.customType !== MEMORY_INJECTION_CUSTOM_TYPE) continue
-      return isMemoryInjectionSnapshot(entry.data) ? entry.data : null
-    }
-    return null
-  }
-
   /** MCP 登录/退出/重连：命令文本固定；浏览器授权与回调地址输入仍走既有 Extension UI 通道。 */
   async runMcpCommand(bindingId: number, action: SdkMcpCommandAction, serverName: string): Promise<McpStatus> {
     return this.runMcpPrompt(bindingId, mcpCommandPrompt(action, serverName))
@@ -1145,7 +1134,7 @@ export class SdkSessionRuntime {
           // 会话内卡片：模型只能提交枚举内的卡片类型与动作，按钮落点由渲染层转发到既有通道。
           { name: 'present-card', builtin: true, replaceable: true,
             factory: createPresentCardExtension(!isPluginDisabled(MEMORY_EXTENSION_NAME)) },
-          // 记忆：工具、每轮背景注入与 /memory 命令同属一个插件，停用时整组不注册。
+          // 记忆：工具与 /memory 命令同属一个插件，停用时整组不注册。
           ...(isPluginDisabled(MEMORY_EXTENSION_NAME) ? [] : [{
             name: MEMORY_EXTENSION_NAME, builtin: true, replaceable: true, factory: createMemoryExtension()
           } as InlineExtension]),
@@ -1177,14 +1166,25 @@ export class SdkSessionRuntime {
           bindingGuard
       ]
       const definitionsAt = Date.now()
-      const product = await prepareProductResources(this.sdk, {
-        directory: this.options.productResourcesDir, cwd, agentDir,
-        sharedAgentDir: this.options.sharedAgentDir,
-        settingsManager, extensionFactories,
-        eventBus: this.options.memory.bus, memory: this.options.memory.effective()
-      })
-      const resourcesAt = Date.now()
-      const services = await this.sdk.createAgentSessionServices({ cwd, agentDir, settingsManager,
+      // 两条准备路径独立；失败也等双方收敛，优先保留资源诊断，不让旧任务越过本次装配。
+      const [resources, model] = await Promise.allSettled([
+        prepareProductResources(this.sdk, {
+          directory: this.options.productResourcesDir, cwd, agentDir,
+          sharedAgentDir: this.options.sharedAgentDir,
+          settingsManager, extensionFactories,
+          eventBus: this.options.memory.bus, memory: this.options.memory.effective()
+        }).then(product => ({ product, at: Date.now() })),
+        // 模型运行时仍由本次会话独占，扩展注册后由 SDK 统一刷新。
+        this.sdk.ModelRuntime.create({
+          authPath: join(agentDir, 'auth.json'), modelsPath: join(agentDir, 'models.json'), refreshOnCreate: false
+        }).then(modelRuntime => ({ modelRuntime, at: Date.now() }))
+      ])
+      if (resources.status === 'rejected') throw resources.reason
+      if (model.status === 'rejected') throw model.reason
+      const { product, at: resourcesAt } = resources.value
+      const { modelRuntime, at: modelCreatedAt } = model.value
+      const assemblyAt = Date.now()
+      const services = await this.sdk.createAgentSessionServices({ cwd, agentDir, settingsManager, modelRuntime,
         resourceLoaderOptions: product.options })
       const servicesAt = Date.now()
       if (this.closing) throw new SdkSessionFailure('HOST_NOT_READY')
@@ -1209,8 +1209,13 @@ export class SdkSessionRuntime {
         scopedModels: scope.scopedModels, ...(sessionStartEvent === undefined ? {} : { sessionStartEvent }) })
       logHostTiming('session-create', {
         hostId: this.options.hostId,
-        definitions: definitionsAt - assemblyStartedAt, resources: resourcesAt - definitionsAt,
-        services: servicesAt - resourcesAt, modelScope: scopeAt - servicesAt, session: Date.now() - scopeAt
+        definitions: definitionsAt - assemblyStartedAt,
+        prepare: assemblyAt - definitionsAt,
+        resources: resourcesAt - definitionsAt,
+        modelCreate: modelCreatedAt - definitionsAt,
+        services: servicesAt - assemblyAt,
+        modelScope: scopeAt - servicesAt,
+        session: Date.now() - scopeAt
       })
       if (this.closing) {
         result.session.dispose()

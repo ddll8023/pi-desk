@@ -11,7 +11,7 @@
  * 未提交的普通空闲与未绑定草稿仍由视图原样带走。附件的 objectUrl 由本模块创建与释放：
  * 应用关闭、状态替换或新草稿所属标签消失时统一释放，视图暂时卸载不使预览失效。
  *
- * 会话键取自前台实例报告的会话身份，并在同一实例暂时失去会话身份（宿主失败、关闭中）时沿用上一次：
+ * 会话键在历史阅读态按日志会话固定，绑定后取自前台实例报告的会话身份，并在同一实例暂时失去会话身份（宿主失败、关闭中）时沿用上一次：
  * 否则一次宿主故障就会把用户输入判给另一个会话。跨应用重启保留草稿与图片不在本任务范围内。
  *
  * 另有一条不挂在会话键上的通道：回退与修改重试把原消息文本与附件交回输入区，
@@ -208,6 +208,8 @@ export const useSessionViewStore = defineStore('session-view', () => {
   /** 新建期间以草稿身份隔离旧实例；其余按实际会话、未绑定实例或空闲状态区分。 */
   const key = computed(() => {
     if (workspace.newChatInputKey !== null) return workspace.newChatInputKey
+    // 历史阅读没有前台实例，续聊前后仍共用同一份草稿和阅读位置。
+    if (workspace.isChatLogPreview && runtime.logSessionId !== null) return `${SESSION_KEY_PREFIX}${runtime.logSessionId}`
     if (boundRunId.value === null) return 'idle'
     return boundSessionId.value === null ? `run:${boundRunId.value}` : `${SESSION_KEY_PREFIX}${boundSessionId.value}`
   })

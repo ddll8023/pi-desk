@@ -105,6 +105,8 @@ export type ProjectionSyncState = 'syncing' | 'synced' | 'stale'
  * `appliedRuntimeId` 是这份内容对应的绑定代际，与当前代际不符时必须重新取基准。
  */
 export interface ProjectionSlice {
+  /** 留底时的会话身份，避免实例重新绑定后误用旧分片。 */
+  readonly sessionId: string | null
   messages: readonly ProjectionMessage[]
   tools: readonly ToolExecution[]
   sync: ProjectionSyncState
@@ -163,12 +165,14 @@ export interface RuntimeCore {
   activity: Ref<SessionActivity | null>
   /** 正在展示的日志来源所属会话；null 表示当前展示由绑定投影（或空基准）提供。 */
   logSessionId: Ref<string | null>
+  logProjectPath: Ref<string | null>
   /**
    * 应用一页日志历史：只在会话尚未绑定时生效，绑定投影到达即退场。
    * 它同时固定后续翻页、轮次与续段的读取目标，因此未绑定的会话也能继续往回读。
    */
   applyLogPage(page: HistoryPage, target: { readonly projectPath: string; readonly sessionId: string }): void
   /** 放弃预览时清空展示内容；同一会话的权威基准接管时保留内容，不调用此方法。 */
+  canReuseProjection(runId: number | null, sessionId: string): boolean
   clearPreview(): void
   projectionSync: Ref<ProjectionSyncState>
   projectionTruncated: Ref<boolean>
@@ -238,7 +242,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
    */
   const lastReadyIdentity = ref<{ runId: number; runtimeId: number | null; sessionId: string | null } | null>(null)
   const conversationKey = computed(() => {
-    if (view.value.phase !== 'ready' && logSessionId.value !== null) {
+    if (logSessionId.value !== null) {
       // 日志来源按会话固定键：同一份历史不会因为绑定前后的实例编号不同而重建两次内容。
       return `log:${logSessionId.value}`
     }
@@ -324,8 +328,9 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         && messageKey(first) === messageKey(latestUser)
       if (!detail?.loaded || currentLive) { output.push(...group); group = []; return }
       const seen = new Set(detail.messages.map(messageKey))
+      const groupByKey = new Map(group.map(candidate => [messageKey(candidate), candidate]))
       for (const message of detail.messages) {
-        const live = group.find(candidate => messageKey(candidate) === messageKey(message))
+        const live = groupByKey.get(messageKey(message))
         const liveComplete = live && !live.blocks.some(block => block.truncated || block.notice)
           && (live.role === 'user' || live.generation !== null)
         output.push(live ? { ...message, generation: live.generation, turn: live.turn,
@@ -396,12 +401,18 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     if (result.ok) applyStatus(result.data)
   }
 
-  /** 当前就绪快照的二维目标；未就绪或缺少运行身份时返回 null，调用方据此不发起请求。 */
-  function currentTarget(): RuntimeTarget | null {
+  /** 内部同步与增量应用的真实运行目标；不受日志展示位遮蔽。 */
+  function syncTarget(): RuntimeTarget | null {
     if (view.value.phase !== 'ready') return null
     const status = view.value.snapshot
     if (status.runId === null) return null
     return { runId: status.runId, runtimeId: status.runtimeId }
+  }
+
+  /** 当前可供用户操作的目标；日志占用展示位时不把旧实例暴露给写操作。 */
+  function currentTarget(): RuntimeTarget | null {
+    if (logSessionId.value !== null) return null
+    return syncTarget()
   }
 
   /** 回退处理中或结果未知时，禁止发送和切换模型。 */
@@ -447,7 +458,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
 
   /** 显式确认后回退；成功时同步投影。 */
   async function rewind(request: RuntimeRewindRequest): Promise<boolean> {
-    if (view.value.phase !== 'ready' || rewindBlocksWrites() || preparingPrompt.value
+    if (logSessionId.value !== null || view.value.phase !== 'ready' || rewindBlocksWrites() || preparingPrompt.value
       || promptView.value.phase === 'sending' || modelSwitchView.value.phase === 'switching'
       || view.value.snapshot.info?.isStreaming === true || projectionSync.value !== 'synced'
       || view.value.snapshot.runId !== request.runId || view.value.snapshot.runtimeId !== request.runtimeId
@@ -494,7 +505,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
    * Pi 的拒绝（上下文太小、刚压缩过）已经算命令被消费，只有请求没发出才是 `refused`。
    */
   async function compact(instructions: string | null): Promise<CompactOutcome> {
-    if (view.value.phase !== 'ready' || compactView.value.phase === 'requesting'
+    if (logSessionId.value !== null || view.value.phase !== 'ready' || compactView.value.phase === 'requesting'
       || preparingPrompt.value || promptView.value.phase === 'sending'
       || modelSwitchView.value.phase === 'switching' || rewindBlocksWrites()) return 'refused'
     const status = view.value.snapshot
@@ -576,13 +587,13 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       || current.projectPath !== target.projectPath || current.sessionId !== target.sessionId) return null
     if (!result.ok) {
       if (result.error.code === 'HISTORY_STALE') {
-        if (view.value.phase === 'ready') {
+        if (view.value.phase === 'ready' && (logPage.value === null || previewMatchesBinding())) {
           baselineNeeded = true
           void syncProjection()
           return null
         }
         // 未绑定：重读一次首页（内含一次过期重发），持续改写时不形成重试循环。
-        if (await reloadLogPage(target)) return null
+        if (await reloadLogPage(target) || owner !== history.value) return null
         history.value = emptyHistory()
         return null
       }
@@ -598,12 +609,13 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
    * 过期重发一次由 `readSessionFirstPage` 统一处理，与打开会话时的首页读取共用同一入口。
    */
   async function reloadLogPage(target: { readonly projectPath: string; readonly sessionId: string }): Promise<boolean> {
+    const owner = history.value
     const result = await readSessionFirstPage(target.projectPath, target.sessionId)
     if (!result.ok || result.data.data.kind !== 'page') return false
     if (result.data.projectPath !== target.projectPath || result.data.sessionId !== target.sessionId) return false
     // 期间已换目标或已完成绑定：结果不再属于当前展示，交给原流程处理。
-    if (historyTarget()?.sessionId !== target.sessionId) return false
-    if (view.value.phase === 'ready') return false
+    if (owner !== history.value || historyTarget()?.sessionId !== target.sessionId
+      || logProjectPath.value !== target.projectPath || previewMatchesBinding()) return true
     applyLogPage(result.data.data, target)
     return true
   }
@@ -646,7 +658,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
 
   /** 只为失败或未覆盖的批次补读，即使最后一批之后没有新事件也能追赶。 */
   function scheduleRecovery(): void {
-    const target = currentTarget()
+    const target = syncTarget()
     if (target === null || retryTimer !== null || retryCount >= 3) return
     const epoch = syncEpoch
     const delay = 100 * 4 ** retryCount
@@ -695,7 +707,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     projectionSync.value = 'syncing'
     const lifecycle = deps.lifecycle.count
     while (lifecycle === deps.lifecycle.count) {
-      const target = currentTarget()
+      const target = syncTarget()
       if (target === null) {
         resetProjection()
         return
@@ -703,7 +715,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       const sessionId = view.value.phase === 'ready' ? view.value.snapshot.info?.sessionId ?? null : null
       const snapshotAt = Date.now()
       const result = await getRuntimeProjection(target)
-      const current = currentTarget()
+      const current = syncTarget()
       const currentSessionId = view.value.phase === 'ready' ? view.value.snapshot.info?.sessionId ?? null : null
       if (lifecycle !== deps.lifecycle.count || epoch !== syncEpoch) return
       if (target.runId !== current?.runId || target.runtimeId !== current?.runtimeId
@@ -761,18 +773,14 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     const origin = batch.runId ?? foregroundRunId.value
     if (origin === null) return
     sample('receive', batch.updates.length, origin, batch.runtimeId, batch.seq)
-    if (origin !== foregroundRunId.value) {
+    // 阅读历史时，宿主仍认为原实例在前台；其增量只写留底分片。
+    if (origin !== foregroundRunId.value || (logPage.value !== null && !previewMatchesBinding())) {
       applyBackgroundBatch(origin, batch)
       return
     }
-    const target = currentTarget()
+    const target = syncTarget()
     if (target === null || target.runtimeId !== batch.runtimeId) {
       logProjection('未就绪或绑定不符', batch.runtimeId, batch.seq)
-      return
-    }
-    if (logPage.value !== null && !previewMatchesBinding()) {
-      baselineNeeded = true
-      ackRuntimeProjection(target, batch.seq)
       return
     }
     trackProgress(origin, batch.runtimeId, batch.seq)
@@ -841,10 +849,13 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   /** 离开前台时只为就绪且投影来源匹配的实例留底；日志预览不能作为运行分片。 */
   function stashProjection(runId: number): void {
     if (view.value.phase !== 'ready') return
+    // 日志接管前已留底，迟到的前台切换不能用空分片覆盖后台增量。
+    if (logPage.value !== null && backgroundProjections.has(runId)) return
     if (logPage.value !== null || appliedRunId !== runId) {
       // 没有可复用的前台投影时仍保留空分片并标 stale：后台增量有归属可确认，
       // 切回前台再按权威基准补齐，而不是静默丢弃导致宿主窗口打满。
       backgroundProjections.set(runId, {
+        sessionId: null,
         messages: [],
         tools: [],
         sync: 'stale',
@@ -859,6 +870,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       return
     }
     backgroundProjections.set(runId, {
+      sessionId: view.value.snapshot.info?.sessionId ?? null,
       messages: messages.value,
       tools: tools.value,
       sync: projectionSync.value,
@@ -870,6 +882,18 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
       history: history.value,
       activity: activity.value
     })
+  }
+
+  /** 仅用于预判是否省去日志预览；正式切回仍须核对宿主代际和序号。 */
+  function canReuseProjection(runId: number | null, sessionId: string): boolean {
+    if (runId === null) return false
+    if (runId === foregroundRunId.value) {
+      return view.value.phase === 'ready' && view.value.snapshot.info?.sessionId === sessionId
+        && appliedRunId === runId && appliedRuntimeId === view.value.snapshot.runtimeId
+        && projectionSync.value === 'synced' && !baselineNeeded
+    }
+    const slice = backgroundProjections.get(runId)
+    return slice?.sessionId === sessionId && slice.sync === 'synced' && slice.appliedRuntimeId !== null
   }
 
   /**
@@ -988,8 +1012,10 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         restoreProjection(status.runId)
         sample('switch', appliedSeq, status.runId ?? 0, status.runtimeId ?? 0, status.projectionSeq ?? 0)
         // 绑定匹配且本地已同步的分片可先复用，仍须与就绪状态携带的宿主序号比较。
-        reusedSlice = appliedRunId === status.runId && appliedRuntimeId === status.runtimeId
-          && projectionSync.value === 'synced'
+        reusedSlice = status.runId !== null && status.runtimeId !== null && status.info?.sessionId != null
+          && backgroundProjections.get(status.runId)?.sessionId === status.info.sessionId
+          && appliedRunId === status.runId && appliedRuntimeId === status.runtimeId
+          && projectionSync.value === 'synced' && status.projectionSeq === appliedSeq
       } else resetProjection()
     }
     if (targetChanged || sessionChanged) {
@@ -1044,8 +1070,8 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         logProjection('宿主进度领先，补读快照', status.runtimeId, pendingSeq)
       }
       // 宿主序号领先时，即使没有后续批次也要补读快照；复用分片只免去换实例本身触发的读取。
-      if (behind || previewMatchesBinding() || sessionChanged || status.runtimeId !== appliedRuntimeId
-        || projectionSync.value !== 'synced' || baselineNeeded || (targetChanged && !reusedSlice)) {
+      if (behind || previewMatchesBinding() || status.runtimeId !== appliedRuntimeId
+        || projectionSync.value !== 'synced' || baselineNeeded || ((targetChanged || sessionChanged) && !reusedSlice)) {
         baselineNeeded = false
         void syncProjection(status.runtimeId ?? undefined)
       }
@@ -1090,6 +1116,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
    */
   function applyLogPage(page: HistoryPage, target: { readonly projectPath: string; readonly sessionId: string }): void {
     if (view.value.phase === 'ready' && view.value.snapshot.info?.sessionId === target.sessionId) return
+    if (logPage.value === null && foregroundRunId.value !== null) stashProjection(foregroundRunId.value)
     invalidateSync()
     appliedRunId = null
     appliedRuntimeId = null
@@ -1127,8 +1154,23 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     projectionTruncated.value = false
     droppedMessages.value = 0
     droppedTools.value = 0
-    // 日志展示期间跳过的前台批次只能靠重取补上：只记「欠基准」，不改失步状态，
-    // 由随后的就绪收敛取一次权威快照。
+    // 同一实例重新可见时不一定再有切换事件。只恢复身份匹配且已追平的留底。
+    const status = view.value.phase === 'ready' ? view.value.snapshot : null
+    if (status !== null && status.runId !== null && status.runtimeId !== null) {
+      const saved = backgroundProjections.get(status.runId)
+      if (saved?.sync === 'synced' && saved.sessionId !== null && saved.sessionId === status.info?.sessionId
+        && saved.appliedRuntimeId === status.runtimeId && status.projectionSeq !== undefined
+        && saved.appliedSeq >= status.projectionSeq) {
+        restoreProjection(status.runId)
+        selectProjection(status.runId, status.runtimeId, saved.appliedSeq)
+        baselineNeeded = false
+        return
+      }
+      // 同一就绪实例恢复可见但分片不可复用时，主动补读一次权威基准，不等下一次状态事件。
+      baselineNeeded = false
+      void syncProjection(status.runtimeId)
+      return
+    }
     baselineNeeded = true
   }
 
@@ -1167,7 +1209,9 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     history,
     activity,
     logSessionId,
+    logProjectPath,
     applyLogPage,
+    canReuseProjection,
     clearPreview,
     projectionSync,
     projectionTruncated,

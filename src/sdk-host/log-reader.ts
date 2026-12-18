@@ -3,7 +3,7 @@
  *
  * 边界：只读、只按查询换算一段历史，不缓存权威状态。不建立 AgentSession，也不加载技能、扩展与 MCP，
  * 所以未绑定的会话也能翻页查看；产出的内容只是展示副本，不能据此发送、回退或改写任何东西。
- * 解析结果按「项目 + 会话 + 规范文件路径 + 文件戳」有界复用；同版本并发读取共用一次解析。
+ * 当前分支解析结果按「项目 + 会话 + 规范文件路径 + 文件戳」有界复用；同版本并发读取共用一次解析，游标失效不清除有效检查点。
  * 使用中的记录暂不淘汰，最后一次读取结束后按最近使用顺序裁剪空闲缓存；不保留原始日志文本。
  * 读取前后各复核一次文件戳，读取期间被改写时按目标失效拒绝，不展示可能已经变化的内容。
  * 读到最新一页时顺带写入投影检查点，让随后的绑定直接复用这一页，而不是把同一会话再投影一次。
@@ -25,7 +25,7 @@ const LOG_CACHE_CAPACITY = 8
 const LOG_CACHE_SOURCE_BYTES = 64 * 1024 * 1024
 
 interface CachedLog {
-  readonly pending: Promise<LogSession>
+  readonly pending: Promise<Readonly<ReturnType<LogSession['getBranch']>>>
   readonly sourceBytes: number
   readers: number
 }
@@ -48,6 +48,7 @@ export async function readSessionLog(
 ): Promise<HistoryData> {
   const key = logKey(target)
   let record: CachedLog | undefined
+  let preserveCheckpoint = false
   try {
     const before = await stat(target.sessionFile, { bigint: true })
     if (!before.isFile() || stampOf(before) !== target.fileStamp) {
@@ -60,13 +61,13 @@ export async function readSessionLog(
       cachedLogs.set(key, record)
     }
     record.readers += 1
-    const session = await record.pending
-    const branch = session.getBranch()
+    const branch = await record.pending
     let data: HistoryData
     try {
       data = readBranchHistory(branch, target.query, 0)
     } catch {
-      // 游标或续段位置已不属于当前分支：按目标失效报告，不返回半份历史。
+      // 游标或续段位置已不属于当前分支：按目标失效报告，不清除同一文件版本的有效检查点。
+      preserveCheckpoint = true
       throw new SdkSessionFailure('INVALID_SESSION_TARGET')
     }
     if (stampOf(await stat(target.sessionFile, { bigint: true })) !== target.fileStamp) {
@@ -80,8 +81,10 @@ export async function readSessionLog(
     return data
   } catch (error) {
     // 只移除本次版本及本次持有的记录；旧请求失败不能删掉另一请求刚建立的记录。
-    if (record === undefined || cachedLogs.get(key) === record) cachedLogs.delete(key)
-    checkpoints.forget(target.sessionId, target.fileStamp)
+    if (!preserveCheckpoint) {
+      if (record === undefined || cachedLogs.get(key) === record) cachedLogs.delete(key)
+      checkpoints.forget(target.sessionId, target.fileStamp)
+    }
     throw error
   } finally {
     if (record !== undefined) {
@@ -114,12 +117,12 @@ function trimLogs(): void {
   }
 }
 
-/** 只解析并建立官方内存会话，不把日志文本或任何可写会话保存在缓存里。 */
-async function parseLog(sdk: SdkModule, target: SdkLogTarget): Promise<LogSession> {
+/** 同一文件版本只取一次当前分支，缓存不持有内存会话和其他分支。 */
+async function parseLog(sdk: SdkModule, target: SdkLogTarget): CachedLog['pending'] {
   const entries = sdk.parseSessionEntries(await readFile(target.sessionFile, 'utf8'))
   const header = entries.find(entry => entry.type === 'session')
   if (header?.type !== 'session' || header.id !== target.sessionId) {
     throw new SdkSessionFailure('INVALID_SESSION_TARGET')
   }
-  return sdk.SessionManager.inMemory(target.projectPath, undefined, entries)
+  return sdk.SessionManager.inMemory(target.projectPath, undefined, entries).getBranch()
 }

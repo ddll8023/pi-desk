@@ -26,6 +26,7 @@ import AppButton from '../../ui/AppButton.vue'
 import ImageAnnotationCanvas from './ImageAnnotationCanvas.vue'
 import WorktreeTaskBanner from './WorktreeTaskBanner.vue'
 import { useSessionBranchStore } from '../stores/session-branch'
+import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 
 /** 距底部多少像素内仍视为"停在底部"，避免流式更新时与用户上滚互相争夺。 */
 const STICK_THRESHOLD_PX = 24
@@ -40,6 +41,7 @@ const sessionStore = useSessionStore()
 const sessionViewStore = useSessionViewStore()
 const chatNavigation = useChatNavigationStore()
 const sessionBranchStore = useSessionBranchStore()
+const workspaceTabsStore = useWorkspaceTabsStore()
 const { view: runtimeView, turns, history, projectionSync, projectionTruncated, droppedMessages, droppedTools,
   promptView, preparingPrompt, modelSwitchView, rewindView } = storeToRefs(runtimeStore)
 /** 会话视图的稳定键：宿主被回收（挂起）时仍指向同一会话，消息组件不重建。 */
@@ -164,7 +166,7 @@ const rewindBlockReason = computed<string | null>(() => {
   if (modelSwitchView.value.phase === 'switching') return '正在切换模型，稍后再回退。'
   if (rewindView.value.phase === 'requesting') return '正在回退对话。'
   if (rewindView.value.phase === 'error' && rewindView.value.blocked) return '上次回退结果未知；请重新打开会话。'
-  if (sessionStore.opening) return '正在打开会话，稍后再回退。'
+  if (sessionStore.isTargetOpening(projectStore.currentProject?.path ?? null, workspaceTabsStore.activeSessionId)) return '正在打开会话，稍后再回退。'
   if (sessionStore.awaitingTrust) return '等待项目信任确认，暂时不能回退。'
   if (sessionStore.awaitingInterrupt) return '等待当前操作确认，暂时不能回退。'
   return null
@@ -666,15 +668,27 @@ function jumpToMessage(messageId: string): void {
   void nextTick(() => revealTurn(turn))
 }
 
+/** 轮次与用户消息按文档顺序纵向排列；实时集合跟随插页变化，只测量二分命中的节点。 */
+function firstBelow(nodes: HTMLCollectionOf<Element>, edge: 'top' | 'bottom', line: number): number {
+  let low = 0
+  let high = nodes.length
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2)
+    const node = nodes.item(middle)
+    if (node === null || node.getBoundingClientRect()[edge] > line) high = middle
+    else low = middle + 1
+  }
+  return low
+}
+
 /** 视口顶部所在的那一轮：折叠改变高度时以它为锚点，阅读位置不跳。 */
 function topVisibleTurn(element: HTMLElement): HTMLElement | null {
   const body = content.value
   if (body === null) return null
   const top = element.getBoundingClientRect().top
-  for (const turn of body.querySelectorAll<HTMLElement>('.chat-turn')) {
-    if (turn.getBoundingClientRect().bottom > top) return turn
-  }
-  return null
+  const nodes = body.getElementsByClassName('chat-turn')
+  const turn = nodes.item(firstBelow(nodes, 'bottom', top))
+  return turn instanceof HTMLElement ? turn : null
 }
 
 /**
@@ -683,6 +697,11 @@ function topVisibleTurn(element: HTMLElement): HTMLElement | null {
  * 展开走的是跳到该轮开头，见 revealTurn。
  */
 function withAnchoredLayout(mutate: () => void): void {
+  // 贴底时忽略锚点，避免流式输出每批重复测量布局。
+  if (stickToBottom.value) {
+    mutate()
+    return
+  }
   const element = scroller.value
   const anchor = element === null ? null : topVisibleTurn(element)
   const before = anchor?.getBoundingClientRect().top ?? null
@@ -749,12 +768,16 @@ function updateActiveNavigation(): void {
   const body = content.value
   if (element === null || body === null) return
   const readingTop = element.getBoundingClientRect().top + READING_OFFSET_PX + 1
-  let activeId = entries[0]?.id ?? null
-  for (const anchor of body.querySelectorAll<HTMLElement>('.chat-message-user[data-message-id]')) {
-    if (anchor.getBoundingClientRect().top > readingTop) break
-    activeId = anchor.dataset.messageId ?? activeId
+  const anchors = body.getElementsByClassName('chat-message-user')
+  // 待发送气泡也使用用户消息样式，但没有正式消息身份，不能成为导航目标。
+  for (let index = firstBelow(anchors, 'top', readingTop) - 1; index >= 0; index -= 1) {
+    const id = anchors.item(index)?.getAttribute('data-message-id')
+    if (id != null) {
+      activeNavId.value = id
+      return
+    }
   }
-  activeNavId.value = activeId
+  activeNavId.value = entries[0]?.id ?? null
 }
 
 /**
@@ -872,9 +895,6 @@ onBeforeUnmount(() => {
         <div v-show="!props.hidden" class="contents">
         <p v-if="syncNotice" role="status" class="status-notice status-notice-info">{{ syncNotice }}</p>
         <p v-if="truncationNotice" role="status" class="status-notice">{{ truncationNotice }}</p>
-        <p v-if="logActive" role="status" class="status-notice status-notice-info">
-          已显示该会话的历史；正在连接可执行会话，连接完成前不能发送、回退或压缩。
-        </p>
         <p v-if="rewindView.phase === 'requesting'" role="status" class="status-notice status-notice-info">{{ pendingEdit ? '正在回退并重发修改后的消息…' : '正在回退对话并同步历史…' }}</p>
         <p v-else-if="rewindView.phase === 'error'" role="alert" class="status-notice status-notice-error">{{ rewindView.error.message }}</p>
         <p v-else-if="rewindView.phase === 'done' && rewindView.cancelled" role="status" class="status-notice">Pi 扩展取消了回退；原消息文本未交回输入框。</p>
@@ -883,7 +903,7 @@ onBeforeUnmount(() => {
         <HistoryLoadSentinel
           v-if="history.before !== null || history.loading || history.error"
           :cursor="history.before ?? 'history-start'"
-          :enabled="!props.hidden && runtimeView.phase === 'ready' && projectionSync === 'synced' && (!stickToBottom || historyIntent)"
+          :enabled="!props.hidden && (logActive || runtimeView.phase === 'ready') && projectionSync === 'synced' && (!stickToBottom || historyIntent)"
           :loading="history.loading"
           :error="history.error"
           @load="loadEarlier"
@@ -899,7 +919,7 @@ onBeforeUnmount(() => {
           :actions-disabled="!canRewind"
           :disabled-reason="rewindBlockReason"
           :detail="turn.historyId ? history.turns[turn.historyId] : undefined"
-          :history-available="!props.hidden && runtimeView.phase === 'ready'"
+          :history-available="!props.hidden && (logActive || runtimeView.phase === 'ready')"
           :owner-key="conversationKey"
           @visibility="(visible, ownerKey) => turn.historyId && runtimeStore.setHistoryVisibility(turn.historyId, !props.hidden && visible, ownerKey)"
           @load-detail="(more) => !props.hidden && turn.historyId && runtimeStore.loadHistoryTurn(turn.historyId, more)"
@@ -926,7 +946,7 @@ onBeforeUnmount(() => {
           <div v-if="emptyState.action === 'new-session'" class="mt-2 flex flex-wrap items-center justify-center gap-2">
             <AppButton
               variant="primary"
-              :disabled="sessionStore.opening"
+              :disabled="sessionStore.isTargetOpening(projectStore.currentProject?.path ?? null, workspaceTabsStore.activeSessionId)"
               @click="startNewSession"
             >
               新建会话

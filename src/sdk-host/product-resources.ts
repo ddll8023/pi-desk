@@ -86,6 +86,13 @@ function cachedBundle(directory: string): AgentResourceBundle {
  */
 const productSkillCache = new Map<string, { readonly key: string; readonly value: Skill[] }>()
 
+/** 仅准备随包资源，不读取项目配置、不执行扩展；正式装配仍按文件戳复核。 */
+export function prepareBundledSkills(sdk: Sdk, directory: string) {
+  const bundle = cachedBundle(directory)
+  const productSkills = bundle.skills.flatMap(item => loadProductSkill(sdk, agentResourcePath(bundle.root, item.entry), item.id))
+  return { bundle, productSkills }
+}
+
 function loadProductSkill(sdk: Sdk, path: string, id: string): Skill[] {
   const key = `${stampOf(path)}|${stampOf(dirname(path))}`
   const cached = productSkillCache.get(path)
@@ -124,7 +131,7 @@ function describeFatal(issues: readonly ResourceIssue[]): string {
  * 因此缓存键里同时带 cwd 与信任状态，并靠文件戳保证设置一改就重新解析。
  */
 export async function prepareProductResources(sdk: Sdk, input: ProductResourceInput): Promise<ProductResourceAssembly> {
-  const bundle = cachedBundle(input.directory)
+  const { bundle, productSkills } = prepareBundledSkills(sdk, input.directory)
   const builtinExtensions = input.extensionFactories.flatMap(item =>
     typeof item !== 'function' && item.builtin ? [item.name] : [])
   const resolver = new sdk.DefaultPackageManager({
@@ -160,8 +167,6 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
     externalExtensions.push(resource.path)
   }
 
-  const productSkills = bundle.skills.flatMap(item =>
-    loadProductSkill(sdk, agentResourcePath(bundle.root, item.entry), item.id))
   // 子代理身份规范只由子进程按目录读取：主会话技能列表去掉它们，避免模型把「派子代理」当成「加载技能」。
   const sessionSkills = productSkills.filter(skill =>
     !bundle.skills.some(item => item.subAgentOnly && item.id === skill.name))

@@ -9,7 +9,7 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { cloneImageAnnotations, hasImageAnnotations, imageAnnotationError } from '../../../../shared/image-annotation'
 import type { ImageAnnotationDocument } from '../../../../shared/image-annotation'
 import { PROMPT_IMAGE_MAX_COUNT } from '../../../../shared/runtime-api'
-import type { OutputRate, PiResourceEntry, PiResourceKind, PromptBehavior, PromptDisposition, PromptImageInput, QueueAction, QueueView, RuntimeTarget } from '../../../../shared/runtime-api'
+import type { OutputRate, PiResourceEntry, PiResourceKind, PromptBehavior, PromptDisposition, PromptImageInput, QueueAction, QueueView } from '../../../../shared/runtime-api'
 import { useExtensionUiStore } from '../stores/extension-ui'
 import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { usePluginsStore } from '../../shell/stores/plugins'
@@ -32,7 +32,6 @@ import AlertDialog from '../../ui/AlertDialog.vue'
 import RuntimeModelSelect from '../../providers/components/RuntimeModelSelect.vue'
 import RuntimeThinkingSelect from './RuntimeThinkingSelect.vue'
 import UsageDetailDialog from './UsageDetailDialog.vue'
-import MemoryInjectionDialog from './MemoryInjectionDialog.vue'
 import PromptImageMaterials from './PromptImageMaterials.vue'
 import PromptRichEditor from './PromptRichEditor.vue'
 import { hasProjectEntryDragData, projectEntryReferenceText, readProjectEntryDragData } from '../../ui/project-entry-drag'
@@ -61,6 +60,8 @@ let startupPromptId: number | null = null
 let mounted = true
 let startupProjectPath: string | null = null
 let startupTabKey: string | null = null
+/** 续聊固定到点击发送时的历史身份，不接受其他实例的就绪通知。 */
+let startupSessionId: string | null = null
 /**
  * 本次派发的排队方式：按待发送输入的唯一编号临时记录，只在派发时读取一次。
  * 不进入草稿持久化，也不改会话状态——排队语义完全由宿主按此值决定。
@@ -68,17 +69,7 @@ let startupTabKey: string | null = null
 const submittedAt = new Map<number, number>()
 const promptBehaviors = new Map<number, PromptBehavior>()
 const submitting = ref(false)
-/** 记忆注入卡片：`/memory status` 在桌面打开它，带参数时仍走扩展命令的文本输出。 */
-const memoryInjectionOpen = ref(false)
-const memoryInjectionTarget = computed<RuntimeTarget | null>(() => {
-  if (runtimeView.value.phase !== 'ready') return null
-  const snapshot = runtimeView.value.snapshot
-  return snapshot.runId === null ? null : { runId: snapshot.runId, runtimeId: snapshot.runtimeId }
-})
 const pendingRecoveryId = ref<number | null>(null)
-// 卡片只描述当前会话最近一次注入：切标签或项目后关闭，避免把另一个会话的数据留在屏幕上。
-watch(() => [workspaceTabsStore.activeTab, projectStore.currentProject?.path] as const,
-  () => { memoryInjectionOpen.value = false })
 const pendingSyncPrompt = computed(() => {
   const pending = sessionViewStore.pendingPrompt
   return props.active && pending !== null && (pending.phase === 'accepted' || pending.phase === 'unconfirmed')
@@ -252,7 +243,10 @@ const imageSupported = computed(() => {
   return current?.imageInput ?? null
 })
 
-const runtimeReady = computed(() => !workspaceTabsStore.isChatNewDraft && runtimeView.value.phase === 'ready')
+const runtimeReady = computed(() => workspaceTabsStore.isChatReady && runtimeView.value.phase === 'ready')
+const targetOpening = computed(() => (
+  sessionStore.isTargetOpening(projectStore.currentProject?.path ?? null, workspaceTabsStore.activeSessionId)
+))
 const historyOnly = computed(() => workspaceTabsStore.isChatHistoryOnly)
 const canStartRuntime = computed(() => (
   (workspaceTabsStore.isChatNewDraft && !workspaceTabsStore.isChatResetting && !workspaceTabsStore.isChatBinding)
@@ -395,7 +389,7 @@ const canSubmit = computed(() => {
   // 交互条件比“可见”严：内容可以先展示，向尚未确认的目标提交则不行。
   if (historyOnly.value || !props.active || !workspaceTabsStore.isChatInteractive) return false
   if (submitting.value || sessionViewStore.pendingPrompt?.phase === 'recovering'
-    || sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt) return false
+    || targetOpening.value || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt) return false
   if (workspaceTabsStore.isChatNewDraft) return canStartRuntime.value && projectStore.currentProject !== null
   if (sending.value || preparingPrompt.value || modelSwitchView.value.phase === 'switching'
     || (sessionViewStore.currentFirstSelection !== null && runtimeStore.thinkingLevelView.phase === 'switching')
@@ -453,7 +447,7 @@ const status = computed<{ readonly kind: 'info' | 'error'; readonly text: string
   if (workspaceTabsStore.isChatNewDraft) {
     if (sessionStore.awaitingTrust) return { kind: 'info', text: '请先完成项目信任确认；新草稿会保留。' }
     if (sessionStore.awaitingInterrupt) return { kind: 'info', text: '请先处理操作确认；新草稿会保留。' }
-    if (sessionStore.opening || workspaceTabsStore.isChatBinding || startupRequested.value) {
+    if (targetOpening.value || workspaceTabsStore.isChatBinding || startupRequested.value) {
       return { kind: 'info', text: '正在准备新会话；待发送消息已固定，可以继续编辑下一条。' }
     }
     return { kind: 'info', text: commandHint.value ?? '发送后开始新会话。' }
@@ -1103,12 +1097,6 @@ async function submit(steer = false): Promise<void> {
     }
     return
   }
-  // `/memory status` 由桌面打开注入卡片；带参数（如 json）仍交给扩展命令输出文本。
-  if (/^\/memory(\s+status)?$/.test(draft.value.trim())) {
-    draft.value = ''
-    memoryInjectionOpen.value = true
-    return
-  }
   // 新建对话由 Desktop 发起：在当前标签内就地替换，结束原实例并清空它的会话身份。
   // 判定用 trim：斜杠补全写入的候选带一个尾随空格，命令文本不能因此被当成普通输入发给模型。
   if (draft.value.trim() === '/new') {
@@ -1202,11 +1190,12 @@ async function submit(steer = false): Promise<void> {
     // 普通空标签与 `/new` 草稿都不恢复旧挂起会话；启动后只处理点击发送时固定的快照。
     startupProjectPath = projectPath
     startupTabKey = tabKey
+    startupSessionId = workspaceTabsStore.isNewConversationDraft ? null
+      : workspaceTabsStore.sessionIdForTab(projectPath, tabKey) ?? runtimeStore.suspendedSessionId
     startupPromptId = pending.id
     startupRequested.value = true
     try {
-      await sessionStore.open(workspaceTabsStore.isNewConversationDraft ? null : runtimeStore.suspendedSessionId,
-        false, projectPath, tabKey)
+      await sessionStore.open(startupSessionId, false, projectPath, tabKey, 'execute')
       if (startupPromptId === pending.id && sessionStore.actionError !== null) cancelStartup()
     } catch (error) {
       if (startupPromptId === pending.id) {
@@ -1343,7 +1332,7 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
       || runtimeView.value.snapshot.runtimeId !== target.runtimeId
       || runtimeView.value.snapshot.info?.sessionId !== target.info?.sessionId
       || sessionViewStore.key !== originKey || workspaceTabsStore.activeTab !== pending.tabKey
-      || !props.active || sessionStore.opening) {
+      || !props.active || targetOpening.value) {
       restorePendingPrompt(id)
       return
     }
@@ -1411,13 +1400,13 @@ async function restoreFollowingInput(projectPath: string, tabKey: string, inputK
 async function confirmPendingRecovery(): Promise<void> {
   const id = pendingRecoveryId.value
   pendingRecoveryId.value = null
-  if (id === null || !mounted || !props.active || submitting.value || sessionStore.opening) return
+  if (id === null || !mounted || !props.active || submitting.value || targetOpening.value) return
   const selected = sessionViewStore.pendingPrompt
   if (selected?.id !== id || selected.phase !== 'unconfirmed' || selected.checking) return
   await sessionViewStore.checkPendingPrompt(id)
   const pending = sessionViewStore.getPendingPrompt(id)
   if (pending === null || pending.phase !== 'unconfirmed' || pending.checking || pending.target === null
-    || !mounted || !props.active || sessionStore.opening || workspaceTabsStore.activeTab !== pending.tabKey
+    || !mounted || !props.active || targetOpening.value || workspaceTabsStore.activeTab !== pending.tabKey
     || projectStore.currentProject?.path !== pending.projectPath) return
 
   const following: SessionInput = { draft: draft.value, images: [...pendingImages.value] }
@@ -1507,8 +1496,10 @@ function stop(): void {
 /** 启动只等待原标签绑定就绪；首发和已绑定后的重试共用同一派发入口。 */
 watch(
   () => startupRequested.value && runtimeReady.value && projectionSync.value === 'synced'
-    && !sessionStore.opening && !sessionStore.awaitingTrust && !sessionStore.awaitingInterrupt
+    && !targetOpening.value && !sessionStore.awaitingTrust && !sessionStore.awaitingInterrupt
     && props.active && workspaceTabsStore.activeTab === startupTabKey
+    && projectStore.currentProject?.path === startupProjectPath
+    && (startupSessionId === null || runtimeInfo.value?.sessionId === startupSessionId)
     && canSubmit.value,
   (pending) => {
     if (!pending || startupPromptId === null) return
@@ -1529,7 +1520,7 @@ watch(() => runtimeView.value.phase, (phase) => {
   if (phase === 'failed' || phase === 'closed' || phase === 'stopping') cancelStartup()
 })
 watch(() => sessionStore.awaitingTrust || sessionStore.awaitingInterrupt, (awaiting, previous) => {
-  if (previous && !awaiting && !sessionStore.opening && !runtimeReady.value) cancelStartup()
+  if (previous && !awaiting && !targetOpening.value && !runtimeReady.value) cancelStartup()
 })
 
 /** 启动取消或显式恢复后的快照只交回原标签，合并后续草稿，不自动发送。 */
@@ -1826,12 +1817,12 @@ onMounted(() => {
     <div class="chat-column mx-auto">
       <div v-if="pendingSyncPrompt !== null" class="mb-2 flex flex-wrap items-center gap-2">
         <p v-if="pendingSyncPrompt.phase === 'unconfirmed'" class="text-xs text-desk-muted" role="status">提交结果未确认，文字和附件已保留。</p>
-        <AppButton variant="compact" :disabled="pendingSyncPrompt.checking || submitting || sessionStore.opening"
+        <AppButton variant="compact" :disabled="pendingSyncPrompt.checking || submitting || targetOpening"
           @click="sessionViewStore.checkPendingPrompt(pendingSyncPrompt.id)">
           {{ pendingSyncPrompt.checking ? '正在核对…' : '重新同步' }}
         </AppButton>
         <AppButton v-if="pendingSyncPrompt.phase === 'unconfirmed'" variant="compact"
-          :disabled="pendingSyncPrompt.checking || submitting || sessionStore.opening"
+          :disabled="pendingSyncPrompt.checking || submitting || targetOpening"
           @click="pendingRecoveryId = pendingSyncPrompt.id">
           结束原运行并恢复输入
         </AppButton>
@@ -2151,11 +2142,6 @@ onMounted(() => {
         :usage="usage"
         :rate="rate"
         @close="usageOpen = false"
-      />
-      <MemoryInjectionDialog
-        :open="memoryInjectionOpen"
-        :target="memoryInjectionTarget"
-        @close="memoryInjectionOpen = false"
       />
     </Teleport>
   </section>

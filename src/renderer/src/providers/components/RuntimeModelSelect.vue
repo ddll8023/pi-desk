@@ -11,6 +11,7 @@ import { useRuntimeStore } from '../../sessions/stores/runtime'
 import { runtimeStageText } from '../../sessions/runtime-stage-text'
 import { useSessionStore } from '../../sessions/stores/session'
 import { useSessionViewStore } from '../../sessions/stores/session-view'
+import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 import AppButton from '../../ui/AppButton.vue'
 import AppSelect from '../../ui/AppSelect.vue'
 
@@ -26,6 +27,7 @@ const antigravityStore = useAntigravityStore()
 const sessionStore = useSessionStore()
 const sessionViewStore = useSessionViewStore()
 const projectStore = useProjectStore()
+const workspaceTabsStore = useWorkspaceTabsStore()
 const {
   view, capabilitiesView, modelSwitchView, promptView,
   modelPreviewView, piDefaultModelView, piDefaultModelLoaded, piDefaultModel,
@@ -255,7 +257,10 @@ const error = computed(() => {
     ?? (piDefaultModel.value === null ? preview.value?.defaultModelError : null)
     ?? unavailableChoice.value
 })
-const sessionChanging = computed(() => sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt)
+const sessionChanging = computed(() => (
+  sessionStore.isTargetOpening(projectStore.currentProject?.path ?? null, workspaceTabsStore.activeSessionId)
+  || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt
+))
 const disabledReason = computed(() => {
   if (props.resetting || sessionViewStore.pendingPrompt?.phase === 'starting') return '正在准备发送，稍后可选择模型'
   if (sessionChanging.value) return '正在处理会话切换'

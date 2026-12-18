@@ -1,4 +1,4 @@
-/** SDK 宿主入口：初始化不建立会话，内部生命周期与解除等待控制分开分派，不提供页面提交入口；日志读取与投影检查点在同一进程内共享，绑定可直接复用查看时解析出的首页。 */
+/** SDK 宿主入口：初始化不建立会话（就绪后异步预热随包公共资源，不阻塞握手且不读取项目配置或扩展），内部生命周期与解除等待控制分开分派，不提供页面提交入口；日志读取与投影检查点在同一进程内共享，绑定可直接复用查看时解析出的首页。 */
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, resolve } from 'node:path'
 import { SDK_HOST_PROTOCOL_VERSION, isSdkHostRequest } from './protocol'
@@ -11,6 +11,7 @@ import type {
   SdkSessionReference
 } from './protocol'
 import { loadSdkModule } from '../shared-process/runtime'
+import { prepareBundledSkills } from './product-resources'
 import type { SdkModule } from '../shared-process/runtime'
 import { SdkSessionFailure, SdkSessionRuntime } from './session-runtime'
 import { MemoryConfigurationHolder } from './memory-configuration'
@@ -137,6 +138,11 @@ async function initialize(request: Extract<SdkHostRequest, { type: 'initialize' 
       type: 'ready', agentDir: actualAgentDir, sdkVersion: sdk.VERSION })
     send({ version: SDK_HOST_PROTOCOL_VERSION, hostId: request.hostId, type: 'session-state', seq: ++seq,
       status: sessions.getStatus() })
+    // 不延迟握手；预热失败由正式装配重试并报告原始资源错误。
+    setImmediate(() => {
+      if (closing || !ready) return
+      try { prepareBundledSkills(sdk, request.productResourcesDir) } catch { /* 预热不决定宿主可用性。 */ }
+    })
   } catch { if (!closing) fail(request, 'SDK_LOAD_FAILED') } finally { initializing = false }
 }
 
@@ -246,9 +252,6 @@ async function dispatch(request: SdkHostRequest): Promise<void> {
       return
     case 'mcp-status':
       send({ ...envelope, type: 'mcp-status-result', status: await runtime.readMcpStatus(request.bindingId) })
-      return
-    case 'memory-injection':
-      send({ ...envelope, type: 'memory-injection-result', injection: runtime.readMemoryInjection(request.bindingId) })
       return
     case 'mcp-command':
       send({ ...envelope, type: 'mcp-command-result',

@@ -18,7 +18,7 @@
  * 直接解除占用——这类会话没有文件、无法从列表重开，保留只会留下「未命名会话」占位行。
  *
  * 查看历史不新增执行占用：优先复用原服务宿主，再借同项目执行宿主或只读池，不改变前台选择；
- * 池中宿主不登记运行实例，打开已有会话时按会话接管、新建会话时按项目接管，
+ * 池中宿主不登记运行实例，打开已有会话时优先按原日志宿主接管、未命中时与新建会话一样接管同项目池中可用进程，
  * 进程内缓存与检查点因此可以继续复用。
  */
 import { recordSession } from './performance-recorder'
@@ -42,7 +42,6 @@ import type {
   McpCommandAction,
   McpCommandResult,
   McpStatusResult,
-  MemoryInjectionResult,
   OutputRate,
   ProjectionBatch,
   ProjectionResult,
@@ -253,6 +252,7 @@ function sameStatus(left: RuntimeStatus, right: RuntimeStatus): boolean {
     && left.sessionId === right.sessionId
     && left.sdkVersion === right.sdkVersion
     && left.lastError === right.lastError
+    && left.startupStage === right.startupStage
     && sameResourceIssues(left.resourceIssues, right.resourceIssues)
     && left.projectionSeq === right.projectionSeq
     && (left.modelCatalogVersion ?? 0) === (right.modelCatalogVersion ?? 0)
@@ -422,13 +422,11 @@ export class SdkRuntimeBridge {
     return ++this.selectionSeed
   }
 
-  /**
-   * 选择完成后的归属收敛：本次选择已被更晚的选择取代时，按登记把前台还给该项目最近一次前台的实例，
-   * 不把前台留在本次目标上。这样慢请求完成时不会把用户已经切走的会话又拉回前台。
-   */
-  private settleSelection(selection: number, owner: SessionOwner): void {
-    if (selection === this.selectionSeed) return
-    this.focusProject(owner.projectPath)
+  /** 在改变前台之前拦截迟到选择；已经开始的绑定只收敛自身，不再重新选择项目。 */
+  private requireCurrentSelection(selection: number | null): void {
+    if (selection !== null && selection !== this.selectionSeed) {
+      throw new SdkHostError('SESSION_OPERATION_CONFLICT', '已切换到其他会话，未执行旧选择。')
+    }
   }
 
   /** 全部属于 SDK 宿主的运行实例（跳过独立后端实例）。 */
@@ -538,6 +536,8 @@ export class SdkRuntimeBridge {
     const task = previous.catch(() => {}).then(async () => {
       try { await this.options.workspaces.bindSession(projectPath, sessionId, workspaceId) }
       catch { throw new SdkHostError('AUTHORIZATION_FAILED', '工作区绑定未能保存；已阻止继续发送，请重新打开会话。') }
+    }).finally(() => {
+      if (this.workspaceBindings.get(runId) === task) this.workspaceBindings.delete(runId)
     })
     this.workspaceBindings.set(runId, task)
     return task
@@ -935,15 +935,12 @@ export class SdkRuntimeBridge {
       if (!this.detachers.has(reusable.runId)) this.attachRun(reusable.runId, reusable.owner)
       return reusable
     }
-    // 新建会话没有会话标识，按会话寻址的池宿主根本命中不到；直接接住该项目在启动预热/列表读取时
-    // 已建立的进程，首个新对话才不必再付一次完整冷启动。
-    if (owner.sessionId === null) {
-      const warm = this.options.logHosts.take(owner.projectPath)
-      if (warm !== null) {
-        const adopted = this.adoptHost(warm)
-        recordSession('warm', adopted.runId)
-        return adopted
-      }
+    // 新建或原日志宿主未命中时，接管同项目池中的可用进程；不据此跳过会话文件校验。
+    const warm = this.options.logHosts.take(owner.projectPath)
+    if (warm !== null) {
+      const adopted = this.adoptHost(warm)
+      recordSession('warm', adopted.runId)
+      return adopted
     }
     const runId = this.options.runs.allocateRunId()
     recordSession('cold', runId)
@@ -1067,6 +1064,8 @@ export class SdkRuntimeBridge {
     if (this.hostUnavailable(run)) {
       // 没有存活宿主可等待，占用可以安全解除。
       this.options.runs.release(runId)
+      this.publishedRunStatuses.delete(runId)
+      this.workspaceBindings.delete(runId)
       this.forgetLogHosts(runId)
       this.detachRun(runId)
       this.publishRuns()
@@ -1080,6 +1079,8 @@ export class SdkRuntimeBridge {
       this.options.runs.beginClose(runId)
       const result = await run.owner.runSessionAction('release', { kind: 'new' }, run.owner.getSessionIdentity(), interrupt)
       this.options.runs.release(runId)
+      this.publishedRunStatuses.delete(runId)
+      this.workspaceBindings.delete(runId)
       this.forgetLogHosts(runId)
       // 占用解除后该实例不再承载会话：取消订阅，避免已释放实例继续向页面广播状态与快照。
       this.detachRun(runId)
@@ -1285,19 +1286,6 @@ export class SdkRuntimeBridge {
     this.keepAlive(matched.run.runId)
     try {
       return { ok: true, data: await matched.run.owner.readMcpStatus() }
-    } catch (error) {
-      return { ok: false, error: runtimeErrorOf(error) }
-    }
-  }
-
-  /** 记忆注入审计只读目标实例当前绑定会话的最后一条审计；不执行命令、不读库。 */
-  async readMemoryInjection(target: RuntimeTarget): Promise<MemoryInjectionResult> {
-    const matched = this.matchedRun(target)
-    if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }
-    if (matched.bindingId === null) return { ok: false, error: UNBOUND_ERROR }
-    this.keepAlive(matched.run.runId)
-    try {
-      return { ok: true, data: { injection: await matched.run.owner.readMemoryInjection() } }
     } catch (error) {
       return { ok: false, error: runtimeErrorOf(error) }
     }
@@ -1518,6 +1506,7 @@ export class SdkRuntimeBridge {
         throw new SdkHostError('INVALID_SESSION_TARGET', '后台只能新建或接入指定会话，不能重载、中断或使用不匹配的会话身份。')
       }
     }
+    this.requireCurrentSelection(selection)
     if (action !== 'reload') {
       // 只让桌面切换清扫空会话；手机接入不能释放桌面仍在准备的空白对话。
       if (selection !== null) this.releaseEmptySessionRuns()
@@ -1525,6 +1514,7 @@ export class SdkRuntimeBridge {
       if (occupied !== null) {
         // 等回收收敛后重新查占用，不能把等待期间已释放或换绑的旧对象当作目标。
         await this.awaitReclaim(occupied.runId)
+        this.requireCurrentSelection(selection)
         if (this.shuttingDown) throw new SdkHostError('HOST_CLOSED', '应用正在退出，不能打开或恢复会话。')
         occupied = this.reuseOccupied(owner)
         if (occupied !== null) {
@@ -1536,7 +1526,6 @@ export class SdkRuntimeBridge {
             && session.bindingId !== null && session.sessionId === owner.sessionId) {
             if (selection !== null) {
               this.focusRun(occupied.runId)
-              this.settleSelection(selection, owner)
             } else {
               this.keepAlive(occupied.runId)
             }
@@ -1583,7 +1572,6 @@ export class SdkRuntimeBridge {
         await this.recordWorkspaceBinding(run.runId)
       }
       this.publishState()
-      if (selection !== null) this.settleSelection(selection, owner)
       return { cancelled: result.cancelled, runId: run.runId }
     } catch (error) {
       this.options.runs.failOpen(run.runId)
@@ -1591,7 +1579,7 @@ export class SdkRuntimeBridge {
       throw error
     } finally {
       // 后台实例没有前台切换来安排回收，恢复或失败收尾后主动交还原有空闲回收规则。
-      if (selection === null) this.scheduleReclaim(run.runId)
+      if (selection === null || selection !== this.selectionSeed) this.scheduleReclaim(run.runId)
     }
   }
 

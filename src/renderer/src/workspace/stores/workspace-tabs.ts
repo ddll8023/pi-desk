@@ -275,7 +275,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   })
 
   const isChatReady = computed(() => {
-    if (isChatNewDraft.value || isChatHistoryOnly.value || isChatAntigravity.value) return false
+    if (isChatNewDraft.value || isChatHistoryOnly.value || isChatAntigravity.value || runtimeStore.logSessionId !== null) return false
     const key = activeTab.value
     // 可见性不看 `projectStore.switching`：切换期间活动标签已指向目标项目，身份不匹配自然不显示，
     // 而拿切换状态当可见条件会让整块面板在切换途中被迫退回等待态。
@@ -289,13 +289,14 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
 
   /**
    * 活动标签是否正在展示会话日志历史：内容已经可见，但可执行会话尚未绑定。
-   * 它让面板先出内容，同时不放开任何写入——`isChatInteractive` 仍要求 `isChatReady`。
+   * 普通 Pi 历史允许提交恢复请求，旧只读会话不允许提交。
    */
   const isChatLogPreview = computed(() => {
     if (isChatNewDraft.value) return false
     const key = activeTab.value
     const sessionId = runtimeStore.logSessionId
-    if (sessionId === null || key === null || !isChatKey(key)) return false
+    if (sessionId === null || key === null || !isChatKey(key)
+      || runtimeStore.logProjectPath !== currentProjectPath.value) return false
     const record = chatTabs.value[key]
     if (record === undefined || record.sessionId !== sessionId) return false
     return !isChatReady.value
@@ -306,8 +307,9 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
    * 新草稿只允许发起首次绑定，不把旧 Runtime 的就绪状态当作可发送目标。
    */
   const isChatInteractive = computed(() => (
-    (isChatReady.value || isChatNewDraft.value) && !isChatResetting.value && !isChatBinding.value
-      && !session.opening && !projectStore.switching
+    (isChatReady.value || isChatNewDraft.value || (isChatLogPreview.value && !isChatHistoryOnly.value))
+      && !isChatResetting.value && !isChatBinding.value
+      && !session.isTargetOpening(currentProjectPath.value, activeSessionId.value) && !projectStore.switching
       && activeWorkspace.value?.phase === 'ready' && !taskWorkspaces.isLocked(activeWorkspace.value.id)
   ))
 
@@ -411,7 +413,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   async function activateTab(key: string): Promise<ChatOpenIntent | null> {
     const projectPath = currentProjectPath.value
     if (projectPath === null || !projectKeys.value.includes(key)) return null
-    if (activeTab.value === key && (!isChatKey(key) || isChatReady.value)) return null
+    if (activeTab.value === key && (!isChatKey(key) || isChatReady.value || isChatLogPreview.value)) return null
     selectLocal(projectPath, key)
     return isChatKey(key) ? focusIntent(projectPath, key) : null
   }
@@ -1079,8 +1081,9 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
   function chatFocusIntent(): ChatOpenIntent | null {
     const key = activeTab.value
     const projectPath = currentProjectPath.value
-    if (session.opening || projectPath === null || key === null || !isChatActive.value || isChatReady.value
-      || (isChatHistoryOnly.value && isChatLogPreview.value)
+    if (projectPath === null || key === null || session.isTargetOpening(projectPath, sessionIdForTab(projectPath, key))
+      || !isChatActive.value || isChatReady.value
+      || isChatLogPreview.value
       || closingTabs.has(key) || session.actionError !== null || projectStore.switching
       || session.awaitingTrust || session.awaitingInterrupt) return null
     return focusIntent(projectPath, key)
@@ -1151,6 +1154,15 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     if (record === undefined) return null
     if (record.sessionId === null) return record.runId
     return sessionRunsStore.runOfSession(projectPath, record.sessionId)?.runId ?? record.runId
+  }
+
+  /** 只返回仍绑定目标会话的就绪实例，不以标签残留的实例编号跳过历史预览。 */
+  function readyRunIdForTab(projectPath: string, key: string, sessionId: string): number | null {
+    if (sessionIdForTab(projectPath, key) !== sessionId) return null
+    const run = sessionRunsStore.runOfSession(projectPath, sessionId)
+    if (!run || run.hostState !== 'ready' || (run.phase !== 'idle' && run.phase !== 'running')) return null
+    const workspaceId = workspaceIdForTab(projectPath, key)
+    return workspaceId === null || workspaceId === run.workspaceId ? run.runId : null
   }
 
   /** 记下标签承载的实例身份；同一项目内未落盘的标签因此能跟随实例换会话身份。 */
@@ -1420,6 +1432,7 @@ export const useWorkspaceTabsStore = defineStore('workspace-tabs', () => {
     hasRunTab,
     closeChatRun,
     sessionIdForTab,
+    readyRunIdForTab,
     dropSession,
     dropProject
   }

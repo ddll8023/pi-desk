@@ -113,6 +113,7 @@ const chatContentHidden = computed(() => workspaceTabsStore.isChatNewDraft
  * 否则多个未绑定实例会共用同一条开合记录，还白占一条记录名额。
  */
 const artifactsSessionKey = computed(() => (isSessionKey(sessionViewStore.key) ? sessionViewStore.key : null))
+const targetOpening = computed(() => sessionStore.isTargetOpening(projectPath.value, workspaceTabsStore.activeSessionId))
 
 /** 后台运行终端仍保持挂载，但不能接收焦点与菜单交互。 */
 function isTerminalActive(session: TerminalSessionInfo): boolean {
@@ -125,9 +126,9 @@ const mountedTerminalSessions = computed(() => terminalStore.sessions.filter((se
 )))
 
 /** Extension widget 按放置位置拆分；空 lines 的条目不会出现在主进程快照中。 */
-const widgetsAbove = computed(() => workspaceTabsStore.isChatNewDraft ? []
+const widgetsAbove = computed(() => workspaceTabsStore.isChatNewDraft || workspaceTabsStore.isChatLogPreview ? []
   : extensionStore.widgets.filter((w) => w.placement === 'aboveEditor'))
-const widgetsBelow = computed(() => workspaceTabsStore.isChatNewDraft ? []
+const widgetsBelow = computed(() => workspaceTabsStore.isChatNewDraft || workspaceTabsStore.isChatLogPreview ? []
   : extensionStore.widgets.filter((w) => w.placement === 'belowEditor'))
 
 /** 打开意图统一在这里提交：标签侧只算「打开哪个会话、落到哪个标签」，会话能力负责实际打开。 */
@@ -252,7 +253,7 @@ function openCommandSettings(): void {
       :class="{ 'is-hidden': !chatVisible }"
       :inert="settingsOpen || !chatVisible"
       :aria-hidden="settingsOpen || !chatVisible"
-      :aria-busy="chatVisible && sessionStore.opening"
+      :aria-busy="chatVisible && targetOpening"
     >
       <div ref="sessionCanvasRef" class="session-canvas">
         <div class="session-canvas-main">
@@ -275,7 +276,8 @@ function openCommandSettings(): void {
       </section>
       <PromptComposer
         :focus-token="props.composerFocusToken"
-        :active="!settingsOpen && !workspaceTabsStore.isChatAntigravity && (workspaceTabsStore.isChatNewDraft || workspaceTabsStore.isChatReady)"
+        :active="!settingsOpen && !workspaceTabsStore.isChatAntigravity && (workspaceTabsStore.isChatNewDraft
+          || workspaceTabsStore.isChatReady || (workspaceTabsStore.isChatLogPreview && !workspaceTabsStore.isChatHistoryOnly))"
       />
       <div v-for="widget in widgetsBelow" :key="widget.placement" class="px-4 py-2 sm:px-6">
         <pre class="chat-column mx-auto widget-block">{{ widget.lines.join('\n') }}</pre>
@@ -354,12 +356,12 @@ function openCommandSettings(): void {
     </div>
 
     <!-- 非新草稿、非 Antigravity 独立会话、身份不匹配且无日志历史与本地待发送消息时才占位；待发送内容可独立保持面板可见。 -->
-    <div v-if="workspaceTabsStore.isChatActive && !workspaceTabsStore.isChatAntigravity && !chatVisible" class="workspace-pane" :aria-busy="sessionStore.opening">
+    <div v-if="workspaceTabsStore.isChatActive && !workspaceTabsStore.isChatAntigravity && !chatVisible" class="workspace-pane" :aria-busy="targetOpening">
       <div class="empty-state flex-1 justify-center" role="status">
-        <p class="empty-state-title">{{ sessionStore.opening || projectStore.switching ? '正在切换会话…' : '当前标签尚未连接到会话' }}</p>
+        <p class="empty-state-title">{{ targetOpening || projectStore.switching ? '正在切换会话…' : '当前标签尚未连接到会话' }}</p>
         <p v-if="sessionStore.actionError" class="empty-state-text">{{ sessionStore.actionError.message }}</p>
         <AppButton
-          v-if="!sessionStore.opening && !sessionStore.awaitingTrust && !sessionStore.awaitingInterrupt"
+          v-if="!targetOpening && !sessionStore.awaitingTrust && !sessionStore.awaitingInterrupt"
           variant="primary" :disabled="projectStore.switching"
           @click="onReopenChat"
         >重新打开</AppButton>

@@ -4,9 +4,11 @@ import { computed, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { ThinkingLevel } from '../../../../shared/runtime-api'
 import { useAntigravityStore } from '../../providers/stores/antigravity'
+import { useProjectStore } from '../../projects/stores/project'
 import { useRuntimeStore } from '../stores/runtime'
 import { useSessionStore } from '../stores/session'
 import { useSessionViewStore } from '../stores/session-view'
+import { useWorkspaceTabsStore } from '../../workspace/stores/workspace-tabs'
 import AppSelect from '../../ui/AppSelect.vue'
 import { useModelTuningStore } from '../../providers/stores/model-tuning'
 
@@ -18,9 +20,11 @@ const props = withDefaults(defineProps<{
 }>(), { newConversation: false, resetting: false })
 
 const antigravityStore = useAntigravityStore()
+const projectStore = useProjectStore()
 const runtimeStore = useRuntimeStore()
 const sessionStore = useSessionStore()
 const sessionViewStore = useSessionViewStore()
+const workspaceTabsStore = useWorkspaceTabsStore()
 const {
   view, modelPreviewView, piDefaultModel, thinkingLevelView, thinkingLevel, availableThinkingLevels
 } = storeToRefs(runtimeStore)
@@ -102,7 +106,10 @@ const groups = computed(() => {
     ]
   }]
 })
-const sessionChanging = computed(() => sessionStore.opening || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt)
+const sessionChanging = computed(() => (
+  sessionStore.isTargetOpening(projectStore.currentProject?.path ?? null, workspaceTabsStore.activeSessionId)
+  || sessionStore.awaitingTrust || sessionStore.awaitingInterrupt
+))
 /** 切换失败的原因；成功与进行中都不给文案，胶囊宽度因此不随反馈变化。 */
 const errorMessage = computed(() => (
   !props.newConversation && thinkingLevelView.value.phase === 'error' ? thinkingLevelView.value.error.message : null

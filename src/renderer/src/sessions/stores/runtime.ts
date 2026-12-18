@@ -24,9 +24,11 @@ export const useRuntimeStore = defineStore('runtime', () => {
     lifecycle,
     currentProjectPath: () => useProjectStore().currentProject?.path ?? null
   })
+  // 日志占用展示位时，旧运行实例仍接收事件，但不能成为当前页面的操作目标。
+  const activeView = computed(() => core.logSessionId.value === null ? core.view.value : { phase: 'idle' as const })
   const modelSlice = createRuntimeModels({
     lifecycle,
-    view: core.view,
+    view: activeView,
     currentTarget: core.currentTarget,
     modelSwitchState: () => core.modelSwitchView.value,
     setModelSwitchState: (next) => { core.modelSwitchView.value = next },
@@ -105,10 +107,10 @@ export const useRuntimeStore = defineStore('runtime', () => {
   }
 
   return {
-    view: core.view,
-    foregroundRunId: core.foregroundRunId,
-    suspendedSessionId: core.suspendedSessionId,
-    foregroundSessionId: core.foregroundSessionId,
+    view: activeView,
+    foregroundRunId: computed(() => core.logSessionId.value === null ? core.foregroundRunId.value : null),
+    suspendedSessionId: computed(() => core.logSessionId.value === null ? core.suspendedSessionId.value : null),
+    foregroundSessionId: computed(() => core.logSessionId.value ?? core.foregroundSessionId.value),
     conversationKey: core.conversationKey,
     promptView: core.promptView,
     preparingPrompt: core.preparingPrompt,
@@ -139,7 +141,9 @@ export const useRuntimeStore = defineStore('runtime', () => {
     history: core.history,
     activity: core.activity,
     logSessionId: core.logSessionId,
+    logProjectPath: core.logProjectPath,
     applyLogPage: core.applyLogPage,
+    canReuseProjection: core.canReuseProjection,
     clearPreview: core.clearPreview,
     loadEarlierHistory: core.loadEarlierHistory,
     setHistoryVisibility: core.setHistoryVisibility,

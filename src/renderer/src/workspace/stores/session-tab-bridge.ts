@@ -11,6 +11,8 @@ import type { ProjectError } from '../../../../shared/project-api'
 export interface SessionTabState {
   /** 有打开动作排队或进行中时，标签不再提交新的意图。 */
   readonly opening: boolean
+  /** 指定目标（或全局生命周期屏障）是否正在执行打开或重载动作。 */
+  isTargetOpening(projectPath: string | null, sessionId: string | null): boolean
   /** 最新打开意图固定的项目路径，用于判断该项目的打开是否已在处理。 */
   readonly openingProjectPath: string | null
   /** 单次动作失败原因；来自会话或项目切换，界面按 message 展示。 */

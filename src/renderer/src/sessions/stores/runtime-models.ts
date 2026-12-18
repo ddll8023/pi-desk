@@ -77,7 +77,7 @@ export interface PreviewContext {
 
 export interface RuntimeModelsDeps {
   lifecycle: RuntimeLifecycle
-  view: Ref<RuntimeViewState>
+  view: Readonly<Ref<RuntimeViewState>>
   /** 当前就绪快照的二维目标；未就绪时为 null。 */
   currentTarget(): RuntimeTarget | null
   /** 换模型的互斥状态由会话侧持有；本切片只经这两个入口读写它。 */
@@ -305,16 +305,15 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
   /** 只在当前实例的当前绑定空闲时切换；不乐观更新模型，也不自动重试写操作。 */
   async function switchModel(provider: string, modelId: string): Promise<void> {
     const view = deps.view.value
-    if (view.phase !== 'ready' || view.snapshot.info?.isStreaming === true
+    const target = deps.currentTarget()
+    if (target === null || target.runtimeId === null || view.phase !== 'ready'
+      || view.snapshot.info?.isStreaming === true
       || deps.promptView.value.phase === 'sending' || deps.preparingPrompt.value
       || deps.modelSwitchState().phase === 'switching' || deps.rewindBlocksWrites()) return
     const status = view.snapshot
-    const runtimeId = status.runtimeId
-    if (runtimeId === null || status.runId === null) return
+    const { runId, runtimeId } = target
     if (status.info?.modelProvider === provider && status.info.modelId === modelId) return
-
     const request = ++modelSwitchRequest
-    const runId = status.runId
     deps.setModelSwitchState({ phase: 'switching' })
     const result = await setRuntimeModel({ runId, runtimeId, provider, modelId })
     const current = deps.view.value
@@ -342,16 +341,16 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
    */
   async function switchThinkingLevel(level: ThinkingLevel): Promise<void> {
     const view = deps.view.value
-    if (view.phase !== 'ready' || view.snapshot.info?.isStreaming === true
+    const target = deps.currentTarget()
+    if (target === null || target.runtimeId === null || view.phase !== 'ready'
+      || view.snapshot.info?.isStreaming === true
       || deps.promptView.value.phase === 'sending' || deps.preparingPrompt.value
       || deps.modelSwitchState().phase === 'switching' || deps.rewindBlocksWrites()) return
     const status = view.snapshot
-    const runtimeId = status.runtimeId
-    if (runtimeId === null || status.runId === null) return
+    const { runId, runtimeId } = target
     if (thinkingLevel.value === level) return
 
     const request = ++thinkingLevelRequest
-    const runId = status.runId
     thinkingLevelView.value = { phase: 'switching' }
     const result = await setRuntimeThinkingLevel({ runId, runtimeId, level })
     const current = deps.view.value

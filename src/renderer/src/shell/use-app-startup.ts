@@ -34,6 +34,7 @@ export function useAppStartup(): void {
     const session = useSessionStore()
     return {
       get opening() { return session.opening },
+      isTargetOpening: (projectPath, sessionId) => session.isTargetOpening(projectPath, sessionId),
       get openingProjectPath() { return session.openingProjectPath },
       get actionError() { return session.actionError },
       get awaitingTrust() { return session.awaitingTrust },
