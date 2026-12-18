@@ -54,6 +54,10 @@ export interface SubAgentView {
   readonly phase: SubAgentPhase
   readonly startedAt: number | null
   readonly endedAt: number | null
+  /** 本任务已启动的执行次数：首次为 1，重试后递增；历史快照缺失时归一为 1。 */
+  readonly attemptCount: number
+  /** 最近一次触发重试的失败原因；从未重试或历史快照缺失时为 null。 */
+  readonly lastRetryReason: string | null
   /**
    * 子代理最近一次真实事件的时刻（本机时钟）：流式增量、工具开始/结束与消息结束都算。
    * 供界面把「父代理在等子进程」与「子代理确实没有输出」分开——运行中没有工具事件时，
@@ -92,6 +96,7 @@ export const SUB_AGENT_VIEW_LIMITS = {
   pendingItems: 6,
   pendingItem: 240,
   errorMessage: 400,
+  retryReason: 240,
   target: 240,
   tool: 48,
   taskId: 128,
@@ -188,13 +193,17 @@ function parseUsage(value: unknown): SubAgentUsage | null {
  */
 export function parseSubAgentView(value: unknown): SubAgentView | null {
   if (!isRecord(value)) return null
-  const { taskId, taskType, objective, phase, startedAt, endedAt, lastEventAt, activities, activityTotal,
+  const { taskId, taskType, objective, phase, startedAt, endedAt, attemptCount, lastRetryReason, lastEventAt, activities, activityTotal,
     transcript, transcriptTotal, usage, summary, errorCode, errorMessage, pending, writes } = value
   if (!isText(taskId, SUB_AGENT_VIEW_LIMITS.taskId)) return null
   if (typeof taskType !== 'string' || !(TASK_TYPES as readonly string[]).includes(taskType)) return null
   if (!isText(objective, SUB_AGENT_VIEW_LIMITS.objective)) return null
   if (typeof phase !== 'string' || !(PHASES as readonly string[]).includes(phase)) return null
   if (!isTimestampOrNull(startedAt) || !isTimestampOrNull(endedAt)) return null
+  // 旧快照没有尝试字段：缺失按首次执行与未重试归一，给了就必须合法。
+  if (attemptCount !== undefined && (!isCount(attemptCount) || attemptCount < 1)) return null
+  if (lastRetryReason !== undefined && lastRetryReason !== null
+    && !isText(lastRetryReason, SUB_AGENT_VIEW_LIMITS.retryReason)) return null
   // 旧快照没有该字段：缺失按 null 归一，不能因此丢掉整份执行记录；给了就必须是合法时刻。
   if (lastEventAt !== undefined && !isTimestampOrNull(lastEventAt)) return null
   if (!Array.isArray(activities) || activities.length > SUB_AGENT_VIEW_LIMITS.activity) return null
@@ -230,6 +239,8 @@ export function parseSubAgentView(value: unknown): SubAgentView | null {
     phase: phase as SubAgentPhase,
     startedAt,
     endedAt,
+    attemptCount: typeof attemptCount === 'number' ? attemptCount : 1,
+    lastRetryReason: typeof lastRetryReason === 'string' ? lastRetryReason : null,
     lastEventAt: typeof lastEventAt === 'number' ? lastEventAt : null,
     activities: parsedActivities,
     activityTotal: activityTotal as number,

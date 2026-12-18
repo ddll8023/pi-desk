@@ -8,11 +8,17 @@
  * 工具边界由进程参数强制，不是提示词劝阻；但子进程仍能读取项目内文件，不构成文件系统隔离。
  *
  * 可观察性：子进程以 `--mode json` 输出事件流，本工具据此生成有界的执行快照
- *（工具活动、真实用量、终态、写入文件），随 `details.subAgents` 数组返回，一项任务一个快照，渲染端按专用契约展示。
+ *（工具活动、真实用量、终态、写入文件、尝试次数与重试原因），随 `details.subAgents` 数组返回，一项任务一个快照，渲染端按专用契约展示。
  * 取消复用父级传入的 `signal`：请求停止与子进程真正退出分开表达。
+ *
+ * 重试：只在「无写入且无有效结论」时自动重试一次——输出校验失败在同一会话续跑修结论，子进程未能启动或异常退出时重跑；
+ * 与原任务共享同一时间预算。超时、取消、输出超限、配置缺失、子代理自报错误与已有写入都不重试。
+ * 会话是任务级临时目录，任务结束后删除，不写入产品会话记录。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Type } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
@@ -108,6 +114,11 @@ const PROGRESS_HEARTBEAT_MS = 5_000
 /** 一次委派允许的子任务数；与渲染端批次契约上限一致。 */
 const BATCH_TASK_LIMIT = 6
 /**
+ * 任务级重试次数上限：只对「无写入且无有效结论」的失败追加一次尝试。
+ * 重试没有独立预算，时间不够时不会再启动；超时、取消、输出超限、配置缺失、自报错误与已有写入都不重试。
+ */
+const TASK_RETRY_LIMIT = 1
+/**
  * 批内并发上限：并发子进程等于并发模型请求，过多容易触发供应商限流。
  * 取会话授权时固定的子代理策略，已跨进程校验为 1–6；这里再兜底一次边界，避免上游契约漂移。
  */
@@ -127,6 +138,19 @@ function killInFlightChildren(): void {
     try { child.kill('SIGTERM') } catch { /* 已退出 */ }
   }
 }
+/** 在途任务的临时会话目录：正常结束时逐个删除，宿主退出时兜底清理。 */
+const activeSessionDirs = new Set<string>()
+
+/** 删除任务级临时会话目录；尽力而为，失败不阻断任务结果。 */
+function removeSessionDir(dir: string): void {
+  activeSessionDirs.delete(dir)
+  try { rmSync(dir, { recursive: true, force: true }) } catch { /* 目录已不存在或暂时不可删 */ }
+}
+
+/** 宿主退出或会话关闭时清理尚未删除的临时会话目录。 */
+function cleanupSessionDirs(): void {
+  for (const dir of [...activeSessionDirs]) removeSessionDir(dir)
+}
 /** 快照里保留的最近活动条数；真实总数另记，避免长任务把载荷撑大。 */
 const ACTIVITY_LIMIT = 24
 /** 卡片上识别任务用的目标摘要上限。 */
@@ -140,12 +164,14 @@ const SUMMARY_LIMIT = 800
 /** 技能正文上限；产品规范文件远小于该值。 */
 const SKILL_BODY_LIMIT_BYTES = 65_536
 /**
- * 子进程固定参数：关闭扩展、技能、提示词模板、上下文文件、MCP 与会话落盘。
+ * 子进程固定参数：关闭扩展、技能、提示词模板、上下文文件与 MCP。
  * 子代理只依据传入的规范与请求工作，不继承用户级/项目级配置与 AGENTS 约束。
+ * 会话不随进程退出丢失：每个任务用独立临时会话目录（`--session-dir`/`--session-id`），
+ * 只在输出校验失败时于同一会话续跑一轮；任务结束即删除，不写入产品会话记录。
  * 文档任务例外：在该组合之外以 `-e` 显式加载写入守卫扩展，否则写入范围无人执行。
  */
 const ISOLATION_ARGS = ['--no-extensions', '--no-skills', '--no-prompt-templates',
-  '--no-context-files', '--no-mcp', '--no-session'] as const
+  '--no-context-files', '--no-mcp'] as const
 
 /**
  * 调研用的联网工具来自产品 agent 目录中的 pi-web-access（随 npm 目录首启导入）：子进程带 `--no-extensions`，
@@ -177,6 +203,17 @@ function readSkillBody(skillsDir: string, skill: string): string {
   const body = readFileSync(join(skillsDir, skill, 'SKILL.md'), 'utf8')
   if (body.length > SKILL_BODY_LIMIT_BYTES) throw new Error(`规范正文超过上限：${skill}`)
   return body
+}
+
+/** 续跑提示：在已有会话上补一轮，把校验失败原因说清，不重新描述任务、不重复已有工具调用。 */
+function buildRepairPrompt(reason: string): string {
+  return [
+    '上一次输出未通过宿主的输出契约校验，任务本身没有失败。',
+    `校验失败原因：${reason}`,
+    '',
+    '请只修正最终输出：依据上面的规范与输出要求，重新给出一个 JSON 对象。',
+    '不要输出解释、前言或多余文字；已完成的读取与工具调用结果可以直接沿用，不要重复执行。'
+  ].join('\n')
 }
 
 /** 任务说明：只给规范、请求与输出契约，不注入父会话历史。 */
@@ -211,7 +248,12 @@ function extractJson(text: string): unknown {
 interface RunOutcome {
   readonly stderr: string
   readonly timedOut: boolean
+  /** 用户取消或父级中断；输出超限不落在这个字段上。 */
   readonly cancelled: boolean
+  /** 事件流超过输出上限被宿主终止：确定性失败，不重试。 */
+  readonly outputExceeded: boolean
+  /** 子进程未能启动（spawn error），与启动后异常退出分开记录。 */
+  readonly spawnFailed: boolean
   readonly exitCode: number | null
   /** 超时那一刻子进程是否已经退出；用于区分「上游仍在重试」与「进程已退但输出流未关」。 */
   readonly exitedBeforeStop: boolean
@@ -246,6 +288,8 @@ function startWorker(entry: string, args: readonly string[], cwd: string, timeou
     let size = 0
     let timedOut = false
     let cancelled = false
+    let outputExceeded = false
+    let spawnFailed = false
     let exitedBeforeStop = false
     let escalatedToKill = false
     let stopping = false
@@ -261,15 +305,16 @@ function startWorker(entry: string, args: readonly string[], cwd: string, timeou
       if (forceKillTimer !== null) clearTimeout(forceKillTimer)
       if (settleTimer !== null) clearTimeout(settleTimer)
       signal?.removeEventListener('abort', onAbort)
-      resolvePromise({ stderr: Buffer.concat(errors).toString('utf8'), timedOut, cancelled, exitCode, exitedBeforeStop, escalatedToKill })
+      resolvePromise({ stderr: Buffer.concat(errors).toString('utf8'), timedOut, cancelled, outputExceeded, spawnFailed, exitCode, exitedBeforeStop, escalatedToKill })
     }
-    const stop = (reason: 'timeout' | 'cancel'): void => {
+    const stop = (reason: 'timeout' | 'cancel' | 'output_limit'): void => {
       // 已收回或已在收回：重复请求只保留第一次的判定，不再叠一层强杀与收敛定时器。
       if (settled || stopping) return
       stopping = true
       // 计时或取消发生时的真实进程状态：已退出但管道未关，与仍在运行是两种完全不同的故障。
       if (!exitedBeforeStop) exitedBeforeStop = child.exitCode !== null || child.signalCode !== null
       if (reason === 'timeout') timedOut = true
+      else if (reason === 'output_limit') outputExceeded = true
       else { cancelled = true; onCancelStart() }
       child.kill('SIGTERM')
       // 两级收回：SIGTERM 未生效就强杀；强杀后仍无 close 说明只是输出流没关，
@@ -306,7 +351,7 @@ function startWorker(entry: string, args: readonly string[], cwd: string, timeou
     signal?.addEventListener('abort', onAbort, { once: true })
     child.stdout?.on('data', (chunk: Buffer) => {
       size += chunk.length
-      if (size > OUTPUT_LIMIT_BYTES) { stop('cancel'); return }
+      if (size > OUTPUT_LIMIT_BYTES) { stop('output_limit'); return }
       buffer += decoder.decode(chunk, { stream: true })
       drain()
     })
@@ -315,7 +360,7 @@ function startWorker(entry: string, args: readonly string[], cwd: string, timeou
       const text = chunk.toString('utf8').trim()
       if (text !== '') onNote(text)
     })
-    child.on('error', () => finish(null))
+    child.on('error', () => { spawnFailed = true; finish(null) })
     child.on('close', code => finish(code))
   })
   return { done, cancel: () => cancelNow() }
@@ -435,7 +480,6 @@ class AgentTrace {
   /** 当前轮的用量：供应商按轮报累计值，新一轮从零重新开始。 */
   private liveUsage: TraceUsage = emptyUsage()
   private finalText: string | null = null
-  private aborted = false
   /** 实际发生的写入目标（去重、有上限）；只记工具参数里的真实路径。 */
   private readonly writes: string[] = []
   /**
@@ -443,6 +487,10 @@ class AgentTrace {
    * 的流式增量：模型长思考期间没有工具事件，只有它能证明子代理仍在推进。
    */
   private lastEventAt = Date.now()
+  /** 本任务已启动的执行次数：首次为 1，每次重试开始前递增。 */
+  private attempts = 1
+  /** 最近一次触发重试的失败原因；从未重试时为 null。 */
+  private retryReason: string | null = null
 
   consume(event: Record<string, unknown>): void {
     this.lastEventAt = Date.now()
@@ -507,7 +555,6 @@ class AgentTrace {
       }
       return
     }
-    if (event.type === 'agent_settled') this.aborted = event.aborted === true
   }
 
   /** 最后一次助手文本；没有文本时返回 null，不用中间进度冒充结论。 */
@@ -530,10 +577,6 @@ class AgentTrace {
     return addUsage(this.settledUsage, this.liveUsage)
   }
 
-  get wasAborted(): boolean {
-    return this.aborted
-  }
-
   /** 最近事件时刻；委派工具运行中，渲染层据此判断子代理是否仍在推进。 */
   get recentEventAt(): number {
     return this.lastEventAt
@@ -542,6 +585,14 @@ class AgentTrace {
   /** 已发生的写入目标：超时等无结论路径据此告知主代理文件可能已经被改。 */
   get writtenFiles(): readonly string[] {
     return this.writes
+  }
+
+  /** 记录一次重试：尝试次数递增，原因截到契约上限；已流式上报但未随消息结束结算的用量先并入累计，避免重试时丢失。 */
+  markRetry(reason: string): void {
+    this.attempts += 1
+    this.retryReason = reason.slice(0, SUB_AGENT_VIEW_LIMITS.retryReason)
+    this.settledUsage = addUsage(this.settledUsage, this.liveUsage)
+    this.liveUsage = emptyUsage()
   }
 
   view(phase: SnapshotPhase, extra: TraceExtra = {}): unknown {
@@ -565,6 +616,8 @@ class AgentTrace {
       startedAt: this.startedAt,
       endedAt: terminal ? Date.now() : null,
       lastEventAt: this.lastEventAt,
+      attemptCount: this.attempts,
+      lastRetryReason: this.retryReason,
       activities: this.activities.map(item => ({ ...item })),
       activityTotal: this.total,
       transcript,
@@ -974,15 +1027,15 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
   control: SubAgentControl): ExtensionFactory {
   return pi => {
   // 会话关闭（关闭标签、切换会话、宿主退出）时收敛在途子进程，不让子进程脱离父会话继续运行。
-  pi.on('session_shutdown', () => { killInFlightChildren() })
+  pi.on('session_shutdown', () => { killInFlightChildren(); cleanupSessionDirs() })
   if (!exitHookInstalled) {
     exitHookInstalled = true
-    process.once('exit', killInFlightChildren)
+    process.once('exit', () => { killInFlightChildren(); cleanupSessionDirs() })
   }
   pi.registerTool({
     name: TOOL_NAME,
     label: '委派子代理',
-    description: '把批量查询、技术调研、代码审查或受限文档修改交给独立进程的子代理执行，返回结构化结果。同一消息内多次调用会并行执行；批量任务仍建议用 tasks 一次下发，批内并发上限 3；子代理不携带本会话历史，写入范围由进程守卫强制限制。',
+    description: '把批量查询、技术调研、代码审查或受限文档修改交给独立进程的子代理执行，返回结构化结果。同一消息内多次调用会并行执行；批量任务仍建议用 tasks 一次下发，批内并发上限由设置决定（默认 3、范围 1–6）；子代理不携带本会话历史，写入范围由进程守卫强制限制。',
     promptSnippet: '批量查询、调研、审查或文档整理',
     promptGuidelines: [
       'query：一次要查 3 个以上符号的定义、引用或调用链时才派；单点定位、单文件小改直接用 read/ffgrep，不要委派。必须给检索语句，可用 file_filter 与 context_lines 收窄。',
@@ -1060,6 +1113,8 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         readonly spec: TaskSpec
         readonly trace: AgentTrace
         phase: SnapshotPhase
+        /** 任务级取消意图：重试间隙旧 worker 已收敛时也能阻止下一次尝试。 */
+        cancelRequested: boolean
         cancelWorker?: () => void
         extra: TraceExtra
         result: Record<string, unknown> | null
@@ -1068,6 +1123,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         spec,
         trace: new AgentTrace(spec.taskId, spec.type, spec.objective),
         phase: 'queued',
+        cancelRequested: false,
         extra: {},
         result: null
       }))
@@ -1114,27 +1170,42 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'skill_missing', errorMessage: `未找到规范：${profile.skill}` }
           return failure(spec.type, spec.taskId, 'skill_missing', `未找到规范：${profile.skill}`, Date.now() - taskStart)
         }
-        const workerArgs = ['--mode', 'json', buildPrompt(skillBody, request), '--tools', profile.tools.join(','),
-          '--provider', selectedModel.provider, '--model', selectedModel.modelId, ...ISOLATION_ARGS]
         const thinkingLevel = config.modelPreference.defaultThinkingLevel
-        if (thinkingLevel !== null) workerArgs.push('--thinking', thinkingLevel)
-        // 调研的联网工具由产品 agent 目录中的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
-        if (spec.type === 'research') {
-          const webAccessPath = resolveWebAccessPath(config.agentDir)
-          if (!existsSync(webAccessPath)) {
-            const message = `未找到联网扩展：${webAccessPath}（首启从共享目录导入 npm 目录后可用）`
-            state.phase = 'failed'
-            state.extra = { errorCode: 'web_unavailable', errorMessage: message }
-            return failure(spec.type, spec.taskId, 'web_unavailable', message, Date.now() - taskStart)
-          }
-          workerArgs.push('-e', webAccessPath)
-        }
-        // 写入范围由守卫扩展执行：`--tools` 只决定有没有写入工具，守卫决定能写到哪。
         const documentTask = spec.type === 'document'
-        if (documentTask) workerArgs.push('-e', config.guardPath)
+        // 调研的联网工具由产品 agent 目录中的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
+        const webAccessPath = spec.type === 'research' ? resolveWebAccessPath(config.agentDir) : null
+        if (webAccessPath !== null && !existsSync(webAccessPath)) {
+          const message = `未找到联网扩展：${webAccessPath}（首启从共享目录导入 npm 目录后可用）`
+          state.phase = 'failed'
+          state.extra = { errorCode: 'web_unavailable', errorMessage: message }
+          return failure(spec.type, spec.taskId, 'web_unavailable', message, Date.now() - taskStart)
+        }
+        /** 任务固定参数；重试只更换提示词，工具白名单、守卫与隔离参数保持一致。 */
+        const workerArgs = (prompt: string, sessionDir: string, sessionId: string): string[] => {
+          const args = ['--mode', 'json', prompt, '--tools', profile.tools.join(','),
+            '--provider', selectedModel.provider, '--model', selectedModel.modelId, ...ISOLATION_ARGS,
+            '--session-dir', sessionDir, '--session-id', sessionId]
+          if (thinkingLevel !== null) args.push('--thinking', thinkingLevel)
+          if (webAccessPath !== null) args.push('-e', webAccessPath)
+          // 写入范围由守卫扩展执行：`--tools` 只决定有没有写入工具，守卫决定能写到哪。
+          if (documentTask) args.push('-e', config.guardPath)
+          return args
+        }
         const workerEnvExtra = documentTask
           ? { PI_SUB_AGENT_WRITE_SCOPE: JSON.stringify(toAbsoluteScope(ctx.cwd, spec.writeScope)) }
           : undefined
+        // 任务级临时会话：续跑在同一会话上补一轮，任务结束后删除目录，不写入产品会话记录。
+        let sessionDir: string
+        try { sessionDir = mkdtempSync(join(tmpdir(), 'pi-desk-subagent-')) } catch {
+          const message = '无法创建任务级临时会话目录，子代理未派发。'
+          state.phase = 'failed'
+          state.extra = { errorCode: 'subprocess_error', errorMessage: message }
+          return failure(spec.type, spec.taskId, 'subprocess_error', message, Date.now() - taskStart)
+        }
+        activeSessionDirs.add(sessionDir)
+        let currentSessionId = randomUUID()
+        const originalPrompt = buildPrompt(skillBody, request)
+        const deadline = taskStart + profile.timeoutMs
         /**
          * 静默事件（模型流式增量等）不逐次推送，按 `PROGRESS_HEARTBEAT_MS` 节拍补一次心跳。
          * note 文本不随心跳变化，渲染层靠快照里的 `lastEventAt` 前进来判定子代理仍在推进；
@@ -1147,80 +1218,169 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           lastHeartbeatAt = now
           publish()
         }
-        const worker = startWorker(config.entryPath, workerArgs,
-          ctx.cwd, profile.timeoutMs, signal,
-          note => onUpdate?.({ content: [{ type: 'text', text: note.slice(0, 300) }], details: { subAgents: [] } }),
-          event => {
-            trace.consume(event)
-            // 叙述在 message_end 才成形：也要推一次，否则执行中的对话要等到下一次工具调用才刷新。
-            if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end'
-              || event.type === 'message_end') {
-              // 真实活动按事件即时推送，同时抬高心跳基准，避免紧接着再补一次。
-              lastHeartbeatAt = Date.now()
-              publish()
-              return
+        try {
+          let prompt = originalPrompt
+          let attempt = 1
+          let firstFailure: { code: string; message: string } | null = null
+          let lastFailure = { code: 'invalid_output', message: '子任务未产出结果' }
+          while (true) {
+            // 重试没有独立预算：剩余预算驱动子进程超时，预算不足时不会安排下一次尝试。
+            const workerTimeout = attempt === 1 ? profile.timeoutMs : Math.max(1, deadline - Date.now())
+            const worker = startWorker(config.entryPath, workerArgs(prompt, sessionDir, currentSessionId),
+              ctx.cwd, workerTimeout, signal,
+              note => onUpdate?.({ content: [{ type: 'text', text: note.slice(0, 300) }], details: { subAgents: [] } }),
+              event => {
+                trace.consume(event)
+                // 叙述在 message_end 才成形：也要推一次，否则执行中的对话要等到下一次工具调用才刷新。
+                if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end'
+                  || event.type === 'message_end') {
+                  // 真实活动按事件即时推送，同时抬高心跳基准，避免紧接着再补一次。
+                  lastHeartbeatAt = Date.now()
+                  publish()
+                  return
+                }
+                publishHeartbeat()
+              },
+              () => { state.phase = 'cancelling'; publish() },
+              workerEnvExtra)
+            // worker 自身负责发布取消开始事件，避免重复覆盖快照。
+            state.cancelWorker = () => worker.cancel()
+            const outcome = await worker.done
+            const elapsed = Date.now() - taskStart
+            if (outcome.timedOut) {
+              // 超时不能只回一句 timeout：已发生的活动、最后一次工具与已写入文件是主代理判断进度的唯一依据。
+              const done = trace.activityCount
+              const last = trace.lastActivity
+              const written = trace.writtenFiles
+              const partial = trace.text === null ? null : trace.text.slice(0, SUMMARY_LIMIT)
+              const lastNote = last === null ? '' : `，最后一次工具调用为 ${last.tool}`
+              // 写入可能已落盘：把已写入路径带回，主代理才会先核对再决定是否重试。
+              const writtenNote = written.length === 0
+                ? ''
+                : `；已写入 ${written.join('、')}，先确认文件现状再决定是否重试`
+              // 超时的故障形态必须分开报，且必须写清进程已被收回：只看「超时」无法判断子进程是否还在跑。
+              const processNote = outcome.exitedBeforeStop
+                ? '子进程已自行退出，输出流未关闭'
+                : outcome.escalatedToKill ? '已强制终止子进程（SIGKILL）' : '已终止子进程（SIGTERM）'
+              const exitNote = outcome.exitCode === null ? '退出码未知' : `退出码 ${outcome.exitCode}`
+              const stderrTail = outcome.stderr.trim().slice(-200)
+              const stderrNote = stderrTail === '' ? '' : `；stderr：${stderrTail}`
+              const timeoutNote = `子代理执行超时（${profile.timeoutMs / 1_000}s），${processNote}，${exitNote}；已完成 ${done} 次工具调用${lastNote}${writtenNote}${stderrNote}`
+              const message = attempt > 1
+                ? `重试 ${attempt - 1} 次后仍失败：${timeoutNote}；首次失败：${firstFailure?.message ?? '未知'}`
+                : timeoutNote
+              state.phase = 'failed'
+              state.extra = { errorCode: 'timeout', errorMessage: message, summary: partial }
+              return failure(spec.type, spec.taskId, 'timeout', message, elapsed,
+                written.length === 0 ? 'error' : 'partial')
             }
-            publishHeartbeat()
-          },
-          () => { state.phase = 'cancelling'; publish() },
-          workerEnvExtra)
-        // worker 自身负责发布取消开始事件，避免重复覆盖快照。
-        state.cancelWorker = () => worker.cancel()
-        const outcome = await worker.done
-        const elapsed = Date.now() - taskStart
-        if (outcome.timedOut) {
-          // 超时不能只回一句 timeout：已发生的活动、最后一次工具与已写入文件是主代理判断进度的唯一依据。
-          const done = trace.activityCount
-          const last = trace.lastActivity
+            if (outcome.cancelled) {
+              const message = '子代理执行被取消'
+              state.phase = 'aborted'
+              state.extra = { errorCode: 'cancelled', errorMessage: message }
+              return failure(spec.type, spec.taskId, 'cancelled', message, elapsed)
+            }
+            if (outcome.outputExceeded) {
+              // 输出超限是确定性失败：重跑只会再次超过上限，直接结束并保留已发生的活动数。
+              const outputNote = `子代理输出超过上限（${OUTPUT_LIMIT_BYTES} 字节），已终止子进程；已完成 ${trace.activityCount} 次工具调用`
+              const message = attempt > 1
+                ? `重试 ${attempt - 1} 次后仍失败：${outputNote}；首次失败：${firstFailure?.message ?? '未知'}`
+                : outputNote
+              state.phase = 'failed'
+              state.extra = { errorCode: 'output_exceeded', errorMessage: message }
+              return failure(spec.type, spec.taskId, 'output_exceeded', message, elapsed)
+            }
+            const text = trace.text
+            const parsed = text === null ? null : extractJson(text)
+            // 该次尝试的失败形态：输出问题在同一会话续跑修结论，进程问题从头重跑。
+            let retryMode: 'continue' | 'rerun' = 'continue'
+            if (parsed === null) {
+              const spawnOrExitFailed = outcome.spawnFailed || outcome.exitCode !== 0
+              if (spawnOrExitFailed) {
+                const detail = outcome.stderr.trim().slice(-200)
+                const message = outcome.spawnFailed
+                  ? `子进程未能启动${detail === '' ? '' : `：${detail}`}`
+                  : `子进程异常退出（退出码 ${outcome.exitCode ?? '未知'}）${detail === '' ? '' : `：${detail}`}`
+                lastFailure = { code: 'subprocess_error', message }
+                retryMode = 'rerun'
+              } else {
+                const detail = outcome.stderr.trim().slice(-400)
+                lastFailure = { code: 'invalid_output', message: `子代理未返回可解析的 JSON${detail === '' ? '' : `：${detail}`}` }
+                retryMode = 'continue'
+              }
+            } else {
+              const normalized = normalizeResponse(spec.type, spec.taskId, parsed)
+              if ('message' in normalized) {
+                lastFailure = { code: 'invalid_output', message: normalized.message }
+                retryMode = 'continue'
+              } else {
+                const record = normalized.value
+                const status = record.status
+                // 用量来自供应商事件；未报告时为 null，不当成确定没有消耗。
+                const usage = trace.usageTotals
+                const extra = summarizeResult(spec.type, record.result)
+                state.phase = status === 'success' ? 'succeeded' : 'failed'
+                if (status === 'success') {
+                  state.extra = extra
+                } else {
+                  // 自报失败/部分完成时保留子代理给出的错误码与说明，不压成笼统的 error/partial。
+                  // partial 的 error 不在 normalizeResponse 保留的字段里，必须从原始输出取。
+                  const raw = parsed as Record<string, unknown>
+                  const reported = typeof raw.error === 'object' && raw.error !== null && !Array.isArray(raw.error)
+                    ? raw.error as Record<string, unknown>
+                    : null
+                  const code = typeof reported?.code === 'string' && reported.code.trim() !== ''
+                    ? reported.code : status
+                  const detail = typeof reported?.message === 'string' && reported.message.trim() !== ''
+                    ? reported.message : null
+                  state.extra = {
+                    ...extra,
+                    errorCode: code.slice(0, 64),
+                    ...(detail === null ? {} : { errorMessage: detail.slice(0, SUB_AGENT_VIEW_LIMITS.errorMessage) })
+                  }
+                }
+                return { ...record, metadata: { elapsed_ms: elapsed, tokens_used: usage.totalTokens } }
+              }
+            }
+            firstFailure ??= lastFailure
+            // 取消或父级中断落在两次尝试之间时，旧 worker 已收敛、cancelWorker 不再生效，按取消收敛而不是继续重试。
+            if (state.cancelRequested || signal?.aborted === true) {
+              const message = '子代理执行被取消'
+              state.phase = 'aborted'
+              state.extra = { errorCode: 'cancelled', errorMessage: message }
+              return failure(spec.type, spec.taskId, 'cancelled', message, elapsed)
+            }
+            // 有写入或预算不足时不再重试；次数上限防止反复重来。
+            const canRetry = trace.writtenFiles.length === 0 && attempt <= TASK_RETRY_LIMIT
+              && deadline - Date.now() > 0
+            if (!canRetry) break
+            trace.markRetry(lastFailure.message)
+            if (retryMode === 'rerun') {
+              // 进程问题从头重跑：换一个干净会话，避免把上一次失败的半截上下文接进来。
+              currentSessionId = randomUUID()
+              prompt = originalPrompt
+            } else {
+              prompt = buildRepairPrompt(lastFailure.message)
+            }
+            attempt += 1
+            publish()
+          }
+          const elapsed = Date.now() - taskStart
+          const first = firstFailure ?? lastFailure
           const written = trace.writtenFiles
-          const partial = trace.text === null ? null : trace.text.slice(0, SUMMARY_LIMIT)
-          const lastNote = last === null ? '' : `，最后一次工具调用为 ${last.tool}`
-          // 写入可能已落盘：把已写入路径带回，主代理才会先核对再决定是否重试。
           const writtenNote = written.length === 0
             ? ''
             : `；已写入 ${written.join('、')}，先确认文件现状再决定是否重试`
-          // 超时的故障形态必须分开报，且必须写清进程已被收回：只看「超时」无法判断子进程是否还在跑。
-          const processNote = outcome.exitedBeforeStop
-            ? '子进程已自行退出，输出流未关闭'
-            : outcome.escalatedToKill ? '已强制终止子进程（SIGKILL）' : '已终止子进程（SIGTERM）'
-          const exitNote = outcome.exitCode === null ? '退出码未知' : `退出码 ${outcome.exitCode}`
-          const stderrTail = outcome.stderr.trim().slice(-200)
-          const stderrNote = stderrTail === '' ? '' : `；stderr：${stderrTail}`
-          const message = `子代理执行超时（${profile.timeoutMs / 1_000}s），${processNote}，${exitNote}；已完成 ${done} 次工具调用${lastNote}${writtenNote}${stderrNote}`
+          const message = attempt > 1
+            ? `重试 ${attempt - 1} 次后仍失败：${lastFailure.message}；首次失败：${first.message}${writtenNote}`
+            : `${lastFailure.message}${writtenNote}`
           state.phase = 'failed'
-          state.extra = { errorCode: 'timeout', errorMessage: message, summary: partial }
-          return failure(spec.type, spec.taskId, 'timeout', message, elapsed,
-            written.length === 0 ? 'error' : 'partial')
+          state.extra = { errorCode: lastFailure.code, errorMessage: message }
+          return failure(spec.type, spec.taskId, lastFailure.code, message, elapsed)
+        } finally {
+          // 临时会话只服务本次任务的重试，结束即删除。
+          removeSessionDir(sessionDir)
         }
-        if (outcome.cancelled) {
-          const message = trace.wasAborted ? '子代理执行被取消' : '子代理执行被取消或输出超限'
-          state.phase = 'aborted'
-          state.extra = { errorCode: 'cancelled', errorMessage: message }
-          return failure(spec.type, spec.taskId, 'cancelled', message, elapsed)
-        }
-        const text = trace.text
-        const parsed = text === null ? null : extractJson(text)
-        if (parsed === null) {
-          const tail = outcome.stderr.trim().slice(-400)
-          const message = `子代理未返回可解析的 JSON${tail === '' ? '' : `：${tail}`}`
-          state.phase = 'failed'
-          state.extra = { errorCode: 'invalid_output', errorMessage: message }
-          return failure(spec.type, spec.taskId, 'invalid_output', message, elapsed)
-        }
-        const normalized = normalizeResponse(spec.type, spec.taskId, parsed)
-        if ('message' in normalized) {
-          state.phase = 'failed'
-          state.extra = { errorCode: 'invalid_output', errorMessage: normalized.message }
-          return failure(spec.type, spec.taskId, 'invalid_output', normalized.message, elapsed)
-        }
-        const record = normalized.value
-        const status = record.status
-        // 用量来自供应商事件；未报告时为 null，不当成确定没有消耗。
-        const usage = trace.usageTotals
-        const extra = summarizeResult(spec.type, record.result)
-        state.phase = status === 'success' ? 'succeeded' : 'failed'
-        state.extra = status === 'success' ? extra : { ...extra, errorCode: status === 'partial' ? 'partial' : 'error' }
-        return { ...record, metadata: { elapsed_ms: elapsed, tokens_used: usage.totalTokens } }
       }
       // 首次发布前登记，排队时取消的任务不再启动子进程。
       const registrations = new Map<TaskState, () => void>()
@@ -1228,6 +1388,8 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         for (const state of states) {
           const { taskId, type } = state.spec
           registrations.set(state, control.track([taskId], () => {
+            // 先记录取消意图：重试间隙旧 worker 已收敛时仅靠 cancelWorker 会丢掉这次取消。
+            state.cancelRequested = true
             if (state.phase === 'running') {
               state.cancelWorker?.()
             } else if (state.phase === 'queued') {

@@ -1,5 +1,5 @@
 <!-- 子任务入口行：委派工具在 details.subAgents 里交付的执行快照；单项与批次共用同一张入口。
-     行内只给任务类型、目标、状态、调用数与耗时，点击后在弹窗里按轮次查看执行过程。
+     行内只给任务类型、目标、状态、调用数、尝试次数与耗时，点击后在弹窗里按轮次查看执行过程。
      状态与耗时都来自事件流投影，不从模型文字推断完成度，也不显示缺乏依据的进度百分比。 -->
 <script setup lang="ts">
 import { computed, ref } from 'vue'
@@ -109,6 +109,7 @@ const batchElapsed = computed(() => {
       <span class="subagent-type">{{ TASK_LABELS[view.taskType] }}</span>
       <span class="subagent-objective">{{ view.objective }}</span>
       <span v-if="view.activityTotal > 0" class="subagent-calls">{{ view.activityTotal }} 次调用</span>
+      <span v-if="view.attemptCount > 1" class="subagent-attempts">第 {{ view.attemptCount }} 次尝试</span>
       <span class="subagent-status" :class="`subagent-status-${view.phase}`">{{ PHASE_LABELS[view.phase] }}</span>
       <span v-if="viewElapsed(view) !== null" class="subagent-elapsed">{{ viewElapsed(view) }}</span>
     </button>
@@ -191,7 +192,8 @@ const batchElapsed = computed(() => {
   white-space: nowrap;
   color: var(--color-desk-ink);
 }
-.subagent-calls {
+.subagent-calls,
+.subagent-attempts {
   flex: none;
   color: var(--color-desk-muted);
   font-size: var(--text-2xs);

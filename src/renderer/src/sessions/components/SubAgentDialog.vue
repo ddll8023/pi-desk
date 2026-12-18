@@ -2,7 +2,7 @@
      内容全部取自 SubAgentView 快照；执行中随宿主推送刷新，关闭弹窗不中断执行。
      结构固定为 头部身份 / 批次条 / 主体 / 底栏 四段，只有主体滚动；面板顶部锚定并锁定高度，
      运行中追加内容不会带动外框上下移动。
-     主体顺序是过程优先：任务目标、执行过程、结论、错误、未解决、写入。
+     主体顺序是过程优先：任务目标、执行过程、结论、上次重试说明、错误、未解决、写入。
      过程按轮次分组——每轮是一条助手叙述加它发起的工具调用；轮头给意图与规模，轮内叙述是正文、
      工具调用是从属行。历史快照没有对话时间线时降级为工具活动列表，不猜测缺失的叙述。 -->
 <script setup lang="ts">
@@ -316,6 +316,7 @@ async function stopActive(): Promise<void> {
               </div>
               <div v-if="activeView !== null" class="subagent-meta">
                 <span class="subagent-phase" :class="`is-${activeView.phase}`">{{ PHASE_LABELS[activeView.phase] }}</span>
+                <span v-if="activeView.attemptCount > 1" class="subagent-metric">第 {{ activeView.attemptCount }} 次尝试</span>
                 <span v-if="viewElapsed(activeView) !== null" class="subagent-metric">{{ viewElapsed(activeView) }}</span>
                 <span v-if="viewUsage(activeView) !== null" class="subagent-metric">{{ viewUsage(activeView) }}</span>
               </div>
@@ -418,6 +419,10 @@ async function stopActive(): Promise<void> {
                   </div>
                   <p class="subagent-summary">{{ activeView.summary }}</p>
                 </section>
+
+                <p v-if="activeView.lastRetryReason !== null" class="subagent-retry-note">
+                  上次失败已重试：{{ activeView.lastRetryReason }}
+                </p>
 
                 <p v-if="activeView.errorCode !== null" class="subagent-error">
                   错误：{{ activeView.errorCode }}<template v-if="activeView.errorMessage !== null">，{{ activeView.errorMessage }}</template>
@@ -850,6 +855,18 @@ async function stopActive(): Promise<void> {
   margin: 0;
   color: var(--color-desk-muted);
   font-size: var(--text-2xs);
+}
+/* 重试说明：成功时也保留上次失败原因，不掩盖曾经失败过。 */
+.subagent-retry-note {
+  margin: 0;
+  padding: 6px 10px;
+  border-left: 2px solid var(--color-desk-line-strong);
+  border-radius: 0 var(--radius-desk-sm) var(--radius-desk-sm) 0;
+  background: var(--color-desk-surface-subtle);
+  color: var(--color-desk-muted);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
 }
 /* 错误块：语义底色加左条，与失败状态同一套色。 */
 .subagent-error {
