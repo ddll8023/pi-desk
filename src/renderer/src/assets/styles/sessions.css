@@ -21,7 +21,7 @@
     box-shadow: var(--shadow-desk-dock), 0 0 0 1px var(--color-desk-accent);
     outline: none;
   }
-/* 拖拽落到坞内时的落点提示（图片附件与右侧文件树的行共用）；只改底色与描边，不加聚焦光晕，免得看起来像已聚焦。 */
+/* 拖拽落到坞内时的落点提示（图片附件、系统外部文件与文件树条目共用）；只改底色与描边，不加聚焦光晕，免得看起来像已聚焦。 */
 .prompt-composer-shell.is-dragging {
     border-color: var(--color-desk-accent);
     background: var(--color-desk-accent-soft);

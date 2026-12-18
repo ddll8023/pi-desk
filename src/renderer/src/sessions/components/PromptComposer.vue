@@ -1,7 +1,7 @@
 <!-- 图片与编号说明由坞内附件区独立管理；点击发送即固定提示词、图片及标注快照，说明由 SDK 独立资料消息承接。
      结果未确认时可补读同步，确认结束原运行后恢复输入，不自动重发。
      原位新建以独立草稿承接输入：旧实例结束期间可编辑但不发送，首次发送才建立新会话（新会话草稿选定 Antigravity 时，提交后转为独立 ACP 会话面板，不经 Pi 宿主）。
-     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件与目录引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，目录写成 `./<路径>/`，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、技能、常用消息；常用消息一行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条））；中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（提交清单后出现）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
+     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件与目录引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，目录写成 `./<路径>/`，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；系统外部拖入的非图片文件以磁盘绝对路径引用进入草稿，图片仍走附件区；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、技能、常用消息；常用消息一行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条））；中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（提交清单后出现）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { beginResponse, sample } from '../services/performance'
@@ -718,8 +718,8 @@ function carriesFiles(event: DragEvent): boolean {
 }
 
 /**
- * 文件树拖入的落点状态：与图片拖拽分开，因为两条路径的合法性条件不同——
- * 条目拖入只写路径文本，不读文件内容，因此不受图片类型、条数与大小限制。
+ * 文件树条目的拖入态；外部文件拖入只共用高亮，不写这个状态。
+ * 两条路径都只写路径文本、不读文件内容，因此不受图片的类型、条数与大小限制。
  */
 const entryDragging = ref(false)
 /** 跨项目拖动被拒绝时的一次性说明；与状态行共用位置，不常驻。 */
@@ -736,14 +736,16 @@ function showDropHint(text: string): void {
 }
 
 function onDragEnter(event: DragEvent): void {
-  // 右侧文件树的行拖入：与图片拖拽共用同一块高亮，但落点只插入相对路径文本。
+  // 右侧文件树的行拖入：与外部文件共用同一块高亮，但落点只插入相对路径文本。
   if (hasProjectEntryDragData(event)) {
     event.preventDefault()
     entryDragging.value = true
     return
   }
-  if (!carriesFiles(event) || attachDisabled.value) return
+  if (!carriesFiles(event)) return
+  // 外部文件必须拦下默认行为：Electron 中未处理的 drop 可能变成用系统程序打开该文件。
   event.preventDefault()
+  if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy'
   dragDepth.value += 1
 }
 
@@ -753,7 +755,7 @@ function onDragOver(event: DragEvent): void {
     if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy'
     return
   }
-  if (!carriesFiles(event) || attachDisabled.value) return
+  if (!carriesFiles(event)) return
   event.preventDefault()
   if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'copy'
 }
@@ -767,6 +769,10 @@ function onDragLeave(event: DragEvent): void {
   entryDragging.value = false
 }
 
+/**
+ * 外部拖入分流：白名单图片进附件区，其它文件取真实磁盘路径写成引用胶囊。
+ * 没有磁盘后端的位图或脚本构造文件只提示跳过，不伪造路径；图片入口仍保留位图兼容链路。
+ */
 function onDrop(event: DragEvent): void {
   if (hasProjectEntryDragData(event)) {
     event.preventDefault()
@@ -781,11 +787,41 @@ function onDrop(event: DragEvent): void {
     insertEntryReference(payload.path, payload.kind === 'directory')
     return
   }
-  if (!carriesFiles(event)) return
-  event.preventDefault()
+  const files = [...(event.dataTransfer?.files ?? [])]
+  // 即使落点没有文件，也要先收起高亮；否则 types 含 Files 但 files 为空时计数会残留。
   dragDepth.value = 0
-  if (attachDisabled.value) return
-  addImageFiles(pickImageFiles([...(event.dataTransfer?.files ?? [])]))
+  if (files.length === 0) return
+  event.preventDefault()
+
+  const notices: string[] = []
+  const images = pickImageFiles(files)
+  if (images.length > 0) {
+    if (attachDisabled.value) {
+      notices.push(imageSupported.value === false
+        ? '当前模型不支持图片，图片已忽略'
+        : pendingImages.value.length >= MAX_IMAGE_COUNT
+          ? `最多携带 ${MAX_IMAGE_COUNT} 张图片，图片已忽略`
+          : '当前不可添加图片附件，图片已忽略')
+    } else {
+      addImageFiles(images)
+    }
+  }
+
+  const otherFiles = files.filter((file) => !IMAGE_MIME_TYPES.includes(file.type))
+  if (otherFiles.length > 0) {
+    const paths = window.desktop?.getDroppedFilePaths(otherFiles) ?? []
+    const references: string[] = []
+    const withoutPath: string[] = []
+    otherFiles.forEach((file, index) => {
+      const path = paths[index] ?? ''
+      if (path === '') withoutPath.push(file.name)
+      else references.push(projectEntryReferenceText(path, 'file'))
+    })
+    if (references.length > 0) editor.value?.insertText(references.join(''))
+    if (references.length > 0) notices.push(`已插入 ${references.length} 个文件路径引用，发送后模型按路径读取`)
+    if (withoutPath.length > 0) notices.push(`${withoutPath.length} 个文件无本地路径，已跳过`)
+  }
+  if (notices.length > 0) showDropHint(`${notices.join('；')}。`)
 }
 
 /** 在光标处写入相对路径并补一个空格；目录按工作区根写 `./<路径>/`，光标停在插入的胶囊之后。 */
