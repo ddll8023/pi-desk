@@ -910,7 +910,8 @@ details[open] > summary .disclosure {
   .antigravity-session-scroll::-webkit-scrollbar,
   .model-settings__provider-list::-webkit-scrollbar,
   .model-settings__model-scroll::-webkit-scrollbar,
-  .model-inspector::-webkit-scrollbar,
+  .mcp-pane-scroll::-webkit-scrollbar,
+  .mcp-inspector-scroll::-webkit-scrollbar,
   .provider-settings-panel__body::-webkit-scrollbar,
   .provider-first-picker__popover::-webkit-scrollbar,
   .provider-first-picker__providers ul::-webkit-scrollbar,
@@ -962,7 +963,8 @@ details[open] > summary .disclosure {
   .antigravity-session-scroll::-webkit-scrollbar-track,
   .model-settings__provider-list::-webkit-scrollbar-track,
   .model-settings__model-scroll::-webkit-scrollbar-track,
-  .model-inspector::-webkit-scrollbar-track,
+  .mcp-pane-scroll::-webkit-scrollbar-track,
+  .mcp-inspector-scroll::-webkit-scrollbar-track,
   .provider-settings-panel__body::-webkit-scrollbar-track,
   .provider-first-picker__popover::-webkit-scrollbar-track,
   .provider-first-picker__providers ul::-webkit-scrollbar-track,
@@ -1014,7 +1016,8 @@ details[open] > summary .disclosure {
   .antigravity-session-scroll::-webkit-scrollbar-thumb,
   .model-settings__provider-list::-webkit-scrollbar-thumb,
   .model-settings__model-scroll::-webkit-scrollbar-thumb,
-  .model-inspector::-webkit-scrollbar-thumb,
+  .mcp-pane-scroll::-webkit-scrollbar-thumb,
+  .mcp-inspector-scroll::-webkit-scrollbar-thumb,
   .provider-settings-panel__body::-webkit-scrollbar-thumb,
   .provider-first-picker__popover::-webkit-scrollbar-thumb,
   .provider-first-picker__providers ul::-webkit-scrollbar-thumb,
@@ -1068,7 +1071,8 @@ details[open] > summary .disclosure {
   .antigravity-session-scroll::-webkit-scrollbar-thumb:hover,
   .model-settings__provider-list::-webkit-scrollbar-thumb:hover,
   .model-settings__model-scroll::-webkit-scrollbar-thumb:hover,
-  .model-inspector::-webkit-scrollbar-thumb:hover,
+  .mcp-pane-scroll::-webkit-scrollbar-thumb:hover,
+  .mcp-inspector-scroll::-webkit-scrollbar-thumb:hover,
   .provider-settings-panel__body::-webkit-scrollbar-thumb:hover,
   .provider-first-picker__popover::-webkit-scrollbar-thumb:hover,
   .provider-first-picker__providers ul::-webkit-scrollbar-thumb:hover,
@@ -1320,4 +1324,225 @@ details[open] > summary .disclosure {
   .memory-asset-chip {
     transition: none;
   }
+}
+/* MCP 服务器分节的主从双栏工作区：左栏列表固定宽度并与模型页的双栏同口径（clamp 随容器收缩），
+   右栏检视面板吃掉剩余宽度；两栏各自滚动，工作区本身不滚动，高度由满高的 .settings-content--fill 交给它。
+   左栏宽度、堆叠阈值与模型页同口径（< 41rem 塌成单列），避免同一设置页出现多套双栏规则。 */
+.mcp-workspace {
+    display: grid;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    grid-template-columns: clamp(16.25rem, 20cqi, 17.5rem) minmax(0, 1fr);
+}
+.mcp-pane {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex-direction: column;
+}
+.mcp-pane--list {
+    border-right: 1px solid var(--color-desk-line);
+    background: var(--color-desk-surface);
+}
+/* 左栏滚动区：列表与空态都在这里滚，头部与吸底会话条固定；预留滚动条槽位避免列表长短切换时横向跳动。 */
+.mcp-pane-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    padding: 0.5rem;
+}
+/* 右栏头部与吸顶横幅固定，正文独立滚动。 */
+.mcp-pane--detail {
+    background: var(--color-desk-canvas);
+}
+.mcp-inspector-head {
+    @apply shrink-0 border-b border-desk-line bg-desk-canvas px-5 pt-5 pb-4;
+}
+.mcp-inspector-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+    padding: 1.25rem 1.25rem 2rem;
+}
+.mcp-inspector-identity {
+    @apply flex items-start gap-3.5;
+}
+.mcp-inspector-icon {
+    @apply flex size-11 shrink-0 items-center justify-center rounded-desk-lg border border-desk-line bg-desk-surface text-desk-accent shadow-desk-raise;
+}
+.mcp-inspector-icon svg {
+    @apply size-5;
+}
+.mcp-inspector-title-row {
+    @apply flex flex-wrap items-center gap-2.5;
+}
+.mcp-inspector-title {
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+}
+.mcp-inspector-summary {
+    @apply mt-0.5 text-xs leading-relaxed text-desk-muted;
+}
+.mcp-inspector-actions {
+    @apply ml-auto flex flex-wrap items-center gap-2;
+}
+/* 右栏分区：不包外层卡片，各分区直接落在画布上，分区本体对齐模型页的双栏面板几何。 */
+.mcp-section {
+    @apply rounded-desk-md border border-desk-line bg-desk-surface p-4;
+}
+.mcp-section + .mcp-section {
+    margin-top: 0.875rem;
+}
+.mcp-section-head {
+    @apply flex flex-wrap items-center justify-between gap-2;
+}
+.mcp-section-title {
+    @apply text-xs font-semibold;
+}
+/* 只读原因条：只写原因，不重复「只读」状态（状态已在左栏来源标签上出现一次）。
+   在模板上与 .status-notice .status-notice-info 并列，不在这里 @apply 内联同层类。 */
+.mcp-readonly-note {
+    margin-top: 0.75rem;
+}
+/* 左栏行：主体是选中目标（按钮），开关是同级按钮——不嵌套交互元素；选中态沿用设置导航的「浅强调底 + 2px 竖条」。 */
+.mcp-row {
+    @apply flex items-center gap-1 rounded-desk-sm pr-1 transition-colors;
+}
+.mcp-row:hover {
+    @apply bg-desk-surface-subtle;
+}
+.mcp-row.is-selected,
+.mcp-row.is-selected:hover {
+    @apply bg-desk-accent-soft;
+    box-shadow: inset 2px 0 0 0 var(--color-desk-accent);
+}
+.mcp-row.is-off .mcp-row-name {
+    @apply text-desk-muted;
+}
+.mcp-row-main {
+    @apply flex min-w-0 flex-1 items-center gap-2.5 rounded-desk-sm border-0 bg-transparent px-2 py-2 text-left;
+}
+.mcp-row-main:focus-visible {
+    outline: 2px solid var(--color-desk-accent);
+    outline-offset: -2px;
+}
+.mcp-row-mark {
+    @apply flex size-8 shrink-0 items-center justify-center rounded-desk-md border border-desk-line bg-desk-canvas-sunken text-desk-muted;
+}
+.mcp-row.is-selected .mcp-row-mark {
+    @apply border-desk-line bg-desk-surface text-desk-accent;
+}
+.mcp-row-mark svg {
+    @apply size-4;
+    stroke: currentColor;
+    fill: none;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.mcp-row-mark .mark-github {
+    fill: currentColor;
+    stroke: none;
+}
+.mcp-row-text {
+    @apply flex min-w-0 flex-col items-start gap-0.5;
+}
+.mcp-row-name {
+    @apply truncate text-xs font-medium;
+}
+.mcp-row.is-selected .mcp-row-name {
+    @apply font-semibold;
+}
+.mcp-row-scope {
+    @apply shrink-0 rounded-full border border-desk-line bg-desk-surface px-1.5 py-px text-2xs text-desk-muted;
+}
+.mcp-row-state {
+    @apply flex items-center gap-1 text-2xs;
+}
+.mcp-row-state::before {
+    content: '';
+    @apply inline-block size-1.5 shrink-0 rounded-full bg-desk-line-strong;
+}
+.mcp-row-state.tone-success { color: var(--color-desk-success); }
+.mcp-row-state.tone-success::before { background-color: var(--color-desk-success); }
+.mcp-row-state.tone-warning { color: var(--color-desk-warning); }
+.mcp-row-state.tone-warning::before { background-color: var(--color-desk-warning); }
+.mcp-row-state.tone-danger { color: var(--color-desk-danger); }
+.mcp-row-state.tone-danger::before { background-color: var(--color-desk-danger); }
+.mcp-row-state.tone-accent { color: var(--color-desk-accent); }
+.mcp-row-state.tone-accent::before { background-color: var(--color-desk-accent); }
+.mcp-row-readonly {
+    @apply shrink-0 text-2xs text-desk-muted;
+}
+/* 吸底会话条：固定在左栏底部，点击摘要打开会话诊断。 */
+.mcp-session-bar {
+    @apply flex shrink-0 items-center justify-between gap-2 border-t border-desk-line px-3 py-2 text-2xs text-desk-muted;
+    background: var(--color-desk-surface-subtle);
+}
+.mcp-session-summary {
+    @apply flex min-w-0 items-center gap-1.5 rounded-desk-sm border-0 bg-transparent px-1 py-0.5 text-left text-2xs text-desk-ink transition-colors;
+}
+.mcp-session-summary:not(:disabled):hover {
+    @apply bg-desk-surface;
+}
+.mcp-session-summary:focus-visible {
+    outline: 2px solid var(--color-desk-accent);
+    outline-offset: -2px;
+}
+.mcp-session-summary:disabled {
+    cursor: default;
+}
+/* 重载横幅：吸顶在右栏头部之上，只在存在待重载配置且有活动会话时出现。
+   模板上与 .status-notice .status-notice-warn 并列。 */
+.mcp-reload-banner {
+    margin: 0.75rem 0.75rem 0;
+    flex-shrink: 0;
+}
+/* 状态筛选胶囊：从 McpServersSection 的 scoped 样式迁入，供列表栏与后续复用；与 .memory-asset-chip 同族但选中态用实心底色。 */
+.mcp-cat {
+    @apply inline-flex h-6 items-center gap-1 rounded-full border border-desk-line bg-desk-surface px-2.5 text-2xs text-desk-muted cursor-pointer;
+    transition: background 140ms cubic-bezier(0.32, 0.72, 0, 1),
+      color 140ms cubic-bezier(0.32, 0.72, 0, 1),
+      border-color 140ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+.mcp-cat:hover {
+    background: var(--color-desk-surface-subtle);
+    color: var(--color-desk-ink);
+}
+.mcp-cat.is-on,
+.mcp-cat.is-on:hover {
+    background: var(--color-desk-ink);
+    border-color: var(--color-desk-ink);
+    color: var(--color-desk-surface);
+}
+.mcp-cat__n {
+    font-size: var(--text-2xs);
+    font-variant-numeric: tabular-nums;
+    opacity: 0.72;
+}
+@container settings-content (width < 41rem) {
+    .mcp-workspace {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    .mcp-pane--list {
+      border-right: 0;
+      border-bottom: 1px solid var(--color-desk-line);
+    }
+
+    .mcp-pane--list .mcp-pane-scroll {
+      max-height: 40vh;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .mcp-cat,
+    .mcp-row,
+    .mcp-session-summary {
+      transition: none;
+    }
 }

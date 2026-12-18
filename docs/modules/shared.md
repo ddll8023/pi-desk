@@ -114,8 +114,9 @@
 | `src/renderer/src/ui/AppSegmented.vue` | ≤4 项短标签的分段单选（单选组键位、roving tabindex）；阅读字号与记忆候选状态共用 |
 | `src/renderer/src/ui/AppRadioGroup.vue` | 卡片式单选组：`radiogroup` 与 `radio` 语义、roving tabindex、方向键移动即选中、`Home/End` 跳首尾；每项可带一行说明；认证流程的选项选择消费 |
 | `src/renderer/src/ui/AlertDialog.vue` | 不可逆操作前的二次确认：`role="alertdialog"`、默认焦点在取消侧、遮罩点击拦截并给抖动反馈、说明与详情经 `aria-describedby` 关联；应用外壳、任务工作区横幅、聊天输入坞、文件编辑、文件树、Git、供应商、资源、终端设置、局域网与快捷命令消费 |
-| `src/renderer/src/ui/use-dialog-focus.ts` | 弹窗焦点底座：`Tab` 在弹层内循环、初始聚焦、关闭归还触发元素与背景 `inert`；信任、更新提示、用量、扩展对话、子代理、供应商编辑与认证流程、记忆资产查看与画像／风格编辑、快捷命令与子代理弹窗消费 |
+| `src/renderer/src/ui/use-dialog-focus.ts` | 弹窗焦点底座：`Tab` 在弹层内循环、初始聚焦、关闭归还触发元素与背景 `inert`；信任、更新提示、用量、扩展对话、子代理、供应商编辑与认证流程、记忆资产查看与画像／风格编辑、快捷命令与子代理弹窗、共享抽屉壳、MCP 添加弹窗与会话诊断消费 |
 | `src/renderer/src/ui/anchored-popup.ts` | 浮层定位与生命周期；标签、菜单、文件编辑、Git、侧栏、基础选择器与供应商模型选择器消费 |
+| `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 全应用唯一的右侧抽屉壳：三段式骨架（头部 / 可滚动主体 / 固定页脚）、贴边平移进入、焦点循环与背景 `inert`；供应商设置、供应商条目编辑与 MCP 服务器编辑消费，表单与页脚由调用方经插槽提供 |
 | `src/renderer/src/ui/clipboard.ts` | 复制文本与错误结果；聊天、文件、供应商、资源、终端与更新消费 |
 | `src/renderer/src/ui/MarkdownContent.vue` | 安全 Markdown 展示、数学与代码／表格交互；聊天正文的 Thinking、回答与技能正文以及手机网页消息消费 |
 | `src/renderer/src/ui/markdown.ts` | 聊天 Markdown 解析与清洗，供 Markdown 展示组件使用 |
@@ -130,7 +131,7 @@
 
 ## F-style：全局主题与业务样式（混合）
 
-页面样式入口为 `src/renderer/src/assets/main.css`，负责引入 Tailwind、KaTeX、本地基础样式及能力样式。主题令牌与基础规则归 `src/renderer/src/assets/styles/base.css`；能力规则按样式归属分别位于 `src/renderer/src/assets/styles/editor.css`、`sessions.css`、`git.css`、`shell.css`、`projects.css`、`workspace.css`、`preferences.css` 与 `ui.css`。这些样式均由页面入口统一加载，不由各能力组件重复导入。
+页面样式入口为 `src/renderer/src/assets/main.css`，负责引入 Tailwind、KaTeX、本地基础样式及能力样式。主题令牌与基础规则归 `src/renderer/src/assets/styles/base.css`；能力规则按样式归属分别位于 `src/renderer/src/assets/styles/editor.css`、`sessions.css`、`git.css`、`shell.css`、`projects.css`、`workspace.css`、`preferences.css` 与 `ui.css`。这些样式均由页面入口统一加载，不由各能力组件重复导入。 `ui.css` 同时收容被多个 SFC 共用的 MCP 工作区类（`.mcp-workspace`、`.mcp-pane*`、`.mcp-row*`、`.mcp-inspector-*`、`.mcp-section*`、`.mcp-cat`），`shell.css` 的 `.settings-content--fill` 是满高分节的容器修饰类；单一组件私有的规则仍留在各自 SFC 的 scoped 块。
 
 界面字号由偏好写入根节点 `--ui-font-size`，`--text-*` 字号令牌据此换算；布局间距与控件尺寸仍按 rem 基准，不随字号变化。
 

@@ -1,14 +1,14 @@
 <!-- 供应商条目编辑抽屉：承载 models.json 条目的新增与编辑，表单由 ProviderDefinitionSection 提供。
-     保存期间不接受关闭请求；放弃未保存改动的确认在抽屉内完成，不叠加第二层弹窗；
-     焦点移入、Tab 循环、背景 inert 与关闭归还由 use-dialog-focus 统一提供。 -->
+     抽屉壳（贴边、平移进入、焦点循环与背景 inert）复用 ProviderSettingsDrawer，本文件只负责
+     放弃未保存改动的确认（在抽屉内完成，不叠加第二层弹窗）、保存期间的关闭拦截与页脚操作。
+     确认视图与表单同层切换：表单始终挂载，避免「继续编辑」丢掉已填内容。 -->
 <script setup lang="ts">
-import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useModelsConfigStore } from '../stores/models-config'
 import AppButton from '../../ui/AppButton.vue'
-import { useDialogFocus } from '../../ui/use-dialog-focus'
+import ProviderSettingsDrawer from './ProviderSettingsDrawer.vue'
 import ProviderDefinitionSection from './ProviderDefinitionSection.vue'
-
 const props = defineProps<{
   /** 弹层由父级常驻挂载，`open` 控制进入/退出与焦点、快捷键生命周期。 */
   readonly open: boolean
@@ -34,7 +34,6 @@ const { busy, actionError } = storeToRefs(store)
 
 const panel = ref<HTMLElement | null>(null)
 const section = ref<InstanceType<typeof ProviderDefinitionSection> | null>(null)
-const titleId = useId()
 /** 未保存确认视图：与表单同层切换，不产生第二层焦点陷阱。 */
 const confirmingDiscard = ref(false)
 let editorFocusBeforeDiscard: HTMLElement | null = null
@@ -62,7 +61,7 @@ function requestClose(): void {
     const active = document.activeElement
     editorFocusBeforeDiscard = active instanceof HTMLElement && panel.value?.contains(active) ? active : null
     confirmingDiscard.value = true
-    void nextTick(() => panel.value?.focus())
+    void nextTick(() => panel.value?.querySelector<HTMLElement>('.dialog-footer button')?.focus({ preventScroll: true }))
     return
   }
   emit('cancel')
@@ -73,8 +72,9 @@ function continueEditing(): void {
   const target = editorFocusBeforeDiscard
   editorFocusBeforeDiscard = null
   void nextTick(() => {
+    // 本地 ref 指向抽屉主体内部的容器；无历史焦点时回到主体内第一个可交互元素。
     if (target?.isConnected) target.focus()
-    else panel.value?.focus()
+    else panel.value?.querySelector<HTMLElement>('input, textarea, button:not([disabled])')?.focus({ preventScroll: true })
   })
 }
 
@@ -82,194 +82,76 @@ function submit(): void {
   void section.value?.submit()
 }
 
-/** 面板内可聚焦元素；隐藏的确认视图不参与循环。 */
-function onKeydown(event: KeyboardEvent): void {
-  if (event.key !== 'Escape') return
-  // 只关闭本层：确认视图先退回编辑，再按一次才请求关闭。
-  event.preventDefault()
-  event.stopPropagation()
-  if (busy.value) return
-  if (confirmingDiscard.value) continueEditing()
-  else requestClose()
-}
-
-// 打开时接管 Escape，关闭时解绑；焦点与背景隔离交给 useDialogFocus，避免同一页面多个实例重复响应。
-useDialogFocus(() => props.open, panel, () => panel.value)
-
+// 打开时重置确认视图并接管 Escape；关闭时解绑，避免同一页面多个实例重复响应。
 watch(
   () => props.open,
   (open) => {
     if (open) {
       confirmingDiscard.value = false
       editorFocusBeforeDiscard = null
-      window.addEventListener('keydown', onKeydown)
       return
     }
-    window.removeEventListener('keydown', onKeydown)
+    editorFocusBeforeDiscard = null
   },
   { immediate: true }
 )
 
-onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown)
-})
+onUnmounted(() => { editorFocusBeforeDiscard = null })
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="dialog-fade">
-      <div
-        v-if="open"
-        class="dialog-overlay provider-editor-overlay"
-        @click.self="requestClose"
-      >
-        <Transition name="provider-editor-slide" appear>
-          <div
-            ref="panel"
-            role="dialog"
-            aria-modal="true"
-            :aria-labelledby="titleId"
-            tabindex="-1"
-            class="dialog-panel provider-editor-panel"
-            :aria-busy="busy"
-          >
-            <div class="provider-editor-header">
-              <div>
-                <h2 :id="titleId" class="provider-editor-title">{{ title }}</h2>
-                <p class="provider-editor-subtitle">{{ subtitle }}</p>
-              </div>
-            </div>
-
-            <div class="provider-editor-body">
-              <p v-if="confirmingDiscard" class="provider-editor-confirmation">
-                这个条目的改动还没有保存；放弃后表单会回到上次读取到的内容。
-              </p>
-              <!-- 表单始终挂载：确认视图只是把它藏起来，避免「继续编辑」丢掉已填内容。 -->
-              <div v-show="!confirmingDiscard">
-                <ProviderDefinitionSection
-                  ref="section"
-                  :key="`${mode}-${providerId}`"
-                  :mode="mode"
-                  :provider-id="providerId"
-                  :initial-raw-text="initialRawText"
-                  :pull-on-open="pullOnOpen ?? false"
-                  :existing-provider-ids="existingProviderIds"
-                  @saved="emit('saved', $event)"
-                />
-              </div>
-            </div>
-
-            <div class="provider-editor-footer">
-              <template v-if="confirmingDiscard">
-                <AppButton @click="continueEditing">继续编辑</AppButton>
-                <AppButton variant="danger" @click="emit('cancel')">放弃改动</AppButton>
-              </template>
-              <template v-else>
-                <p v-if="actionError !== null" role="alert" class="mr-auto text-xs text-desk-danger">
-                  {{ actionError.message }}
-                </p>
-                <p v-else-if="saveBlockReason !== null" class="mr-auto hint-text">{{ saveBlockReason }}</p>
-                <AppButton :disabled="busy" @click="requestClose">取消</AppButton>
-                <AppButton variant="primary" :disabled="!canSave" @click="submit">
-                  {{ busy ? '正在保存…' : submitLabel }}
-                </AppButton>
-              </template>
-            </div>
-          </div>
-        </Transition>
+  <ProviderSettingsDrawer
+    :open="props.open"
+    :title="title"
+    :subtitle="subtitle"
+    close-label="关闭供应商编辑"
+    wide
+    @close="requestClose"
+  >
+    <div ref="panel" class="provider-editor-body">
+      <p v-if="confirmingDiscard" class="provider-editor-confirmation" role="alert">
+        这个条目的改动还没有保存；放弃后表单会回到上次读取到的内容。
+      </p>
+      <!-- 表单始终挂载：确认视图只是把它藏起来，避免「继续编辑」丢掉已填内容。 -->
+      <div v-show="!confirmingDiscard">
+        <ProviderDefinitionSection
+          ref="section"
+          :key="`${mode}-${providerId}`"
+          :mode="mode"
+          :provider-id="providerId"
+          :initial-raw-text="initialRawText"
+          :pull-on-open="pullOnOpen ?? false"
+          :existing-provider-ids="existingProviderIds"
+          @saved="emit('saved', $event)"
+        />
       </div>
-    </Transition>
-  </Teleport>
+    </div>
+    <template v-if="confirmingDiscard" #footer>
+      <AppButton @click="continueEditing">继续编辑</AppButton>
+      <AppButton variant="danger" @click="emit('cancel')">放弃改动</AppButton>
+    </template>
+    <template v-else #footer>
+      <p v-if="actionError !== null" role="alert" class="mr-auto text-xs text-desk-danger">
+        {{ actionError.message }}
+      </p>
+      <p v-else-if="saveBlockReason !== null" class="mr-auto hint-text">{{ saveBlockReason }}</p>
+      <AppButton :disabled="busy" @click="requestClose">取消</AppButton>
+      <AppButton variant="primary" :disabled="!canSave" @click="submit">
+        {{ busy ? '正在保存…' : submitLabel }}
+      </AppButton>
+    </template>
+  </ProviderSettingsDrawer>
 </template>
 
 <style scoped>
-.provider-editor-overlay {
-  display: flex;
-  justify-content: flex-end;
-  align-items: stretch;
-  padding: 0;
-}
-
-.provider-editor-panel {
-  width: min(100%, 48rem);
-  max-height: none;
-  border-radius: 0;
-  border-color: var(--color-desk-line-strong);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .provider-editor-slide-enter-active,
-  .provider-editor-slide-leave-active {
-    transition: transform 160ms ease-out;
-  }
-
-  .provider-editor-slide-enter-from,
-  .provider-editor-slide-leave-to {
-    transform: translateX(100%);
-  }
-}
-
-.provider-editor-header {
-  flex: none;
-  border-bottom: 1px solid var(--color-desk-line);
-  padding: 1.25rem 1.5rem 1rem;
-}
-
-.provider-editor-title {
-  margin: 0;
-  font-size: 1rem;
-  font-weight: 650;
-  line-height: 1.4;
-  letter-spacing: -0.015em;
-}
-
-.provider-editor-subtitle {
-  max-width: 50rem;
-  margin: 0.375rem 0 0;
-  color: var(--color-desk-muted);
-  font-size: 0.75rem;
-  line-height: 1.55;
-}
-
 .provider-editor-body {
-  min-height: 0;
-  flex: 1;
-  overflow-y: auto;
-  padding: 1.25rem 1.5rem;
+  display: grid;
+  gap: 0.875rem;
 }
-
 .provider-editor-confirmation {
   max-width: 40rem;
   margin: 0;
   font-size: 0.875rem;
   line-height: 1.6;
-}
-
-.provider-editor-footer {
-  display: flex;
-  flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.5rem;
-  border-top: 1px solid var(--color-desk-line);
-  background: var(--color-desk-surface);
-  padding: 0.75rem 1.5rem;
-}
-
-@media (max-width: 560px) {
-  .provider-editor-header,
-  .provider-editor-body,
-  .provider-editor-footer {
-    padding-inline: 1rem;
-  }
-
-  .provider-editor-footer {
-    justify-content: stretch;
-  }
-
-  .provider-editor-footer :deep(button) {
-    flex: 1 1 auto;
-  }
 }
 </style>

@@ -98,6 +98,11 @@ function readEnabled(value: Record<string, unknown>): boolean | null {
   return typeof value.enabled === 'boolean' ? value.enabled : null
 }
 
+/** 与写侧同一合法域；手改配置里的 0、负数或非数字一律按未设置回传，不让非法值进入渲染层。 */
+function readTimeout(value: unknown): number | null {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 3600 ? value : null
+}
+
 /** 只回传配置里显式写出的非空文本，不从模板补默认值。 */
 function readText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null
@@ -197,6 +202,7 @@ export async function readMcpConfigListing(
       bearerTokenEnvVar: readBearerEnvVar(value, headers),
       description: readText(value.description),
       exposure: readText(value.exposure),
+      timeout: readTimeout(value.timeout),
       override: null
     })
   }
@@ -211,10 +217,12 @@ export async function readMcpConfigListing(
           errors.push(`${projectConfigPath}：服务器 "${name}" 既没有 command 或 url，也没有可覆盖的同名全局条目`)
           continue
         }
-        // 覆盖只改启用状态；启动方式仍来自被覆盖的全局条目，不在这里重算。
+        // 覆盖型项目条目可改 enabled / exposure / toolExposure（与 Pi 一致）；启动方式仍来自被覆盖的全局条目。
+        // 这里只回读前两项用于展示，toolExposure 不进渲染层；仍不写项目配置。
         servers.set(name, {
           ...base,
           enabled: readEnabled(value) ?? base.enabled,
+          exposure: readText(value.exposure) ?? base.exposure,
           override: projectConfigPath
         })
         continue
@@ -236,6 +244,7 @@ export async function readMcpConfigListing(
         bearerTokenEnvVar: readBearerEnvVar(value, headers),
         description: readText(value.description),
         exposure: readText(value.exposure),
+        timeout: readTimeout(value.timeout),
         override: null
       })
     }

@@ -1,11 +1,26 @@
-/** MCP 编辑器的数据转换：只拆分参数，不启动 shell；配置写入仍由主进程负责。 */
-import { GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
+/**
+ * MCP 编辑器的数据转换：只拆分参数，不启动 shell；配置写入仍由主进程负责。
+ * `fromServer` 用于编辑既有条目与「只改工具使用方式」的直出切换，因此必须把原条目的 `timeout` 原样带回请求，
+ * 否则写侧会把 github 预设默认值当成用户意图写进文件。
+ */
+import { findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
 import { isMcpHttpUrl, isMcpHttpAuth, type McpOAuth, type McpAddRequest, type McpConfigServer } from '../../../../shared/runtime/resources'
 
 export const exposureOptions = [
   { value: 'codemode', label: '代码调用' }, { value: 'deferred', label: '按需发现' },
   { value: 'direct', label: '直接提供' }, { value: 'hidden', label: '隐藏' }
 ]
+
+/** Pi 当前的默认 exposure；仅用于把配置里未写值的条目映射到控件选中项，不写回文件。 */
+export const DEFAULT_EXPOSURE = 'codemode'
+
+/** 工具使用方式对上下文与调用方式的影响，依据 Pi 文档「Control tool exposure」。 */
+export const exposureDescriptions: Readonly<Record<string, string>> = {
+  codemode: '工具不直接声明给模型，由 codemode 脚本按需调用；最省上下文，适合工具较多的服务器。',
+  deferred: '工具在 tool_search 命中后才声明给模型，之后可直接调用；适合工具多但需要直接调用的服务器。',
+  direct: '所有工具像内置工具一样直接声明给模型，响应最快；适合少量高频工具，占用上下文最多。',
+  hidden: '保持注册但模型无法调用；服务器保留在配置中暂不使用。'
+}
 export type Scene = 'github' | 'feishu' | 'http' | 'stdio'
 export interface Pair { key: string; value: string }
 export interface Issue { field: string; message: string }
@@ -59,7 +74,8 @@ export function newDraft(scene: Scene) {
     auth: entry?.bearerTokenEnvVar ? 'bearer' : 'auto', source: 'env',
     variable: entry?.bearerTokenEnvVar ?? '', token: '', registration: 'auto',
     clientId: '', secretEnv: '', port: '', pairs: [] as Pair[], bulk: '',
-    timeout: entry?.timeout ?? undefined
+    // 超时只有这一份字符串状态：空串表示用 Pi 默认；提交时解析到请求的 timeout，避免两份状态分叉。
+    timeoutInput: entry?.timeout !== undefined && entry.timeout !== null ? String(entry.timeout) : ''
   }
 }
 export type Draft = ReturnType<typeof newDraft>
@@ -79,9 +95,9 @@ export function fromRequest(request: McpAddRequest): Draft {
   d.name = request.name
   d.description = request.description ?? ''
   d.exposure = request.exposure ?? 'codemode'
-  d.timeout = request.timeout !== undefined
-    ? request.timeout
-    : (scene === 'github' ? GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS : undefined)
+  // 编辑既有条目时 timeout 以请求为准（未传即原条目没有合法值），不做预设默认回填；
+  // 回填只属于「从预设新建」这一条路径（newDraft）。
+  d.timeoutInput = request.timeout === undefined || request.timeout === null ? '' : String(request.timeout)
   if (t.kind === 'stdio') {
     d.cwd = t.cwd ?? ''
     if (scene === 'feishu') {
@@ -115,7 +131,7 @@ export function fromRequest(request: McpAddRequest): Draft {
 
 export function fromServer(row: McpConfigServer): Draft {
   return fromRequest({
-    name: row.name, exposure: row.exposure, description: row.description,
+    name: row.name, exposure: row.exposure, description: row.description, timeout: row.timeout,
     transport: row.url !== null && row.command === null
       ? { kind: 'http', url: row.url, headers: row.headers, bearerTokenEnvVar: row.bearerTokenEnvVar, oauth: row.oauth }
       : { kind: 'stdio', command: row.command ?? '', args: row.args, cwd: row.cwd, env: row.env }
@@ -141,11 +157,21 @@ export function pairIssue(rows: Pair[], http: boolean): Issue | null {
 export function toRequest(d: Draft): McpAddRequest | Issue {
   const name = d.name.trim()
   if (!/^[A-Za-z0-9_-]+$/.test(name)) return { field: 'name', message: '名称仅支持英文字母、数字、下划线和连字符。' }
+  // 超时：空串表示不写（沿用 Pi 默认）；与主进程写侧同一合法域。
+  const timeoutText = d.timeoutInput.trim()
+  let timeout: number | undefined
+  if (timeoutText !== '') {
+    if (!/^\d+$/.test(timeoutText) || +timeoutText < 1 || +timeoutText > 3600) {
+      return { field: 'timeout', message: '超时时间应为 1–3600 的整数（秒）。' }
+    }
+    timeout = +timeoutText
+  }
   const common = {
     name,
     description: d.description.trim() || null,
+    // null 表示「沿用 Pi 默认」：条目本来就没写 exposure 时，不把控件默认值写进文件。
     exposure: d.exposure || null,
-    ...(d.timeout !== undefined ? { timeout: d.timeout } : {})
+    ...(timeout !== undefined ? { timeout } : {})
   }
   const http = d.scene === 'http'
   const issue = pairIssue(d.pairs, http)

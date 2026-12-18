@@ -33,7 +33,7 @@
 | `src/renderer/src/providers/components/ModelSettingsView.vue` | 双栏模型工作区：供应商导航、凭据状态、模型目录筛选与可见性，以及目录刷新、拉取和覆盖 JSON 入口；编排供应商设置、模型设置、认证、定义编辑与确认 |
 | `src/renderer/src/providers/components/AuthFlowDialog.vue` | 密钥与验证码输入、设备授权、认证结果与重试；关闭 API Key 弹窗时先取消活跃流程，OAuth 可收起后继续 |
 | `src/renderer/src/providers/components/ProviderListItem.vue` | 供应商导航项：展示身份、配置状态与模型数量 |
-| `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 供应商设置抽屉：承载凭据、端点与删除供应商定义入口；写入由模型页编排 |
+| `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 共享右侧抽屉壳（文件名沿用历史）：供应商设置抽屉承载凭据、端点与删除供应商定义入口，供应商条目编辑与 MCP 服务器编辑也复用它；三段式骨架、平移进入、焦点循环与背景 `inert` 由壳统一提供，写入由调用方编排 |
 | `src/renderer/src/providers/components/ProviderEntrySummary.vue` | 端点条目摘要与创建／编辑入口 |
 | `src/renderer/src/providers/components/ProviderCredentialSection.vue` | 凭据摘要、发起／继续认证与删除已保存凭据入口 |
 | `src/renderer/src/providers/components/ProviderDefinitionSection.vue` | 连接、模型定义与高级 JSON 共用条目草稿，支持按模型 ID 或显示名筛选及从端点拉取模型 |

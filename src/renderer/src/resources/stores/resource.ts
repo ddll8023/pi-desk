@@ -13,6 +13,7 @@
 import type { ImportRow } from '../services/mcp-json-import'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+
 import type {
   ExtensionErrorEntry,
   McpAddRequest,
@@ -29,6 +30,7 @@ import { useSessionRunsStore } from '../../sessions/stores/session-runs'
 import { useSessionStore } from '../../sessions/stores/session'
 import { useProjectStore } from '../../projects/stores/project'
 import { parseMcpSessionStatus, summarizeMcpLogin, summarizeMcpLogout } from '../services/mcp-session-status'
+import { fromServer, toRequest } from '../services/mcp-server-form'
 import {
   addMcpServer,
   removeMcpServer,
@@ -92,7 +94,6 @@ export const useResourceStore = defineStore('resource', () => {
   const diagnosticsError = ref<RuntimeError | null>(null)
   const mcpView = ref<McpViewState>({ phase: 'idle' })
   const mcpCommandView = ref<McpCommandViewState>({ phase: 'idle' })
-  const savedMcp = ref<{ name: string; needsAuth: boolean; batch?: readonly string[] } | null>(null)
   const mcpConfigView = ref<McpConfigViewState>({ phase: 'idle' })
   const changedServers = ref<ReadonlyMap<string, readonly string[]>>(new Map())
   let statusRead: Promise<void> | null = null
@@ -398,9 +399,6 @@ export const useResourceStore = defineStore('resource', () => {
       if (!current()) return
       await refreshMcpConfig()
       if (!current()) return
-      const batch = rows.filter(row => row.phase === 'success').map(row => row.name)
-      const first = batch[0]
-      if (first) savedMcp.value = { name: first, needsAuth: false, batch }
     } finally {
       mcpMutateAction.value = null
       importStopping.value = false
@@ -432,7 +430,7 @@ export const useResourceStore = defineStore('resource', () => {
   }
 
   /**
-   * 保存单台服务器后刷新配置并记录保存反馈。新增和编辑沿用不同的重名策略，
+   * 保存单台服务器后刷新配置并标记待重载。新增和编辑沿用不同的重名策略，
    * 不自动发起连接检查或重新加载会话。
    */
   async function submitMcpServer(request: McpAddRequest): Promise<boolean> {
@@ -450,13 +448,6 @@ export const useResourceStore = defineStore('resource', () => {
     invalidateMcpServer(request.name)
     await refreshMcpConfig()
     if (epoch !== mcpProjectEpoch) return false
-    // 未带 Authorization 且非 Bearer 变量的远程服务器可能需要 OAuth；是否真的需要由会话连接后报告，这里只提示入口。
-    const transport = request.transport
-    savedMcp.value = {
-      name: request.name,
-      needsAuth: transport.kind === 'http' && transport.bearerTokenEnvVar === null
-        && !Object.keys(transport.headers).some(key => key.toLowerCase() === 'authorization')
-    }
     return true
   }
 
@@ -473,7 +464,6 @@ export const useResourceStore = defineStore('resource', () => {
       mcpMutateError.value = result.error
       return false
     }
-    if (savedMcp.value?.name === name) savedMcp.value = null
     invalidateMcpServer(name)
     await refreshMcpConfig()
     return true
@@ -498,6 +488,24 @@ export const useResourceStore = defineStore('resource', () => {
     invalidateMcpServer(name)
     await refreshMcpConfig()
     return true
+  }
+
+  /**
+   * 只改工具使用方式：沿用编辑链（隔离生成 + 持锁合并），Pi 没有单独的 exposure 子命令。
+   * 整条配置经表单回写，因此只对能无损往返的条目开放；返回是否已写入。
+   */
+  async function setMcpServerExposure(name: string, exposure: string): Promise<boolean> {
+    const row = mcpServers.value.find(item => item.name === name)
+    if (row === undefined || mcpMutateAction.value !== null) return false
+    const draft = fromServer(row)
+    draft.exposure = exposure
+    const request = toRequest(draft)
+    // 原配置无法经表单无损回写时不能静默失败：界面上的选中态会回弹，这里给出原因。
+    if ('field' in request) {
+      mcpMutateError.value = { code: 'INVALID_REQUEST', message: '此配置无法经表单安全回写，请直接编辑全局 mcp.json。' }
+      return false
+    }
+    return submitMcpServer({ ...request, createOnly: false })
   }
 
   /** 已有 Bearer 的端点不能靠重复登录恢复，需要改配置。 */
@@ -647,7 +655,7 @@ export const useResourceStore = defineStore('resource', () => {
 
   /**
    * 应用启动时读取一次，并监听 Runtime 代际与当前项目的变化；重复调用无副作用。
-   * 项目监听丢弃保存反馈并重读预读清单与配置：两者都只对发起时的项目成立，
+   * 项目监听重置配置读取状态并重读预读清单与配置：两者都只对发起时的项目成立，
    * 而 Runtime 未启动时项目切换不会引起代际变化。
    */
   function initialize(): void {
@@ -679,7 +687,6 @@ export const useResourceStore = defineStore('resource', () => {
       stopProjectWatch = watch(
         () => projectStore.currentProjectId,
         () => {
-          savedMcp.value = null
           mcpConfigView.value = { phase: 'idle' }
           mcpMutateError.value = null
           void refreshPreview()
@@ -693,7 +700,6 @@ export const useResourceStore = defineStore('resource', () => {
 
   /** 应用卸载时释放监听；重复调用无副作用。 */
   function dispose(): void {
-    savedMcp.value = null
     stopMcpBindingWatch?.()
     stopMcpBindingWatch = null
     mcpProjectEpoch++
@@ -725,7 +731,6 @@ export const useResourceStore = defineStore('resource', () => {
     diagnosticsError,
     mcpView,
     mcpCommandView,
-    savedMcp,
     mcpConfigView,
     mcpServers,
     mcpSessionServers,
@@ -733,6 +738,7 @@ export const useResourceStore = defineStore('resource', () => {
     needsMcpAuthConfig,
     mcpAdapterConflict,
     mcpBinding,
+    mcpProjectPath,
     mcpSessionAvailable,
     canPrepareMcpSession,
     mcpActionBusy,
@@ -751,6 +757,7 @@ export const useResourceStore = defineStore('resource', () => {
     stopMcpImport,
     deleteMcpServer,
     toggleMcpServer,
+    setMcpServerExposure,
     initialize,
     dispose
   }

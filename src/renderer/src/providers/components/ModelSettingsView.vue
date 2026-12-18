@@ -758,7 +758,7 @@ onUnmounted(() => authStore.dispose())
       @configure-provider="configureModelProvider"
     />
 
-    <ProviderSettingsDrawer :open="providerDrawerOpen && selectedProviderRow !== null" :name="selectedProviderRow?.name ?? ''" @close="closeProviderSettings">
+    <ProviderSettingsDrawer :open="providerDrawerOpen && selectedProviderRow !== null" :title="'供应商设置 · ' + (selectedProviderRow?.name ?? '')" close-label="关闭供应商设置" @close="closeProviderSettings">
       <template v-if="selectedProviderRow && !selectedProviderRow.extensionProvided">
         <section class="model-settings__drawer-section">
           <h3>凭据</h3>

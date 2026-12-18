@@ -167,8 +167,13 @@ export interface McpConfigServer {
   readonly bearerTokenEnvVar: string | null
   /** 配置里显式写出的说明文本；未写为 null，不从模板补。 */
   readonly description: string | null
-  /** 配置里显式写出的 exposure；未写为 null（Pi 的默认值由 Pi 决定，这里不推断）。 */
+  /**
+   * 生效的 exposure：条目所在文件写出的值，被项目覆盖时取覆盖值；
+   * 未写为 null（Pi 的默认值由 Pi 决定，这里不推断）。
+   */
   readonly exposure: string | null
+  /** 配置里合法的单次请求超时（秒，1–3600 的整数）；未写或非法为 null，只用于展示，不进入写路径。 */
+  readonly timeout: number | null
   /** 项目级条目覆盖同名全局条目时的项目文件路径；无覆盖为 null。 */
   readonly override: string | null
 }
@@ -1084,6 +1089,9 @@ function isMcpConfigServer(value: unknown): value is McpConfigServer {
     && (value.override === null || typeof value.override === 'string')
     && (value.description === null || typeof value.description === 'string')
     && (value.exposure === null || typeof value.exposure === 'string')
+    // 与写侧 isValidTimeoutSeconds 同一合法域；主进程已把非法原值归一为 null，这里是跨进程的最后一道闸。
+    && (value.timeout === null || (typeof value.timeout === 'number'
+      && Number.isSafeInteger(value.timeout) && value.timeout >= 1 && value.timeout <= 3600))
 }
 
 /** MCP 配置列举结果跨进程校验：只放行已声明的浅层字段。 */

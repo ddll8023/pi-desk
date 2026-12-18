@@ -14,7 +14,7 @@
 | --- | --- |
 | `src/main/resources/resource-preview.ts` | 一次性 CLI RPC 预读资源、可用模型及默认模型（不加载扩展与 MCP），缓存结果与分项错误 |
 | `src/main/resources/pi-response-projection.ts` | CLI `get_commands`、`get_available_models`、`get_state` 的字段投影 |
-| `src/main/resources/mcp-config-reader.ts` | 全局／项目 MCP 配置的受限读取、覆盖与生效说明 |
+| `src/main/resources/mcp-config-reader.ts` | 全局／项目 MCP 配置的受限读取、覆盖与生效说明；覆盖型项目条目回读 `enabled` 与 `exposure`，`timeout` 非法值归一为 null |
 | `src/main/resources/mcp-config-writer.ts` | 全局配置新增、移除、隔离生成与持锁合并编辑（含 `timeout` 校验与写回）、启停 |
 | `src/shared/mcp-catalog.ts` | 内置 MCP 模板清单与分类；只描述启动方式与前置条件，不含凭据 |
 | `src/entries/pi-cli/index.ts` | 用官方 SDK CLI 执行主进程固定参数的一次性入口 |
@@ -23,16 +23,23 @@
 | `src/renderer/src/resources/services/mcp-session-status.ts` | 解析 Pi 的会话 MCP 状态行与授权通知，供列表与诊断展示 |
 | `src/renderer/src/resources/services/mcp-server-form.ts` | 预设与手动配置回填、命令参数拆分、校验及请求转换 |
 | `src/renderer/src/resources/services/mcp-json-import.ts` | 解析 JSON，识别不支持的字段、无效配置与名称冲突 |
-| `src/renderer/src/resources/services/mcp-server-display.ts` | 按配置生效、会话可用与 `/mcp` 报告的状态判定标签和动作，构造可展示、可搜索的字段 |
+| `src/renderer/src/resources/services/mcp-server-display.ts` | 列表行与检视面板共用的显示模型：按配置生效、会话可用与 `/mcp` 报告判定状态标签、上下文主操作与菜单动作；构造可展示、可搜索字段、环境变量值形态与不含凭据的可复制 JSON |
 | `src/renderer/src/resources/components/ResourceView.vue` | 资源页头、运行态指示与分段视图切换 |
 | `src/renderer/src/resources/components/ResourceListPanel.vue` | 资源清单筛选、双栏列表与详情检视 |
 | `src/renderer/src/resources/components/ResourceDiagnosticsPanel.vue` | Extension 错误与启动诊断展示 |
-| `src/renderer/src/resources/components/McpServersSection.vue` | 独立 MCP 服务器分节、状态统计、筛选、滚动定位与保存反馈 |
-| `src/renderer/src/resources/components/McpServerEditor.vue` | 统一预设、手动配置和 JSON 导入入口，管理表单草稿与保存 |
-| `src/renderer/src/resources/components/McpJsonImport.vue` | 逐条选择与修正配置，展示写入进度、停止和重试入口 |
-| `src/renderer/src/resources/components/McpServerRow.vue` | 自适应列表行、启停与快捷操作 |
-| `src/renderer/src/resources/components/McpServerDetail.vue` | 连接信息、工具数量与诊断 |
-| `src/renderer/src/resources/components/McpServerMenu.vue` | 锚定行内操作菜单，管理键盘导航与焦点归还 |
+| `src/renderer/src/resources/components/McpServersSection.vue` | MCP 主从双栏工作区的编排层：持有搜索、状态筛选、选中项与写入互斥，执行添加、编辑、启停、工具使用方式切换、复制、移除与诊断动作；同次打开期间保留筛选、选中项与两栏滚动 |
+| `src/renderer/src/resources/components/McpListPane.vue` | 左栏：标题与计数、添加入口、搜索、状态筛选胶囊、服务器列表与吸底会话状态条 |
+| `src/renderer/src/resources/components/McpServerRow.vue` | 紧凑列表行：图标、名称、来源标签、次行状态与启停开关；主体与开关是同级按钮 |
+| `src/renderer/src/resources/components/McpInspector.vue` | 右栏检视面板：吸顶重载横幅、身份头部（上下文主操作、编辑、更多菜单）、三格摘要与三张分区卡 |
+| `src/renderer/src/resources/components/McpExposureControl.vue` | 工具使用方式直出切换与当前模式说明 |
+| `src/renderer/src/resources/components/McpConnectionCard.vue` | 连接配置只读展示：已掩码的启动摘要、工作目录、超时与环境变量形态 |
+| `src/renderer/src/resources/components/McpReceiptCard.vue` | 该服务器最近一条会话或授权回执与诊断入口 |
+| `src/renderer/src/resources/components/McpDiagnosticsDialog.vue` | 当前会话 MCP 诊断弹窗：绑定项目、配置路径与信任、逐服务器 `/mcp` 回执、重载或打开会话 |
+| `src/renderer/src/resources/components/McpAddDialog.vue` | 添加弹窗：常用预设、手动配置与 JSON 批量导入三标签 |
+| `src/renderer/src/resources/components/McpServerEditor.vue` | 编辑抽屉：脏检查、放弃确认与保存；复用共享表单体与抽屉壳 |
+| `src/renderer/src/resources/components/McpServerForm.vue` | 编辑与手动配置共享的表单体：传输方式卡片单选、单一启动命令与折叠参数拆分、环境变量、折叠高级配置 |
+| `src/renderer/src/resources/components/McpJsonImport.vue` | JSON 导入预览：逐条选择、行内改名、字段警告、写入进度、停止和重试 |
+| `src/renderer/src/resources/components/McpServerMenu.vue` | 锚定操作菜单（检视面板头部的更多操作），管理键盘导航与焦点归还 |
 | `src/main/agent-home/shared-import.ts` | 首启从共享目录复制设置、供应商定义、MCP 配置、扩展包与会话；逐项幂等，不覆盖已有项 |
 | `src/main/agent-home/ipc.ts` | 运行目录状态与手动导入的固定通道注册 |
 | `src/shared/agent-home-api.ts` | 运行目录状态、导入结果与通道契约 |
@@ -62,13 +69,17 @@
 
 列表来自配置清单。当前会话状态来自匹配项目的前台绑定：宿主向会话发送固定的 `/mcp`，捕获其状态文本并解析为逐服务器的状态与工具数量；Pi 不报告工具名称，因此界面只展示数量。没有会话时唯一可做的是打开会话，连接状态在会话连接后由它报告。
 
-新增与移除由官方 CLI 执行；新增传入合法 `timeout` 时会在 CLI 写回后持锁补写。编辑先在隔离目录生成目标条目，保留原配置中表单不管理的字段，并按请求处理 `timeout`（保留合法旧值、清理无效旧值，或按请求值覆盖／清除），持锁复核文件原文后再替换；无法安全合并时拒绝写入。启停仅定点修改 `enabled`。
+新增与移除由官方 CLI 执行；新增传入合法 `timeout` 时会在 CLI 写回后持锁补写。编辑先在隔离目录生成目标条目，保留原配置中表单不管理的字段，并按请求处理 `timeout`（请求带数值即覆盖、显式 `null` 移除、未传才保留原值），持锁复核文件原文后再替换；无法安全合并时拒绝写入。启停仅定点修改 `enabled`。
 
-JSON 导入先预览，重名或不支持的配置需修正后才能选中。按选中顺序仅新增，不覆盖已有服务器；单项失败后继续，停止只影响尚未提交的项，重试只处理选中的失败项。每批结束统一刷新配置并汇总结果。
+JSON 导入先预览；其它客户端的条目常带桌面无法写回的字段，这些字段以警告呈现并在导入时剥离，`timeout` 因单位不一致仍是硬错误；重名条目可在预览里直接改名，解除冲突后恢复勾选，其它无效配置需修正后才能选中。按选中顺序仅新增，不覆盖已有服务器；单项失败后继续，停止只影响尚未提交的项，重试只处理选中的失败项。每批结束统一刷新配置并汇总结果。
+
+工具使用方式可在检视面板直出切换：沿用编辑链（隔离生成 + 持锁合并），Pi 没有单独的 exposure 子命令。整条配置经表单回写，因此只对能无损往返的全局条目开放；项目级、被项目覆盖或认证无法安全回写的条目禁用并给出原因。配置里未写 exposure 时控件落到 Pi 当前默认档，不主动写文件。
 
 ## 状态与生命周期
 
-资源与诊断跟随 Runtime 绑定，预读跟随项目与启动阶段，MCP 配置跟随项目；resource Store 的监听由 `src/renderer/src/shell/use-app-startup.ts` 初始化并释放。MCP 分节首次访问时挂载；同一次打开设置期间切换分节保留筛选、展开行和滚动位置，切换项目时重置。
+资源与诊断跟随 Runtime 绑定，预读跟随项目与启动阶段，MCP 配置跟随项目；resource Store 的监听由 `src/renderer/src/shell/use-app-startup.ts` 初始化并释放。MCP 分节首次访问时挂载；同一次打开设置期间切换分节保留搜索、筛选、选中项与两栏滚动位置，切换项目时重建。
+
+位置保持以正在操作的服务器为准：编辑、取消与启停不主动跳转；选中项被筛掉后回落到可见首项，删除后由相邻项接替（优先下方）；仅新增成功才主动定位新条目。
 
 行内连接操作按需打开或重载会话，沿用项目信任与中断确认，浏览器授权由 Pi 处理。连接操作结束后重读会话状态。命令超时先标记为结果未知，刷新确认原命令结束后才开放重试。退出登录按 Pi 的通知区分已退出和没有已保存凭据，不能根据连接状态推断凭据是否删除。内置 GitHub 预设采用随包分发的本地 `github-mcp-server`（`stdio` 与浏览器 OAuth），凭据只保存在该进程内存中。
 

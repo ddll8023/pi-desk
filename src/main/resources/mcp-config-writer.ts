@@ -173,14 +173,16 @@ async function mergeEntry(file: string, before: string, request: McpAddRequest, 
     if ((typeof original.url === 'string') !== (request.transport.kind === 'http')) delete next.type
   }
   if (original.exposure === undefined && generated.exposure === 'codemode') delete generated.exposure
-  // 表单不直接管理 timeout：仅保留合法自定义超时；非法原值在编辑时清除或由请求默认值替代，显式 null 时移除。
+  // 表单现在直接管理 timeout：请求带数值就覆盖（原值非法时同样被覆盖），显式 null 表示移除；
+  // 未传（undefined）才保留原值——这是「只改其它字段」的调用方（如直出切换 exposure）走不到的分支。
   if (next.timeout !== undefined && !isValidTimeoutSeconds(next.timeout)) {
     delete next.timeout
   }
-  if (typeof request.timeout === 'number' && next.timeout === undefined) {
-    generated.timeout = request.timeout
-  } else if (request.timeout === null) {
+  if (request.timeout === null) {
     delete next.timeout
+  } else if (typeof request.timeout === 'number') {
+    delete next.timeout
+    generated.timeout = request.timeout
   }
   servers[request.name] = { ...next, ...generated }
   await withFileLock(file, async () => {

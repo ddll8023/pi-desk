@@ -34,10 +34,11 @@ const { activeSection, activePluginId } = storeToRefs(settingsStore)
 
 const projectStore = useProjectStore()
 // 首次进入才挂载，切换分节时保留列表与滚动容器；项目变更后不沿用旧页面。
+// 项目变化必须先于「停在 MCP 分节」判定：否则停在 MCP 时切项目，访问标记不会重置，与 :key 重建的事实不一致。
 const mcpVisited = ref(false)
 watch([activeSection, () => projectStore.currentProjectId], ([section, project], previous) => {
+  if (project !== previous?.[1]) mcpVisited.value = false
   if (section === 'mcp') mcpVisited.value = true
-  else if (project !== previous?.[1]) mcpVisited.value = false
 }, { immediate: true })
 
 const themeOptions = [
@@ -206,11 +207,9 @@ watch(
       v-if="mcpVisited"
       v-show="activeSection === 'mcp'"
       :key="projectStore.currentProjectId ?? 'mcp-global'"
-      class="settings-content scroll-area"
+      class="settings-content settings-content--fill scroll-area"
     >
-      <div class="settings-page-content">
-        <McpServersSection :active="activeSection === 'mcp'" />
-      </div>
+      <McpServersSection :active="activeSection === 'mcp'" />
     </div>
     <div v-if="activeSection !== 'mcp'" class="settings-content scroll-area">
       <div v-if="activeSection === 'plugins'" class="settings-page-content settings-page-content--plugins">

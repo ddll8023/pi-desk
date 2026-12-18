@@ -93,11 +93,24 @@
     min-height: 0;
     overflow-y: auto;
   }
+/* 满高分节（如 MCP 服务器）：内容栏自己不滚动，把高度交给内部的双栏工作区，左右两栏各自滚动。
+   内边距也随之交给两栏，避免整页 padding 与栏内 padding 叠加。 */
+.settings-content--fill {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
 /* 窄窗口放不下两栏：导航塌成内容区上方的横向条目条，页面标题与分组标题让位给条目本身。 */
 @media (max-width: 799px) {
     .settings-page {
       display: flex;
       flex-direction: column;
+    }
+
+    /* 满高分节在纵向布局里要显式吃掉导航之外的剩余高度，否则内部工作区没有确定高度、右栏滚动失效。 */
+    .settings-content--fill {
+      flex: 1;
+      min-height: 0;
     }
 
     .settings-nav {
