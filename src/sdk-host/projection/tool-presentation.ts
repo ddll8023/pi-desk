@@ -136,7 +136,7 @@ function resultFacts(toolName: string, data: Record<string, unknown>): ToolPrese
   const facts: ToolPresentationFact[] = []
   const scope = record(data.requested_scope) ? data.requested_scope : null
   const project = Object.hasOwn(data, 'project_id') ? data.project_id : scope?.project_id
-  const projectScoped = ['memory_search', 'memory_rules', 'memory_read'].includes(toolLocalName(toolName))
+  const projectScoped = ['memory_recall', 'memory_search', 'memory_rules', 'memory_read'].includes(toolLocalName(toolName))
   const globalMemory = data.memory_scope === 'global' || scope?.memory_scope === 'global'
   if (globalMemory) facts.push(fact('实际范围', '用户级全局记忆'))
   else if (project === null && projectScoped) facts.push(fact('实际范围', '全局（未限定项目）'))

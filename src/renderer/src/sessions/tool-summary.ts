@@ -37,6 +37,7 @@ const PREVIEW_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   ffgrep: ['pattern', 'path'],
   find: ['pattern', 'path'],
   fffind: ['pattern', 'path'],
+  memory_recall: ['query'],
   memory_search: ['query'],
   memory_rules: ['query'],
   web_search: ['query'],

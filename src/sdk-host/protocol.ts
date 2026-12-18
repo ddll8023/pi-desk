@@ -11,13 +11,13 @@ import type { BackgroundTaskView } from '../shared/runtime/background'
 import type { SubAgentModelPreference } from '../shared/preferences-api'
 import {
   COMPACT_INSTRUCTIONS_MAX_CHARS, RESOURCE_ISSUE_LIMIT,
-  isCapabilitiesResult, isMcpCommandResult, isMcpStatusResult, isMemoryInjectionResult, isOutputRate, isProjectionBatch,
+  isCapabilitiesResult, isMcpCommandResult, isMcpStatusResult, isOutputRate, isProjectionBatch,
   isProjectionResult, isResourceIssue, isResourcesResult, isRuntimeDiagnosticsResult, isSessionUsage, isHistoryQuery, isHistoryData,
   isThinkingLevel
 } from '../shared/runtime-api'
 import type { ExtensionDialogResponseInput } from '../shared/extension-ui-api'
 import type {
-  AgentCapabilities, McpStatus, MemoryInjectionSnapshot, OutputRate, PiResources, ProjectionBatch, ProjectionSnapshot,
+  AgentCapabilities, McpStatus, OutputRate, PiResources, ProjectionBatch, ProjectionSnapshot,
   ResourceIssue, RuntimeDiagnostics, SessionUsage, HistoryQuery, HistoryData, ThinkingLevel
 } from '../shared/runtime-api'
 
@@ -215,8 +215,6 @@ export type SdkHostRequest =
   | (RequestEnvelope & { readonly type: 'diagnostics'; readonly bindingId: number })
   /** MCP 状态只读固定命令 `/mcp` 的 notify 捕获结果；命令文本不接受页面传入。 */
   | (RequestEnvelope & { readonly type: 'mcp-status'; readonly bindingId: number })
-  /** 记忆注入审计只读当前绑定会话分支里最近一条 `pi-memory.injection.v1`；不执行命令、不读库。 */
-  | (RequestEnvelope & { readonly type: 'memory-injection'; readonly bindingId: number })
   /** MCP 登录/退出/重连：动作与服务器名由主进程校验后拼成固定命令。 */
   | (RequestEnvelope & { readonly type: 'mcp-command'; readonly bindingId: number;
       readonly action: SdkMcpCommandAction; readonly serverName: string })
@@ -250,7 +248,6 @@ export type SdkHostFrame =
   | (RequestEnvelope & { readonly type: 'resources-result'; readonly resources: PiResources })
   | (RequestEnvelope & { readonly type: 'diagnostics-result'; readonly diagnostics: RuntimeDiagnostics })
   | (RequestEnvelope & { readonly type: 'mcp-status-result'; readonly status: McpStatus })
-  | (RequestEnvelope & { readonly type: 'memory-injection-result'; readonly injection: MemoryInjectionSnapshot | null })
   | (RequestEnvelope & { readonly type: 'mcp-command-result'; readonly status: McpStatus })
   | (RequestEnvelope & { readonly type: 'ack-result' })
   | (RequestEnvelope & { readonly type: 'ui-result' })
@@ -454,7 +451,6 @@ export function isSdkHostRequest(value: unknown): value is SdkHostRequest {
     case 'resources': return isIdentity(value.bindingId) && requestKeys(value, ['bindingId'])
     case 'diagnostics': return isIdentity(value.bindingId) && requestKeys(value, ['bindingId'])
     case 'mcp-status': return isIdentity(value.bindingId) && requestKeys(value, ['bindingId'])
-    case 'memory-injection': return isIdentity(value.bindingId) && requestKeys(value, ['bindingId'])
     case 'mcp-command': return isIdentity(value.bindingId) && isMcpCommandActionValue(value.action)
       && isIdentifier(value.serverName) && requestKeys(value, ['bindingId', 'action', 'serverName'])
     case 'projection-snapshot': return isIdentity(value.bindingId) && requestKeys(value, ['bindingId'])
@@ -491,8 +487,6 @@ export function isSdkHostFrame(value: unknown): value is SdkHostFrame {
       && requestKeys(value, ['diagnostics'])
     case 'mcp-status-result': return isMcpStatusResult({ ok: true, data: value.status })
       && requestKeys(value, ['status'])
-    case 'memory-injection-result': return isMemoryInjectionResult({ ok: true, data: { injection: value.injection } })
-      && requestKeys(value, ['injection'])
     case 'mcp-command-result': return isMcpCommandResult({ ok: true, data: value.status })
       && requestKeys(value, ['status'])
     case 'rewind-result': return typeof value.cancelled === 'boolean'

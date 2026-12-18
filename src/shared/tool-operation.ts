@@ -17,6 +17,7 @@ const DEFINITIONS: Readonly<Record<string, Definition>> = {
   fffind: { kind: 'file-search', label: '文件查找' },
   find: { kind: 'file-search', label: '文件查找' },
   glob: { kind: 'file-search', label: '文件查找' },
+  memory_recall: { kind: 'memory-search', label: '任务记忆召回' },
   memory_search: { kind: 'memory-search', label: '记忆检索' },
   memory_rules: { kind: 'memory-search', label: '查询记忆规则' },
   web_search: { kind: 'web-search', label: '网络检索' },

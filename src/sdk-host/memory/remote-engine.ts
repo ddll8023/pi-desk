@@ -1,7 +1,6 @@
 /** 服务器记忆 API 客户端：将端点响应映射为会话工具契约，检索、常驻预算与排除口径由服务器统一处理。 */
 import { array, object, text } from './engine'
 import type { Domain, JsonObject, MemoryApiConfig, MemoryConfig, SearchMode } from './engine'
-import { fingerprint } from './files'
 
 /** 普通读取超时；常驻背景由调用方施加更短预算。 */
 const READ_TIMEOUT_MS = 30_000
@@ -68,10 +67,6 @@ export class RemoteMemoryEngine {
     }
   }
 
-  /** 服务端未提供轻量变更序号；保存与 `/memory refresh` 使会话缓存失效。 */
-  async profileSignature(selected: Domain[], _signal?: AbortSignal) {
-    return { signature: fingerprint(JSON.stringify(['remote', [...selected].sort()])) }
-  }
 
   /** 统一附加 Bearer 令牌并约束超时；分别报告请求不可达、响应体读取失败和 JSON 解析失败。 */
   private async request(path: string, init: RequestInit | undefined, timeoutMs: number,
@@ -184,12 +179,50 @@ export class RemoteMemoryEngine {
       next_offset: offset + rules.length < total ? offset + rules.length : null }
   }
 
-  /** 服务器端已结算的常驻背景（约定块、索引行、近况与全套统计）；project 为 null 表示未解析到项目，服务端返回空装配。 */
-  async resident(project: string | null, signal?: AbortSignal): Promise<JsonObject> {
-    const params = new URLSearchParams()
+  /** 由服务端统一选取摘要；按类型校验 DTO 字段并保留实际返回范围，不以请求值替代。 */
+  async recall(query: string, project: string | null, signal?: AbortSignal): Promise<JsonObject> {
+    const params = new URLSearchParams({ query })
     if (project !== null) params.set('project', project)
-    const query = params.toString()
-    return this.get(`/api/memory/resident${query ? `?${query}` : ''}`, READ_TIMEOUT_MS, signal)
+    const data = await this.get(`/api/memory/recall?${params}`, READ_TIMEOUT_MS, signal)
+    const returnedProject = data.project === null || data.project === undefined ? null : text(data.project, '项目范围')
+    const matches = array(data.records, '召回记录').map(value => {
+      const row = object(value, '记忆摘要')
+      const kind = text(row.kind, '摘要类型')
+      text(row.title, '摘要标题')
+      text(row.content, '摘要正文')
+      if (kind === 'record') {
+        text(row.id, '记录 ID')
+        text(row.date, '记录日期')
+        text(row.type, '记录类型')
+        return row
+      }
+      if (kind === 'summary') {
+        text(row.month, '摘要月份')
+        if (!Number.isInteger(row.position) || (row.position as number) < 0) throw new Error('摘要主题位置无效，未展示')
+        if (row.pending_since !== undefined && typeof row.pending_since !== 'string') throw new Error('摘要待更新标记无效，未展示')
+        const sources = array(row.source_record_ids, '摘要来源')
+        for (const sourceId of sources) text(sourceId, '来源记录 ID')
+        if (row.source_total !== undefined && (!Number.isInteger(row.source_total) || (row.source_total as number) < sources.length)) {
+          throw new Error('摘要来源总数无效，未展示')
+        }
+        if (row.source_truncated !== undefined && typeof row.source_truncated !== 'boolean') {
+          throw new Error('摘要来源截断标识无效，未展示')
+        }
+        return row
+      }
+      throw new Error('召回摘要类型无效，未展示')
+    })
+    if (data.profile !== null && data.profile !== undefined) {
+      const profile = object(data.profile, '画像摘要')
+      text(profile.id, '画像 ID')
+      domain(profile.domain)
+      text(profile.scope, '画像作用域')
+      text(profile.title, '画像标题')
+      text(profile.content, '画像正文')
+      matches.push({ ...profile, kind: 'profile' })
+    }
+    if (matches.length > 5) throw new Error('召回条数超过上限，未展示')
+    return { memory_scope: 'global', project: returnedProject, matches }
   }
 
   /**

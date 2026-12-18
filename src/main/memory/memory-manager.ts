@@ -1,5 +1,5 @@
 /**
- * 用户级全局记忆的桌面所有者：开关、服务器连接读写与清除、状态探测、按 ID 的正文、按领域的画像与全量画像／风格读取，
+ * 用户级全局记忆的桌面所有者：开关、服务器连接读写与清除、状态探测、全量画像／风格列表读取，
  * 以及会话卡片候选与设置页画像／风格保存（画像保存会在提交前剔除已失效的来源记录，画像与风格保存成功后递增配置版本并通知宿主）。
  *
  * 权威库在服务器记忆 API：桌面侧所有读写都经 remote-api 调用服务器端点，写语义由服务端引擎执行，
@@ -15,7 +15,7 @@ import type { MemoryHostConfiguration, MemoryConfigurationProvider } from '../..
 import { managedMemoryConfiguration } from '../../shared-process/memory-runtime'
 import { MemoryRemoteApi, isConfiguredConnection, mapApiError } from './remote-api'
 import type { MemoryApiConnection } from './remote-api'
-import type { MemoryErrorCode, MemoryPreference, MemoryProfileDomain, MemoryProfileListResult, MemoryProfileReadRecord, MemoryProfileReadResult, MemoryProfileSaveRequest, MemoryProfileSaveResult, MemoryReadRecord, MemoryReadResult, MemoryResult, MemorySaveCandidatesRequest, MemorySaveResult, MemorySnapshot, MemoryStoreCheck, MemoryStyleListResult, MemoryStyleReadRecord, MemoryStyleReadResult, MemoryStyleSampleRecord, MemoryStyleSaveRequest, MemoryStyleSaveResult, MemoryUnregisteredProject, MemoryApiConnectionResult, MemoryApiConnectionTestResult, MemoryApiConnectionSaveRequest } from '../../shared/memory-api'
+import type { MemoryErrorCode, MemoryPreference, MemoryProfileDomain, MemoryProfileListResult, MemoryProfileReadRecord, MemoryProfileSaveRequest, MemoryProfileSaveResult, MemoryResult, MemorySaveCandidatesRequest, MemorySaveResult, MemorySnapshot, MemoryStoreCheck, MemoryStyleListResult, MemoryStyleReadRecord, MemoryStyleSampleRecord, MemoryStyleSaveRequest, MemoryStyleSaveResult, MemoryUnregisteredProject, MemoryApiConnectionResult, MemoryApiConnectionTestResult, MemoryApiConnectionSaveRequest } from '../../shared/memory-api'
 import { MEMORY_API_SECRET_SENTINEL } from '../../shared/memory-api'
 
 const RECORD_ID = /^m_[0-9A-HJKMNP-TV-Z]{26}$/
@@ -57,14 +57,6 @@ function unregisteredProjects(value: unknown): MemoryUnregisteredProject[] {
       records: typeof item.records === 'number' && Number.isSafeInteger(item.records) ? item.records : 0,
       dismissed: item.dismissed === true }]
   })
-}
-
-/** 只搬展示所需字段：API 行缺少可选文本时留空，不因缺字段丢掉整条正文。 */
-function toReadRecord(value: unknown): MemoryReadRecord | null {
-  if (!isRecord(value) || typeof value.id !== 'string' || typeof value.content !== 'string') return null
-  const text = (item: unknown): string => (typeof item === 'string' ? item : '')
-  return { id: value.id, title: text(value.title), type: text(value.type), date: text(value.date),
-    topic: text(value.topic), status: text(value.status), content: value.content }
 }
 
 /** 画像行只搬展示字段：依据与来源记录随行返回，设置页编辑时按原值带出（失效来源在提交前剔除）。 */
@@ -307,28 +299,7 @@ export class MemoryManager {
   }
 
   /**
-   * 只读读取记录正文：ID 由调用方给出，逐条经服务器取回。
-   * 不写库、不产生标注；不存在的 ID 与网络故障都如实报告，不把它当成空结果。
-   */
-  async readRecords(ids: readonly string[]): Promise<MemoryReadResult> {
-    const ready = await this.readyConnection()
-    if (!ready.ok) return { ok: false, error: ready.error }
-    try {
-      const records = await Promise.all(ids.map(async id => {
-        const data = await this.api.readRecord(ready.connection, id)
-        return toReadRecord(data.record)
-      }))
-      if (records.some(record => record === null) || records.length !== ids.length) {
-        return { ok: false, error: { code: 'INVALID_RESPONSE', message: '记忆服务器返回的记录与请求不一致。' } }
-      }
-      return { ok: true, data: { records: records as readonly MemoryReadRecord[] } }
-    } catch (error) {
-      return { ok: false, error: toApiFailure(mapApiError(error)) }
-    }
-  }
-
-  /**
-   * 画像读取的唯一实现：`domain` 为空时读全部（设置页列表），否则只读该领域（会话注入卡展开）。
+   * 画像读取的唯一实现：设置页列表读取全部画像。
    * 不写库、不产生标注；服务器没有画像时返回空列表，不是失败——「没有画像」与「读不到」必须区分。
    */
   private async loadProfiles(domain: MemoryProfileDomain | null): Promise<MemoryProfileListResult> {
@@ -345,52 +316,27 @@ export class MemoryManager {
     }
   }
 
-  /** 按领域读取画像正文：领域是固定枚举，不提供按 ID、关键词或数量扫描的入口。 */
-  async readProfiles(domain: MemoryProfileDomain): Promise<MemoryProfileReadResult> {
-    return this.loadProfiles(domain)
-  }
-
   /** 设置页画像列表：读全部画像，不按领域收窄。 */
   async listProfiles(): Promise<MemoryProfileListResult> {
     return this.loadProfiles(null)
   }
 
   /**
-   * 风格读取的唯一实现：`ids` 为空时读全部（设置页列表），否则按 ID 逐条读（会话注入卡与按需复核）。
-   * 样本按服务器顺序保留，缺字段的样本整条丢弃；按 ID 读时返回条数与请求不一致不冒充成功。
+   * 风格读取的唯一实现：设置页列表读取全部风格与原句样本。
+   * 样本按服务器顺序保留，缺字段的样本整条丢弃。
    */
-  private async loadStyles(ids: readonly string[] | null): Promise<MemoryStyleListResult> {
+  async listStyles(): Promise<MemoryStyleListResult> {
     const ready = await this.readyConnection()
     if (!ready.ok) return { ok: false, error: ready.error }
     try {
-      if (ids === null) {
-        const data = await this.api.styles(ready.connection)
-        const styles = Array.isArray(data.styles)
-          ? data.styles.map(toStyleRecord).filter((style): style is MemoryStyleReadRecord => style !== null)
-          : []
-        return { ok: true, data: { styles } }
-      }
-      const styles = await Promise.all(ids.map(async id => {
-        const data = await this.api.style(ready.connection, id)
-        return toStyleRecord(data.style)
-      }))
-      if (styles.some(style => style === null) || styles.length !== ids.length) {
-        return { ok: false, error: { code: 'INVALID_RESPONSE', message: '记忆服务器返回的风格与请求不一致。' } }
-      }
-      return { ok: true, data: { styles: styles as readonly MemoryStyleReadRecord[] } }
+      const data = await this.api.styles(ready.connection)
+      const styles = Array.isArray(data.styles)
+        ? data.styles.map(toStyleRecord).filter((style): style is MemoryStyleReadRecord => style !== null)
+        : []
+      return { ok: true, data: { styles } }
     } catch (error) {
       return { ok: false, error: toApiFailure(mapApiError(error)) }
     }
-  }
-
-  /** 按真实风格 ID 读取要点与全部原句：只供会话内的注入条目展开。 */
-  async readStyles(ids: readonly string[]): Promise<MemoryStyleReadResult> {
-    return this.loadStyles(ids)
-  }
-
-  /** 设置页风格列表：读全部风格与原句样本。 */
-  async listStyles(): Promise<MemoryStyleListResult> {
-    return this.loadStyles(null)
   }
 
   /**

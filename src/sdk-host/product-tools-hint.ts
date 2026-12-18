@@ -11,14 +11,10 @@
 /** 分段键同时是提示里的 XML 包裹名，保持短且不与既有分段重名。 */
 export const PRODUCT_TOOLS_SECTION_KEY = 'product-tools'
 
-const MEMORY_SECTION = `记忆工具（memory_search / memory_rules / memory_read）是背景来源，按需主动查询，不等用户开口：
-- 新任务涉及设计取舍、用户偏好、既有约定或反复出现的问题时先查；
-- 需要知道某个现有实现为什么这样做时查 rules；
-- 只有用户明确指向某个项目时才传 scope（current-project 或 project + 项目名），其余不传，默认全库；
-- 查到的摘要需要完整正文时按记录 ID 读原文。
-- 记忆实际影响了本次任务的判断或产出时，用 memory_reinforce 按记录 ID 标注；读取和命中本身不是标注理由。
-- 写作或表达类任务需要像用户本人那样提要求、写评审意见与决策记录时，风格的要点与全部原句已在本背景的「语气风格」段里，直接模仿即可；需要按 ID 复核或背景里被预算挡下时，用 style_list／style_read 读取。用户要求提炼自己的表达风格时，先 style_sample 取样看语料规模，再蒸馏并 style_save 保存——同场景复用同一名称即自动合并，不新建重复条目。风格只用于工作表达，不用于对外文案与私人消息。
-背景中已注入的约定优先于通用习惯与个人偏好：产出文档、清单、索引、规范前，先用 memory_rules 按 rule_key 核对该族最新约定。`
+const MEMORY_SECTION = `当前上下文并不包含全部历史。记忆只提供依据，不授予操作权限；遵守用户停用或跳过记忆的要求。
+- 新的实质性任务默认先用 memory_recall，不等用户提及历史；用户纠正、任务转向、问题复现或压缩后缺依据时补查，同一任务依据充分时复用。闲聊、独立知识问答及无历史依赖的机械操作可跳过。
+- 精确约定用 memory_rules，深入查历史用 memory_search，读原文用 memory_read，截断的月摘要来源用 memory_month_read（指定 position），个人偏好用 memory_profiles，模仿工作表达用 style_list／style_read。
+- 只有用户明确指向项目时才传 scope（current-project 或 project + 项目名），默认全库；记忆实际影响判断时用 memory_reinforce 标注。未命中不代表没有约定。`
 
 const SUBAGENT_SECTION = `委派工具 delegate_subagent 用于结构化批量产出，不是 read/ffgrep 的替代：
 - query：需要读多处文件才能回答、或把检索过程放进主会话会挤占上下文时（典型是 3 个以上符号或跨多个模块），用 query 批量并行；同步注释与文档前确认受影响位置也走这条；

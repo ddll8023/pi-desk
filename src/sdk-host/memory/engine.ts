@@ -17,11 +17,6 @@ export type MemoryConfig = Pick<MemoryHostConfiguration,
   unavailableReason: string | null
 }
 
-/** 服务器画像与风格缓存共用的签名。 */
-export interface ProfileSignature {
-  readonly signature: string
-}
-
 export function object(value: unknown, label = '对象'): JsonObject {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label}格式无效`)
   return value as JsonObject

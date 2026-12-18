@@ -21,7 +21,7 @@ import type {
   SdkLogTarget
 } from '../../sdk-host/protocol'
 import type {
-  AgentCapabilities, BackgroundTaskView, BackgroundTasksSnapshot, McpStatus, MemoryInjectionSnapshot, PiResources,
+  AgentCapabilities, BackgroundTaskView, BackgroundTasksSnapshot, McpStatus, PiResources,
   ProjectionBatch, ProjectionSnapshot, PromptImageInput,
   RuntimeDiagnostics, HistoryData, HistoryQuery, HostStartupStage, ThinkingLevel
 } from '../../shared/runtime-api'
@@ -91,7 +91,6 @@ const EXPECTED_REPLIES: Record<SdkHostRequest['type'], SdkHostFrame['type'] | nu
   resources: 'resources-result',
   diagnostics: 'diagnostics-result',
   'mcp-status': 'mcp-status-result',
-  'memory-injection': 'memory-injection-result',
   'mcp-command': 'mcp-command-result',
   'projection-snapshot': 'projection-result',
   history: 'history-result',
@@ -616,18 +615,6 @@ export class SdkHostManager {
     return frame.status
   }
 
-  /** 记忆注入审计：只读当前绑定会话最近一条审计条目，不跑命令、不读库。 */
-  async readMemoryInjection(): Promise<MemoryInjectionSnapshot | null> {
-    const record = this.requireHost(true)
-    const bindingId = this.sessionSnapshot.bindingId
-    if (bindingId === null) throw new SdkHostError('STALE_SESSION', FAILURE_MESSAGES.STALE_SESSION)
-    const frame = await this.request(record, { version: SDK_HOST_PROTOCOL_VERSION, hostId: record.hostId,
-      requestId: randomUUID(), type: 'memory-injection', bindingId }, SESSION_TIMEOUT_MS)
-    if (frame.type !== 'memory-injection-result') {
-      throw new SdkHostError('HOST_PROTOCOL_ERROR', '记忆注入审计结果不符合契约。')
-    }
-    return frame.injection
-  }
 
   /** MCP 登录/退出/重连：命令文本由宿主拼出，等待期限按动作区分。 */
   async runMcpCommand(action: SdkMcpCommandAction, serverName: string): Promise<McpStatus> {

@@ -305,8 +305,23 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
   })
   const searchModes = Type.Optional(Type.Union([Type.Literal('auto'), Type.Literal('records'), Type.Literal('recent'), Type.Literal('historical')]))
   pi.registerTool({
-    name: 'memory_search', label: '按任务检索全局记忆',
-    description: '开始新任务、需沿用先前决定或偏好、或同一错误反复出现时先检索。从用户级全局库按任务关键词查询日记。默认 mode=auto 按时间分层且只检索当前生效/替代记录（current），include_closed=true 时一并包含 archived/resolved 历史记录；近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical 查询月摘要。支持分页；日记用 memory_read 按记录 ID 读原文，月摘要可通过 source_record_ids 回查来源日记。不自动重建词项或扩大明确时间范围。',
+    name: 'memory_recall', label: '召回任务记忆',
+    description: '新实质性任务默认先查，即使用户未提历史；任务转向、纠正或问题复现时补查。返回最多五条规则、经验、历史或画像摘要，同一任务依据充分时复用。scope 只收窄项目记录，用户画像独立匹配。',
+    parameters: Type.Object({ query: Type.String({ minLength: 1, maxLength: 400 }), scope: Scope, project: ProjectArg }, { additionalProperties: false }),
+    outputSchema: Output, annotations: ReadHints,
+    async execute(_id, params, signal, _onUpdate, ctx) {
+      return globalRead(ctx, signal, async lease => {
+        const target = projectScope(runtime, lease.state.cwd, params.scope, params.project)
+        const data = await runtime.engine.recall(params.query, target?.id ?? null, lease.signal)
+        assertScoped(data, target)
+        return { ...data, requested_scope: { memory_scope: 'global', scope: params.scope ?? 'all', project: target },
+          read_hint: '记录用 memory_read 核实原文；带 pending_since 的月摘要仅作历史导航，来源截断时先用 memory_month_read 指定 position 取完整来源；画像用 memory_profiles 按领域核实；未命中不代表没有约定。' }
+      })
+    }
+  })
+  pi.registerTool({
+    name: 'memory_search', label: '深入检索历史记忆',
+    description: '追溯历史决定、问题根因或过去讨论时，按关键词深入检索日记。默认 mode=auto 按时间分层且只检索当前生效/替代记录（current），include_closed=true 时一并包含 archived/resolved 历史记录；近窗口内的日记参与检索，更早的月份优先用月摘要代表，缺摘要时回退该月最多两条日记；每条结果带 layer，返回体带 missing_summaries 列出尚未归档的月份。records 才是全历史检索。scope 可收窄到当前项目或指定项目，收窄时仍包含无项目归属的通用约定。recent 限近期日记，historical 查询月摘要。支持分页；日记用 memory_read 按记录 ID 读原文，月摘要可通过 source_record_ids 回查来源日记。不自动重建词项或扩大明确时间范围。',
     parameters: Type.Object({ query: Type.String({ minLength: 1 }),
       mode: searchModes,
       include_closed: Type.Optional(Type.Boolean()),
@@ -518,7 +533,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
     }
   })
 
-  // ---- 风格库：要点与原句随每轮背景注入；本组提供按需复核、取样与保存；不参与词法检索 ----
+  // ---- 风格库：按需读取要点、原句，提供取样与保存；不参与词法检索 ----
   pi.registerTool({
     name: 'style_sample', label: '取样用户发言样本',
     description: '用户要求提炼自己的表达风格时先取样。只读本产品会话记录中用户本人发的消息，已剔除确认句、系统与技能注入段、代码、日志与路径；已收录样本与用户删除过的原句一并剔除，路径由宿主提供，不能指定。返回样本与过滤计数，用于判断语料是否够用；超出预算或会话上限时给出 has_more 与 next_offset。宿主未提供会话目录时直接报错；会话根不存在时返回 sessions_root 与 sessions_root_missing（stopped_by 为 root_missing），不当作无样本。',
@@ -555,7 +570,7 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
   })
   pi.registerTool({
     name: 'style_list', label: '列出风格库',
-    description: '列出风格资产（名称、场景、要点与原句数），支持分页。要点与全部原句已随每轮背景注入，因此只在背景被预算挡下或需要按 ID 复核时使用；风格不参与词法检索，也不代表当前适用的决定。',
+    description: '列出风格资产（名称、场景、要点与原句数），支持分页。模仿用户工作表达前先查要点，按需用 style_read 读取原句；风格不参与词法检索，也不代表当前适用的决定。',
     parameters: Type.Object({ offset: Offset, limit: Limit }, { additionalProperties: false }),
     outputSchema: Output, annotations: ReadHints,
     async execute(_id, params, signal, _onUpdate, ctx) {

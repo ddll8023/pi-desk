@@ -9,6 +9,7 @@ export const MEMORY_TOOL_NAMES: readonly string[] = [
   'memory_control',
   'memory_profiles',
   'memory_rules',
+  'memory_recall',
   'memory_search',
   'memory_read',
   'memory_month_read',

@@ -99,10 +99,6 @@ export class MemoryRemoteApi {
     return this.get(connection, '/api/memory/styles')
   }
 
-  async style(connection: MemoryApiConnection, id: string): Promise<Record<string, unknown>> {
-    return this.get(connection, `/api/memory/style/${id}`)
-  }
-
   /** 直接保存：服务端执行 plan→commit；返回 {preview, committed}。 */
   async saveRecords(connection: MemoryApiConnection,
     body: { records: unknown; statusUpdates?: unknown; agent?: string; project?: string; sessionId?: string }):

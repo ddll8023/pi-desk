@@ -1,4 +1,4 @@
-/** 记忆域 IPC：校验调用者与参数，转发给唯一所有者（状态、开关、连接配置读写／清除与测试、记录／画像／风格读取、画像／风格保存与候选保存）；不提供路径、命令或批准参数。 */
+/** 记忆域 IPC：校验调用者与参数，转发给唯一所有者（状态、开关、连接配置读写／清除与测试、画像／风格列表与保存、候选保存）；不提供路径、命令或批准参数。 */
 import type { IpcMainInvokeEvent } from 'electron'
 import {
   MEMORY_API_CONNECTION_CHANNEL,
@@ -6,28 +6,22 @@ import {
   MEMORY_API_CONNECTION_SAVE_CHANNEL,
   MEMORY_API_CONNECTION_TEST_CHANNEL,
   MEMORY_ENABLED_CHANNEL,
-  MEMORY_PROFILE_READ_CHANNEL,
   MEMORY_PROFILES_CHANNEL,
   MEMORY_PROFILE_SAVE_CHANNEL,
-  MEMORY_STYLE_READ_CHANNEL,
   MEMORY_STYLES_CHANNEL,
   MEMORY_STYLE_SAVE_CHANNEL,
-  MEMORY_READ_CHANNEL,
   MEMORY_SAVE_CANDIDATES_CHANNEL,
   MEMORY_STATUS_CHANNEL,
   isMemoryApiConnectionSaveRequest,
   isMemoryPreference,
-  isMemoryProfileReadRequest,
   isMemoryProfileSaveRequest,
-  isMemoryStyleReadRequest,
   isMemoryStyleSaveRequest,
-  isMemoryReadRequest,
   isMemorySaveCandidatesRequest
 } from '../../shared/memory-api'
 import type {
-  MemoryApiConnectionResult, MemoryApiConnectionTestResult, MemoryProfileListResult, MemoryProfileReadResult,
-  MemoryProfileSaveResult, MemoryReadResult, MemoryResult, MemorySaveResult, MemoryStyleListResult,
-  MemoryStyleReadResult, MemoryStyleSaveResult
+  MemoryApiConnectionResult, MemoryApiConnectionTestResult, MemoryProfileListResult,
+  MemoryProfileSaveResult, MemoryResult, MemorySaveResult, MemoryStyleListResult,
+  MemoryStyleSaveResult
 } from '../../shared/memory-api'
 import { handle, isTrustedCaller } from '../ipc/dispatch'
 import { memoryManager } from '../services'
@@ -53,42 +47,6 @@ export function registerMemoryHandlers(pageUrl: string): void {
         return { ok: false, error: { code: 'INVALID_REQUEST', message: '记忆开关只接受一个布尔值。' } }
       }
       return memoryManager.setEnabled(args[0])
-    })
-
-  /** 正文读取只接受真实记录 ID：不提供关键词、路径或数量扫描入口。 */
-  handle(MEMORY_READ_CHANNEL,
-    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<MemoryReadResult> => {
-      if (!isTrustedCaller(event, pageUrl)) {
-        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
-      }
-      if (args.length !== 1 || !isMemoryReadRequest(args[0])) {
-        return { ok: false, error: { code: 'INVALID_REQUEST', message: '记录读取只接受 1 至 50 个真实记录 ID。' } }
-      }
-      return memoryManager.readRecords(args[0].ids)
-    })
-
-  /** 画像读取只接受固定领域枚举：不提供按 ID、关键词或数量的扫描入口。 */
-  handle(MEMORY_PROFILE_READ_CHANNEL,
-    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<MemoryProfileReadResult> => {
-      if (!isTrustedCaller(event, pageUrl)) {
-        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
-      }
-      if (args.length !== 1 || !isMemoryProfileReadRequest(args[0])) {
-        return { ok: false, error: { code: 'INVALID_REQUEST', message: '画像读取只接受一个固定领域。' } }
-      }
-      return memoryManager.readProfiles(args[0].domain)
-    })
-
-  /** 风格读取只接受 1..10 个真实风格 ID：不提供按名称、关键词或数量的扫描入口。 */
-  handle(MEMORY_STYLE_READ_CHANNEL,
-    async (event: IpcMainInvokeEvent, ...args: unknown[]): Promise<MemoryStyleReadResult> => {
-      if (!isTrustedCaller(event, pageUrl)) {
-        return { ok: false, error: { code: 'FORBIDDEN', message: '不允许此页面调用桌面接口。' } }
-      }
-      if (args.length !== 1 || !isMemoryStyleReadRequest(args[0])) {
-        return { ok: false, error: { code: 'INVALID_REQUEST', message: '风格读取只接受 1 至 10 个真实风格 ID。' } }
-      }
-      return memoryManager.readStyles(args[0].ids)
     })
 
   /** 候选保存只接受 1..10 条合法候选与项目路径；plan、store 与批准标志都不由页面指定。 */
