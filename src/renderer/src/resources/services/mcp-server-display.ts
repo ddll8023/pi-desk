@@ -1,8 +1,8 @@
 /** MCP 列表的显示模型：会话状态与独立检查分开，搜索只使用允许展示的字段。 */
 import type { McpServerRow, useResourceStore } from '../stores/resource'
-import { MCP_CATALOG } from '../../../../shared/mcp-catalog'
+import { LEGACY_GITHUB_MCP_URL, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
 
-export type ServerAction = 'edit' | 'check' | 'cancel' | 'reload' | 'reconnect' | 'login' | 'logout' | 'remove' | 'tools' | 'refresh'
+export type ServerAction = 'edit' | 'check' | 'cancel' | 'reload' | 'reconnect' | 'login' | 'logout' | 'remove' | 'tools' | 'refresh' | 'migrate-github'
 export interface ActionItem { id: ServerAction; label: string }
 type Tone = 'idle' | 'success' | 'warning' | 'danger' | 'accent'
 type Store = ReturnType<typeof useResourceStore>
@@ -37,12 +37,16 @@ export function serverDisplay(row: McpServerRow, store: Store, saved: boolean) {
     : report.state === 'needs-auth' ? '需要认证' : report.state === 'disabled' ? '已停用' : '连接失败')
   // 两条探测通道都在主进程完成脱敏，页面仅索引投影后的名称。
   const tools = check?.tools ?? report?.tools ?? []
+  const githubEntry = findMcpCatalogEntry('github')
+  const isGithubStdio = !!row.command && row.command === githubEntry?.command && row.args[0] === 'stdio'
+  const legacyGithub = row.url === LEGACY_GITHUB_MCP_URL
   const bearer = !!row.bearerTokenEnvVar || Object.keys(row.headers).some(key => key.toLowerCase() === 'authorization')
   const oauth = !!row.url && !bearer && !row.authReadOnly
   const auth = row.authReadOnly ? '认证配置只读' : bearer ? 'Bearer · ' + (row.bearerTokenEnvVar ? '环境变量' : '令牌已隐藏')
-    : row.url ? row.oauth ? 'OAuth' : '自动识别' : Object.keys(row.env).length ? '环境变量' : '本地配置'
-  const github = !!row.url && MCP_CATALOG.some(entry => entry.id === 'github' && entry.url === row.url)
-  const icon = github ? 'github' : row.args.includes('@larksuiteoapi/lark-mcp') ? 'feishu' : row.url ? 'web' : 'local'
+    : row.url ? row.oauth ? 'OAuth' : '自动识别'
+    : isGithubStdio ? (Object.keys(row.env).length ? '浏览器 OAuth · 环境变量' : '浏览器 OAuth（首次调用授权）')
+    : Object.keys(row.env).length ? '环境变量' : '本地配置'
+  const icon = (isGithubStdio || legacyGithub) ? 'github' : row.args.includes('@larksuiteoapi/lark-mcp') ? 'feishu' : row.url ? 'web' : 'local'
   const kind = row.url ? '远程服务' : row.command ? '本地命令' : '仅探测记录'
   const canCheck = saved && enabled && !inactive && !row.authReadOnly && !!(row.url || row.command)
   const canRun = !inactive && store.canPrepareMcpSession && !store.mcpAdapterConflict
@@ -108,7 +112,7 @@ export function serverDisplay(row: McpServerRow, store: Store, saved: boolean) {
   if (global) menu.push({ id: 'remove', label: '移除服务器' })
   const address = endpoint(row)
   const search = [name, kind, address, ...tools].join(' ').toLowerCase()
-  return { name, enabled, icon, kind, address, auth, tools, label, sessionLabel, tone, quick, menu, search, attention,
+  return { name, enabled, icon, kind, address, auth, legacyGithub, tools, label, sessionLabel, tone, quick, menu, search, attention,
     connected, count: connected ? session?.tools : null, probe, elapsed: check?.elapsedMs, checking, canCheck, editable, switchable,
     scope: !saved ? '仅探测记录' : row.scope === 'project' ? '项目 · 只读' : row.override !== null ? '全局 · 项目覆盖启停' : '全局',
     variables: Object.keys(row.env), exposure: row.exposure, command: current?.message, uncertain: current?.phase === 'uncertain',

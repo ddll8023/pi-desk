@@ -80,7 +80,7 @@
 | --- | --- | --- |
 | `src/main/shared/managed-entry-runner.ts` | 一次性入口输出分帧、超时、退出判定、单飞执行槽 | 版本检查、扩展更新、运行时安装 |
 | `src/main/shared/pi-cli-process.ts` | 启动受管入口，MCP 单台检查与编辑生成使用独立 agent 目录 | 资源预读、MCP 配置与检查、版本与更新编排 |
-| `src/main/shared/pi-paths.ts` | 固定产品自有 agent 目录、只读共享目录与受管环境（含网络代理环境变量）；注入 SDK 入口 | 会话文件、配置、认证、SDK 宿主、辅助入口与首启导入 |
+| `src/main/shared/pi-paths.ts` | 固定产品自有 agent 目录、只读共享目录与受管环境（含网络代理环境变量与随包 MCP 二进制目录 `PATH`）；注入 SDK 入口 | 会话文件、配置、认证、SDK 宿主、辅助入口与首启导入 |
 | `src/main/shared/shell-path.ts` | 图形界面启动时补齐登录 shell 的 PATH | 应用启动与后续外部命令 |
 | `src/main/network/system-proxy.ts` | 按偏好解析有效代理（自动优先环境变量，其次 Electron 系统代理/PAC；手动；关闭）；生成受管进程代理环境、主进程按目标解析的 fetch 入口与连接测试探测 | SDK 宿主、认证辅助、一次性入口、模型端点探测、远程记忆 API 与网络设置测试 |
 | `src/shared-process/process-tree-termination.ts` | 跨平台进程树终止 | 受管入口、资源探测、认证及终端守护进程 |
@@ -149,19 +149,22 @@
 | `tsconfig.web.json` | Vue 页面、共享契约与手机网页的浏览器检查范围 |
 | `electron.vite.config.ts` | `src/main/index.ts` → `out/main/index.cjs`；`src/preload/index.ts` → `out/preload/index.cjs`；`src/renderer/index.html` → 页面产物 |
 | `vite.auth-helper.config.ts` | `src/auth-helper/index.ts` → `out/auth-helper/index.mjs` |
-| `vite.sdk-host.config.ts` | SDK 宿主、CLI、版本检查、扩展更新、运行时安装五入口 → `out/sdk-host/` 下各自 ESM 产物 |
+| `vite.sdk-host.config.ts` | SDK 宿主（`index`）、CLI（`pi-cli`）、版本检查（`update-check`）、扩展更新（`package-update`）、扩展安装（`package-install`）、运行时安装（`runtime-install`）、子代理写入守卫（`sub-agent-write-guard`）七入口 → `out/sdk-host/` 下各自 ESM 产物 |
 | `vite.terminal-daemon.config.ts` | `src/terminal-daemon/index.ts` → `out/terminal-daemon/index.cjs`；原生 PTY 与终端依赖保留外部引用 |
 | `vite.lan-mobile.config.ts` | `src/lan-mobile/index.html` → `out/lan-mobile/`；手机网页产物，供手机访问的局域网 HTTP 服务读取 |
-| `electron-builder.yml` | 随包文件、图标、平台发行目标与输出目录；生产依赖随应用分发 |
+| `electron-builder.yml` | 随包文件、图标、平台发行目标、随包 MCP 二进制与第三方许可映射、输出目录；生产依赖随应用分发 |
 | `scripts/start-dev.cmd` | 对应平台的开发启动包装 |
 | `scripts/start-dev.command` | macOS 开发启动包装，可在 Finder 双击运行 |
 | `scripts/package-win.cmd` | 对应平台的便携出包包装 |
 | `scripts/mac打包.command` | macOS 便携出包包装，可在 Finder 双击运行 |
-| `scripts/package-portable.mjs` | 按主机平台／架构调用打包器，准备镜像默认值及 PTY 助手权限 |
-| `scripts/ensure-environment.mjs` | 开发启动与出包前的幂等预检：npm 依赖与 Electron 二进制，缺哪项补哪项，失败即停 |
+| `scripts/package-portable.mjs` | 按主机平台／架构调用打包器，准备镜像默认值、PTY 助手权限及随包 `github-mcp-server` 校验 |
+| `scripts/ensure-environment.mjs` | 开发启动与出包前的幂等预检：npm 依赖、Electron 二进制与随包 `github-mcp-server` 二进制，缺哪项补哪项，失败即停 |
+| `scripts/ensure-github-mcp.mjs` | 按平台下载、SHA-256 校验并缓存 `github-mcp-server` 二进制到 `build/mcp-binaries/`，同步当前主机二进制至 `out/mcp-bin/` |
 | `scripts/stage-agent-resources.mjs` | 将 `resources/agent/` 原样暂存到宿主产物旁并生成内容指纹清单 |
 | `scripts/sync-skill-setup.mjs` | 将维护电脑的全局规则直接同步到 `pi-skill-setup/assets/AGENTS.md`，并清理 `assets/` 中的其他条目及技能根目录的 `.DS_Store`；`--check` 只比对不写 |
 | `scripts/fix-node-pty-permissions.mjs` | 修正 PTY 预编译助手执行权限，供开发与发行准备使用 |
+| `scripts/test-register.mjs` | 测试进程入口，注册 TypeScript 无扩展名相对导入解析钩子 |
+| `scripts/test-ts-resolve.mjs` | Node 测试加载器解析钩子，把无扩展名相对导入解析到 `.ts` / `.tsx` / `/index.ts` |
 | `resources/agent/` | 子代理委派扩展、子代理规范文件的唯一维护源，构建时原样暂存进宿主产物（记忆是宿主内联实现，见 `src/sdk-host/memory/`） |
 | `build/icon.svg` | 应用图标源 |
 | `build/icon.ico` | 预生成的发行图标资源 |
@@ -170,7 +173,11 @@
 | `licenses/lancer-light-ui-MIT.txt` | 对应借鉴 Lancer Light UI 的 MIT 许可声明 |
 | `licenses/lancer-light-ui-NOTICE.txt` | 对应借鉴 Lancer Light UI 的上游版权通知与来源说明 |
 | `licenses/orca-MIT.txt` | 对应借鉴代码的许可声明 |
-| `.gitignore` | 排除依赖、编译输出、发行输出与平台元数据 |
+| `licenses/github-mcp-server-MIT.txt` | 随包分发的 `github-mcp-server` MIT 许可声明 |
+| `licenses/github-mcp-server-NOTICE.txt` | 随包分发的 `github-mcp-server` 上游版权与来源说明 |
+| `licenses/github-mcp-server-third-party-darwin.md` | macOS 平台随包 `github-mcp-server` 第三方依赖许可汇总 |
+| `licenses/github-mcp-server-third-party-windows.md` | Windows 平台随包 `github-mcp-server` 第三方依赖许可汇总 |
+| `.gitignore` | 排除依赖、编译输出、MCP 二进制缓存、发行输出与平台元数据 |
 
 构建入口与业务模块不是一一对应；同一个 SDK 宿主构建配置输出多个独立运行入口。产物目录不能当源码归属记录，便携应用的 `data/` 更不能当构建缓存。
 

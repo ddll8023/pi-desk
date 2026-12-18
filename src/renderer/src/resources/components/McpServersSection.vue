@@ -7,7 +7,7 @@ import AlertDialog from '../../ui/AlertDialog.vue'
 import AppButton from '../../ui/AppButton.vue'
 import AppSegmented from '../../ui/AppSegmented.vue'
 import McpServerEditor from './McpServerEditor.vue'
-import { MCP_CATALOG } from '../../../../shared/mcp-catalog'
+import { MCP_CATALOG, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
 import type { McpCatalogCategory } from '../../../../shared/runtime-api'
 import type { McpServerRow } from '../stores/resource'
 import { useResourceStore } from '../stores/resource'
@@ -118,6 +118,7 @@ function dispatch(name: string, action: ServerAction): void {
     void resourceStore.checkSavedServer(row)
   } else if (action === 'cancel') void resourceStore.cancelDraftCheck()
   else if (action === 'refresh') void resourceStore.requestMcpStatus()
+  else if (action === 'migrate-github') void resourceStore.migrateLegacyGithubServer(row)
   else if (action !== 'tools') {
     if (expandedName.value !== name) void expand(name)
     void resourceStore.runMcpServerCommand(action, name)
@@ -153,9 +154,13 @@ const saveFeedback = computed(() => {
     && !resourceStore.needsMcpAuthConfig(row)) {
     return { text: prefix, action: 'login' as const, label: reload ? '重新加载并登录' : available ? '登录' : '打开会话并登录' }
   }
-  if (!available) return { text: prefix + '，新建会话后生效。', action: null }
-  if (reload) return { text: prefix + '，重新加载后生效。', action: canAct ? 'reload' as const : null, label: '重新加载会话' }
-  return { text: prefix, action: null }
+  const githubEntry = findMcpCatalogEntry('github')
+  const oauthHint = row.command !== null && row.command === githubEntry?.command && row.args[0] === 'stdio'
+    ? '；首次调用 GitHub 工具时将自动打开浏览器授权'
+    : ''
+  if (!available) return { text: prefix + '，新建会话后生效' + oauthHint + '。', action: null }
+  if (reload) return { text: prefix + '，重新加载后生效' + oauthHint + '。', action: canAct ? 'reload' as const : null, label: '重新加载会话' }
+  return { text: prefix + oauthHint, action: null }
 })
 
 function runSavedAction(): void {

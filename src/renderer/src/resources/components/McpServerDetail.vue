@@ -30,6 +30,7 @@ function syncTools(): void {
     </dl>
     <p v-if="!item.switchable && item.scope !== '仅探测记录'" class="hint-text">启停由项目配置决定，请在项目的 .pi/mcp.json 中修改。</p>
     <p v-if="item.auth === '认证配置只读'" class="hint-text">此认证方式无法在表单中安全编辑，请修改原配置文件。</p>
+    <p v-if="item.legacyGithub && item.editable" class="hint-text">当前使用旧版远程端点与静态令牌，可切换为内置本地服务（浏览器 OAuth，无需维护 PAT）。</p>
     <details v-if="item.tools.length" ref="toolsPanel" :open="showTools" @toggle="syncTools">
       <summary>独立检查发现的工具（{{ item.tools.length }}）</summary>
       <input v-model="query" type="search" class="text-control" placeholder="搜索工具名称" :aria-label="item.name + ' 搜索工具名称'">
@@ -50,6 +51,7 @@ function syncTools(): void {
       <AppButton v-if="item.checking" variant="compact" @click="emit('action', 'cancel')">取消检查</AppButton>
       <AppButton v-else-if="item.canCheck" variant="compact" :disabled="checkingBlocked" @click="emit('action', 'check')">检查连接</AppButton>
       <AppButton v-if="item.editable" variant="compact" :disabled="blocked" @click="emit('action', 'edit')">编辑配置</AppButton>
+      <AppButton v-if="item.legacyGithub && item.editable" variant="compact" :disabled="blocked" @click="emit('action', 'migrate-github')">切换为浏览器 OAuth</AppButton>
       <AppButton v-if="item.uncertain" variant="compact" @click="emit('action', 'refresh')">刷新会话状态</AppButton>
     </div>
   </div>

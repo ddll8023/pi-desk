@@ -1,10 +1,9 @@
 <!-- MCP 统一编辑弹窗：草稿只在本次打开期间持有；配置由资源 Store 写入。 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
-import { GITHUB_PAT_URL, MCP_CATALOG, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
+import { LEGACY_GITHUB_MCP_URL, MCP_CATALOG, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
 import McpJsonImport from './McpJsonImport.vue'
 import type { McpAddRequest } from '../../../../shared/runtime-api'
-import { openExternalUrl } from '../../editor/services/external-url'
 import AppButton from '../../ui/AppButton.vue'
 import AppSegmented from '../../ui/AppSegmented.vue'
 import { useDialogFocus } from '../../ui/use-dialog-focus'
@@ -44,7 +43,8 @@ const importDraft = ref<Draft | null>(null)
 const importing = computed(() => store.mcpMutateAction === 'import')
 const form = computed(() => importDraft.value ?? drafts[scene.value])
 const preset = computed(() => findMcpCatalogEntry(scene.value))
-const http = computed(() => scene.value === 'github' || scene.value === 'http')
+const http = computed(() => scene.value === 'http')
+const legacyGithub = computed(() => http.value && form.value.url.trim() === LEGACY_GITHUB_MCP_URL)
 const error = ref<Issue | null>(null)
 const reveal = ref(false)
 const bulkOpen = ref(false)
@@ -110,6 +110,11 @@ function choose(id: string): void {
     return
   }
   if (row && !initialized.has(id)) {
+    if (id === 'github' && row.url === LEGACY_GITHUB_MCP_URL) {
+      loadRow(row)
+      switchTab('form')
+      return
+    }
     if (fromServer(row).scene !== id) {
       error.value = { field: '', message: '同名配置使用了自定义参数，请从服务器列表编辑。' }
       return
@@ -180,9 +185,27 @@ function applyBulk(): void {
   form.value.bulk = ''
   bulkOpen.value = false
 }
-async function createToken(): Promise<void> {
-  const result = await openExternalUrl(GITHUB_PAT_URL)
-  if (!result.ok) await fail({ field: '', message: '无法打开 GitHub 令牌创建页。' })
+/** 将旧版 GitHub 远程端点草稿原地切换为内置浏览器 OAuth 的本地 stdio 草稿。 */
+function switchLegacyGithubToOAuth(): void {
+  const base = newDraft('github')
+  const current = form.value
+  const migrated: Draft = {
+    ...base,
+    name: current.name,
+    exposure: current.exposure,
+    description: current.description && current.description !== '官方远程端点：访问仓库、议题与 PR'
+      ? current.description
+      : base.description
+  }
+  if (importDraft.value) {
+    importDraft.value = migrated
+  } else {
+    if (editing.http) editing.github = editing.http
+    drafts.github = migrated
+    initialized.add('github')
+  }
+  scene.value = 'github'
+  resetFeedback()
 }
 
 // 不让旧连接结果跟随新的参数；说明和工具展示方式不改变连接。
@@ -288,8 +311,8 @@ function returnToPreview(): void {
               <p v-if="message('secret')" role="alert">{{ message('secret') }}</p>
             </div>
             </template>
-            <template v-else-if="scene === 'stdio'">
-              <div data-field="line">
+            <template v-else-if="scene === 'stdio' || scene === 'github'">
+              <div v-if="scene === 'stdio'" data-field="line">
               <label for="mcp-line">启动命令</label>
               <div class="line">
                 <input id="mcp-line" v-model="form.line" class="text-control"   placeholder="npx -y example-server" spellcheck="false" :aria-invalid="!!message('line')">
@@ -352,8 +375,9 @@ function returnToPreview(): void {
             </div>
                   <p class="hint-text">令牌将明文写入全局 mcp.json。</p>
                 </template>
-                <div v-if="form.url.trim() === findMcpCatalogEntry('github')?.url">
-                  <AppButton variant="compact" @click="createToken">创建 GitHub Token ↗</AppButton>
+                <div v-if="legacyGithub" class="line">
+                  <span class="hint-text grow">当前为旧版 GitHub 远程端点，可切换为内置本地服务（浏览器 OAuth，无需维护 PAT）。</span>
+                  <AppButton variant="compact" @click="switchLegacyGithubToOAuth">切换为浏览器 OAuth</AppButton>
                 </div>
               </template>
               <details v-else :open="form.registration !== 'auto' || !!form.port">

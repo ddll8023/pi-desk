@@ -1,0 +1,14 @@
+GitHub MCP Server
+
+pi-desk bundles the official prebuilt binary of github/github-mcp-server (v2.4.1)
+for local stdio execution with browser OAuth authentication.
+
+Upstream repository: https://github.com/github/github-mcp-server
+Release tag: v2.4.1
+Upstream copyright (c) 2025 GitHub. MIT license retained in github-mcp-server-MIT.txt.
+
+Third-party Go dependency license notices for the bundled platform binary are
+distributed alongside the binary under bin/third-party-licenses.md in packaged
+builds (sourced from licenses/github-mcp-server-third-party-darwin.md and
+licenses/github-mcp-server-third-party-windows.md, mirrored from upstream
+third-party-licenses.darwin.md / third-party-licenses.windows.md).

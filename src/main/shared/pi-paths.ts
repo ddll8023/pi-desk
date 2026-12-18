@@ -1,16 +1,19 @@
 /**
- * 固定应用使用的 Pi agent 目录，并向受管进程传递相同的绝对路径与运行时 SDK 入口。
+ * 固定应用使用的 Pi agent 目录，并向受管进程传递相同的绝对路径、随包 MCP 二进制目录与运行时 SDK 入口。
  *
  * 产品自己的运行时状态（凭据、设置、模型、MCP、会话与已装包）落在应用自有的 agent 目录，
  * 由 `app-lifecycle` 在 ready 前注入；终端 CLI 的目录只作为只读来源与首启导入的源，不再被产品写入。
  * `PI_CODING_AGENT_DIR` 保留为显式共享的逃生口（设成 CLI 目录即回到共用一份配置的行为），
  * `PI_DESK_SHARED_AGENT_DIR` 可指定另一处只读来源。只解析路径与当前运行时指针，不读取磁盘其余配置、不创建目录；
- * 受管子进程环境变量额外注入启动期插件停用快照 `PI_DESK_DISABLED_PLUGINS` 与当前生效的网络代理配置
- * （`HTTP_PROXY` 等与 `NODE_USE_ENV_PROXY`，解析口径见 `network/system-proxy.ts`）。
+ * 受管子进程环境变量额外注入启动期插件停用快照 `PI_DESK_DISABLED_PLUGINS`、当前生效的网络代理配置
+ * （`HTTP_PROXY` 等与 `NODE_USE_ENV_PROXY`，解析口径见 `network/system-proxy.ts`），
+ * 并将 `getBundledMcpBinDirectory()` 存在且可用的目录前置注入受管进程 `PATH`。
  */
+import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { app } from 'electron'
 import { getRuntimeSdkEnv } from '../updates/pi-runtime'
 import { startupDisabledPlugins } from '../plugins/plugin-gate'
 import { getManagedProxyEnvironment } from '../network/system-proxy'
@@ -74,16 +77,47 @@ export function getSharedPiAgentDir(): string {
   return resolvedSharedAgentDir
 }
 
-/** 保留现有环境与调用方覆盖，但 agent 目录、代理环境与运行时入口必须来自应用的唯一解析结果。 */
+/** 随包内置的 MCP 可执行文件目录；打包态位于 resources/bin，开发态位于 out/mcp-bin。 */
+export function getBundledMcpBinDirectory(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'bin')
+    : resolve(__dirname, '..', 'mcp-bin')
+}
+
+/** 将随包内置 bin 目录前置到子进程 PATH（合并并清理重复大小写键，Windows 下按大小写不敏感去重）。 */
+function withBundledMcpBinPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const binDir = getBundledMcpBinDirectory()
+  if (!existsSync(binDir)) return env
+  const next: NodeJS.ProcessEnv = { ...env }
+  const pathKeys = Object.keys(next).filter((key) => key.toUpperCase() === 'PATH')
+  const pathKey = pathKeys.find((key) => key === 'PATH') ?? pathKeys[0] ?? 'PATH'
+  const rawValues = pathKeys.map((key) => next[key] ?? '')
+  for (const key of pathKeys) delete next[key]
+  const seen = new Set<string>()
+  const merged: string[] = []
+  const candidates = [binDir, ...rawValues.flatMap((value) => value.split(delimiter))]
+  for (const raw of candidates) {
+    const entry = raw.trim()
+    if (entry === '') continue
+    const dedupeKey = process.platform === 'win32' ? entry.toLowerCase() : entry
+    if (seen.has(dedupeKey)) continue
+    seen.add(dedupeKey)
+    merged.push(entry)
+  }
+  next[pathKey] = merged.join(delimiter)
+  return next
+}
+
+/** 保留现有环境与调用方覆盖，但 agent 目录、内置工具 PATH、代理环境与运行时入口必须来自应用的唯一解析结果。 */
 export function getPiProcessEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
   const agentDir = getPiAgentDir()
   const disabledPlugins = [...startupDisabledPlugins()].join(',')
-  return {
+  return withBundledMcpBinPath({
     ...process.env,
     ...getManagedProxyEnvironment(),
     ...overrides,
     ...getRuntimeSdkEnv(),
     PI_CODING_AGENT_DIR: agentDir,
     PI_DESK_DISABLED_PLUGINS: disabledPlugins
-  }
+  })
 }

@@ -1,14 +1,18 @@
 /**
  * 内置 MCP 服务器模板：只描述启动方式与需要用户补的前置条件，不预置凭据、不代表已安装。
- * 只收录有官方 MCP 入口的两项：GitHub 用官方远程端点，飞书用开放平台官方包 `@larksuiteoapi/lark-mcp`。
+ * 只收录有官方 MCP 入口的两项：GitHub 使用随包分发的官方本地 `github-mcp-server`（stdio + 内置浏览器 OAuth），
+ * 飞书用开放平台官方包 `@larksuiteoapi/lark-mcp`。
  * 企业微信不在其中：官方只提供 CLI（`@wecom/cli`）与 Skill，没有官方 MCP server，
  * 第三方 webhook 包不宜作为内置推荐。界面据 `category` 分组、据 `requires` 提示前置条件；
  * 写入仍由主进程经 `pi mcp add` 完成。
  */
 import type { McpCatalogEntry } from './runtime/resources'
 
-/** 仅跳转到 GitHub 官方细粒度令牌创建页，不在地址中携带凭据。 */
-export const GITHUB_PAT_URL = 'https://github.com/settings/personal-access-tokens/new'
+/** 旧版内置 GitHub 远程端点；仅用于识别并引导用户迁移到内置浏览器 OAuth。 */
+export const LEGACY_GITHUB_MCP_URL = 'https://api.githubcopilot.com/mcp/'
+
+/** 内置 GitHub stdio 首次工具调用需等待用户在浏览器完成 OAuth/2FA，适当放宽单次请求超时（秒）。 */
+export const GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS = 180
 
 /** 按界面分组顺序排列：目前两项都属于平台类。 */
 export const MCP_CATALOG: readonly McpCatalogEntry[] = [
@@ -16,14 +20,15 @@ export const MCP_CATALOG: readonly McpCatalogEntry[] = [
     id: 'github',
     name: 'github',
     category: 'platform',
-    description: '官方远程端点：访问仓库、议题与 PR',
-    transport: 'http',
-    command: null,
-    args: [],
-    url: 'https://api.githubcopilot.com/mcp/',
+    description: '官方本地服务：浏览器 OAuth 授权访问仓库、议题与 PR',
+    transport: 'stdio',
+    command: 'github-mcp-server',
+    args: ['stdio'],
+    url: null,
     envKeys: [],
-    bearerTokenEnvVar: 'GITHUB_TOKEN',
-    requires: '使用 GitHub 个人访问令牌，仅授予所需仓库和权限。'
+    bearerTokenEnvVar: null,
+    timeout: GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS,
+    requires: '无需令牌，首次调用 GitHub 工具时自动打开浏览器完成 OAuth 授权（凭据仅保存在进程内存中）。'
   },
   {
     id: 'feishu',

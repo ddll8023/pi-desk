@@ -257,6 +257,8 @@ export interface McpCatalogEntry {
   readonly envKeys: readonly string[]
   /** 需要用户提供的 Bearer token 变量名；不需要为 null。 */
   readonly bearerTokenEnvVar: string | null
+  /** 可选默认请求超时（秒）；未指定时沿用 Pi 默认值。 */
+  readonly timeout?: number | null
   /** 前置条件或需要填写的值；无则为 null。 */
   readonly requires: string | null
 }
@@ -355,6 +357,8 @@ export interface McpAddRequest {
       }
   readonly exposure: string | null
   readonly description: string | null
+  /** 可选请求超时（秒）；未传时新增不写、编辑保留原值，null 表示移除。 */
+  readonly timeout?: number | null
 }
 
 /** 增删改的结果：成功时回传受影响的服务器名，`replaced` 表示覆盖了同名条目。 */
@@ -1256,6 +1260,10 @@ export function isMcpAddRequest(value: unknown): value is McpAddRequest {
   if (typeof value.name !== 'string' || !MCP_SERVER_NAME.test(value.name)) return false
   if (value.exposure !== null && (typeof value.exposure !== 'string' || !MCP_EXPOSURES.includes(value.exposure))) return false
   if (value.description !== null && typeof value.description !== 'string') return false
+  if (value.timeout !== undefined && value.timeout !== null
+    && (typeof value.timeout !== 'number' || !Number.isSafeInteger(value.timeout) || value.timeout < 1 || value.timeout > 3600)) {
+    return false
+  }
   const transport = value.transport
   if (!isRecord(transport)) return false
   if (transport.kind === 'stdio') {

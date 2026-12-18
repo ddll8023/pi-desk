@@ -13,7 +13,9 @@ npmRebuild: false
 directories:
   output: release
   buildResources: build
-# 收集构建产物与随前端分发的 Light UI 许可；package.json 与生产依赖的 node_modules 由 electron-builder 固定纳入。
+# 收集构建产物与随前端分发的许可（含 Light UI 与 github-mcp-server 主许可及 NOTICE）；
+# 随包二进制与平台第三方声明通过下方 win/mac.extraResources 映射进资源目录的 bin/（不混入 app 目录）；
+# package.json 与生产依赖的 node_modules 由 electron-builder 固定纳入。
 # 受管入口（SDK 宿主、CLI 运行器、版本检查脚本、认证辅助进程）以裸模块名解析官方 SDK，
 # 因此生产依赖必须落在应用目录的 node_modules 下。node-pty 的 prebuilds/（含 conpty.dll）
 # 必须一并随包，任何过滤规则都不能排除它，否则终端无法启动。
@@ -22,11 +24,15 @@ directories:
 files:
   - package.json
   - out/**
-  # 不将旧工作区残留的隔离启动器产物打入便携包。
+  # 不将旧工作区残留的隔离启动器产物及按平台 extraResources 分发的随包二进制重复打入 app 目录。
   - '!out/antigravity-windows/**'
+  - '!out/mcp-bin/**'
   # 原版 Light UI 随前端分发，版权与许可文本必须一并保留。
   - licenses/lancer-light-ui-MIT.txt
   - licenses/lancer-light-ui-NOTICE.txt
+  # 随包分发的官方 github-mcp-server 主许可与归属声明。
+  - licenses/github-mcp-server-MIT.txt
+  - licenses/github-mcp-server-NOTICE.txt
 win:
   # 用预生成的多尺寸 .ico（源是 build/icon.svg），不用 .svg：electron-builder 的 SVG 转换工具
   # （resvg + libvips WASM）会为每个 CPU 核分配一个 1 GiB、不可增长的共享 WebAssembly 内存，
@@ -36,6 +42,13 @@ win:
   target:
     - zip
   artifactName: pi-desk-${version}-win-${arch}.${ext}
+  extraResources:
+    - from: out/mcp-bin
+      to: bin
+      filter:
+        - github-mcp-server.exe
+    - from: licenses/github-mcp-server-third-party-windows.md
+      to: bin/third-party-licenses.md
 mac:
   icon: build/icon.svg
   target:
@@ -45,3 +58,10 @@ mac:
   # allow-jit 与 disable-library-validation entitlements。换正式证书时改用 CSC_* 环境变量。
   identity: "-"
   artifactName: pi-desk-${version}-mac-${arch}.${ext}
+  extraResources:
+    - from: out/mcp-bin
+      to: bin
+      filter:
+        - github-mcp-server
+    - from: licenses/github-mcp-server-third-party-darwin.md
+      to: bin/third-party-licenses.md

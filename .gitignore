@@ -5,6 +5,9 @@ release/
 # macOS Finder 在每个目录生成的元数据文件，与项目内容无关。
 .DS_Store
 
+# 随包分发的 github-mcp-server 平台二进制本地缓存（按需拉取，不入库）
+build/mcp-binaries/
+
 # Python 虚拟环境与缓存
 .venv/
 __pycache__/

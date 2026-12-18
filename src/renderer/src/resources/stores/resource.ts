@@ -12,7 +12,7 @@
  */
 import type { ImportRow } from '../services/mcp-json-import'
 import { defineStore } from 'pinia'
-import { MCP_CATALOG } from '../../../../shared/mcp-catalog'
+import { GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS, LEGACY_GITHUB_MCP_URL, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
 import { computed, ref, watch } from 'vue'
 import type {
   ExtensionErrorEntry,
@@ -691,12 +691,41 @@ export const useResourceStore = defineStore('resource', () => {
     return true
   }
 
+  /** 将旧版 GitHub 远程 PAT 条目原地切换为内置本地 stdio（浏览器 OAuth）。 */
+  async function migrateLegacyGithubServer(row: McpServerRow): Promise<boolean> {
+    if (row.url !== LEGACY_GITHUB_MCP_URL) return false
+    const github = findMcpCatalogEntry('github')
+    if (!github || github.transport !== 'stdio' || !github.command) return false
+    if (row.scope !== 'global' || row.authReadOnly) return false
+    const nextDescription = row.description && row.description !== '官方远程端点：访问仓库、议题与 PR'
+      ? row.description
+      : github.description
+    // 剔除静态 PAT 变量，防止旧环境变量覆盖本地 stdio 的浏览器 OAuth 流程。
+    const preservedEnv = Object.fromEntries(
+      Object.entries(row.env).filter(([key]) => key !== 'GITHUB_TOKEN' && key !== 'GITHUB_PERSONAL_ACCESS_TOKEN')
+    )
+    return await submitMcpServer({
+      createOnly: false,
+      name: row.name,
+      exposure: row.exposure,
+      description: nextDescription,
+      timeout: github.timeout ?? GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS,
+      transport: {
+        kind: 'stdio',
+        command: github.command,
+        args: [...github.args],
+        cwd: row.cwd,
+        env: preservedEnv
+      }
+    })
+  }
+
   /** 已有 Bearer 或不支持动态注册的端点不能靠重复登录恢复。 */
   function needsMcpAuthConfig(row: McpServerRow): boolean {
     const command = mcpCommandView.value
     if (command.phase === 'error' && command.serverName === row.name && command.configureAuth) return true
     if (row.bearerTokenEnvVar || Object.keys(row.headers).some(key => key.toLowerCase() === 'authorization')) return true
-    return !row.oauth?.clientId && MCP_CATALOG.some(entry => entry.id === 'github' && entry.url === row.url)
+    return !row.oauth?.clientId && row.url === LEGACY_GITHUB_MCP_URL
   }
 
   /** 行内操作沿用会话重载、项目可信确认和 Pi 的浏览器授权。 */
@@ -957,6 +986,7 @@ export const useResourceStore = defineStore('resource', () => {
     cancelInspection,
     runMcpServerCommand,
     submitMcpServer,
+    migrateLegacyGithubServer,
     importMcpRows,
     importStopping,
     stopMcpImport,

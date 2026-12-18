@@ -1,6 +1,8 @@
 /**
  * MCP 新增和删除交给官方 CLI；编辑先让 CLI 在隔离目录生成配置，再持锁合并。
- * 只替换表单负责的字段，保留启停、超时、工具策略和其它配置；不展开凭据引用。
+ * 只替换表单负责的字段，保留启停、工具策略和其它配置；不展开凭据引用。
+ * 新增传入合法 `timeout` 时会在 CLI 写回后持锁补写该字段；编辑时保留既有合法 `timeout`、
+ * 清理无效旧值，并按请求中的 `timeout` 显式覆盖或清除。
  */
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -124,6 +126,10 @@ function readDocument(text: string): Record<string, unknown> {
 
 const editableFields = ['command', 'args', 'env', 'cwd', 'url', 'headers', 'bearerTokenEnvVar', 'oauth', 'description', 'exposure']
 
+function isValidTimeoutSeconds(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= 3600
+}
+
 /** 原始配置未交给 CLI 覆盖；临时输出必须对应同一服务器，且不能把无法表达的认证降级。 */
 async function generateEntry(request: McpAddRequest, cwd: string): Promise<Record<string, unknown>> {
   const dir = await mkdtemp(join(tmpdir(), 'pi-desk-mcp-edit-'))
@@ -167,6 +173,15 @@ async function mergeEntry(file: string, before: string, request: McpAddRequest, 
     if ((typeof original.url === 'string') !== (request.transport.kind === 'http')) delete next.type
   }
   if (original.exposure === undefined && generated.exposure === 'codemode') delete generated.exposure
+  // 表单不直接管理 timeout：仅保留合法自定义超时；非法原值在编辑时清除或由请求默认值替代，显式 null 时移除。
+  if (next.timeout !== undefined && !isValidTimeoutSeconds(next.timeout)) {
+    delete next.timeout
+  }
+  if (typeof request.timeout === 'number' && next.timeout === undefined) {
+    generated.timeout = request.timeout
+  } else if (request.timeout === null) {
+    delete next.timeout
+  }
   servers[request.name] = { ...next, ...generated }
   await withFileLock(file, async () => {
     const info = await lstat(file)
@@ -175,6 +190,33 @@ async function mergeEntry(file: string, before: string, request: McpAddRequest, 
     try {
       await writeFile(temp, JSON.stringify(doc, null, detectIndent(before)) + '\n', { flag: 'wx', mode: 0o600 })
       if (await readFile(file, 'utf8') !== before) throw new McpWriteFailure('INVALID_REQUEST', '配置已被其它操作修改，请重新打开编辑器。')
+      await rename(temp, file)
+    } finally {
+      await rm(temp, { force: true })
+    }
+  })
+}
+
+/** 为刚通过 `pi mcp add` 写入的服务器补写可选 `timeout`（官方 CLI 无对应开关）。 */
+async function applyNewEntryTimeout(file: string, name: string, timeout: number): Promise<void> {
+  await withFileLock(file, async () => {
+    const text = await readFile(file, 'utf8')
+    const doc = readDocument(text)
+    const servers = doc.mcpServers
+    if (!isObject(servers) || !Object.hasOwn(servers, name) || !isObject(servers[name])) {
+      throw new McpWriteFailure('INVALID_REQUEST', '写入后未能定位新增的服务器条目。')
+    }
+    const info = await lstat(file)
+    if (!info.isFile() || info.nlink !== 1) {
+      throw new McpWriteFailure('INVALID_REQUEST', '无法安全替换链接文件，请在原文件中编辑。')
+    }
+    servers[name] = { ...servers[name], timeout }
+    const temp = file + '.' + randomUUID() + '.tmp'
+    try {
+      await writeFile(temp, JSON.stringify(doc, null, detectIndent(text)) + '\n', { flag: 'wx', mode: 0o600 })
+      if (await readFile(file, 'utf8') !== text) {
+        throw new McpWriteFailure('INVALID_REQUEST', '配置已被其它操作修改，请重新打开编辑器。')
+      }
       await rename(temp, file)
     } finally {
       await rm(temp, { force: true })
@@ -209,6 +251,9 @@ async function writeServer(request: McpAddRequest, cwd: string): Promise<McpMuta
   if (!SERVER_NAME.test(request.name)) {
     return { ok: false, error: { code: 'INVALID_REQUEST', message: '服务器名只能包含字母、数字、下划线与连字符。' } }
   }
+  if (request.timeout !== undefined && request.timeout !== null && !isValidTimeoutSeconds(request.timeout)) {
+    return { ok: false, error: { code: 'INVALID_REQUEST', message: 'MCP 请求超时必须是 1–3600 秒的整数。' } }
+  }
   try {
     const file = join(getPiAgentDir(), CONFIG_FILE_NAME)
     const before = await readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
@@ -226,6 +271,9 @@ async function writeServer(request: McpAddRequest, cwd: string): Promise<McpMuta
     } else {
       const outcome = await runMcpCommand(buildAddArgs(request), cwd)
       if (outcome.exitCode !== 0) throw new McpWriteFailure('RUNTIME_COMMAND_REJECTED', 'Pi 拒绝了这次写入，请检查配置。')
+      if (typeof request.timeout === 'number') {
+        await applyNewEntryTimeout(file, request.name, request.timeout)
+      }
     }
     return { ok: true, data: { name: request.name, replaced: existed } }
   } catch (error) {

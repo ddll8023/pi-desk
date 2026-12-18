@@ -1,16 +1,18 @@
 /**
  * 环境预检与补齐：让开发启动与出包脚本在干净主机上直接可用，不需要先手工执行安装命令。
  *
- * 只处理两类可自动获取的前置资源：npm 依赖、Electron 二进制。
- * 两者都齐时只做存在性检查后立即退出；缺哪一项才补哪一项，失败就非零退出并说明缺口，
+ * 只处理三类可自动获取的前置资源：npm 依赖、Electron 二进制、随包分发的 `github-mcp-server` 二进制
+ * （按主机平台缓存到 `build/mcp-binaries/` 并同步至 `out/mcp-bin/`）。
+ * 均就绪时只做存在性与完整性检查后立即退出；缺哪一项才补哪一项，失败就非零退出并说明缺口，
  * 不做部分成功后的继续启动。Node.js 与 npm 自身无法由本脚本安装，只报告缺失。
  *
- * 不写构建产物、不改 git 状态。
+ * 不写应用编译产物、不改 git 状态。
  */
 import { spawnSync } from 'node:child_process'
 import { statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ensureGithubMcp } from './ensure-github-mcp.mjs'
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -79,6 +81,7 @@ function ensureDependencies() {
 try {
   requireNode()
   ensureDependencies()
+  await ensureGithubMcp()
   console.log('[环境] 前置资源已就绪。')
 } catch (error) {
   console.error(`[环境] ${error instanceof Error ? error.message : String(error)}`)

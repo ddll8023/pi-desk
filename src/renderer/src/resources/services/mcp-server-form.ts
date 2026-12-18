@@ -1,5 +1,5 @@
 /** MCP 编辑器的数据转换：只拆分参数，不启动 shell；配置写入仍由主进程负责。 */
-import { findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
+import { GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
 import { isMcpHttpUrl, isMcpHttpAuth, type McpOAuth, type McpAddRequest, type McpConfigServer } from '../../../../shared/runtime/resources'
 
 export const exposureOptions = [
@@ -50,12 +50,16 @@ export function joinCommand(parts: readonly string[]): string {
 
 export function newDraft(scene: Scene) {
   const entry = findMcpCatalogEntry(scene)
+  const line = entry?.transport === 'stdio' && entry.command && scene === 'github'
+    ? joinCommand([entry.command, ...entry.args])
+    : ''
   return {
     scene, name: entry?.name ?? '', description: entry?.description ?? '', exposure: 'codemode',
-    line: '', cwd: '', appId: '', secret: '', url: entry?.url ?? '',
+    line, cwd: '', appId: '', secret: '', url: entry?.url ?? '',
     auth: entry?.bearerTokenEnvVar ? 'bearer' : 'auto', source: 'env',
     variable: entry?.bearerTokenEnvVar ?? '', token: '', registration: 'auto',
-    clientId: '', secretEnv: '', port: '', pairs: [] as Pair[], bulk: ''
+    clientId: '', secretEnv: '', port: '', pairs: [] as Pair[], bulk: '',
+    timeout: entry?.timeout ?? undefined
   }
 }
 export type Draft = ReturnType<typeof newDraft>
@@ -64,7 +68,9 @@ export type Draft = ReturnType<typeof newDraft>
 export function fromRequest(request: McpAddRequest): Draft {
   const t = request.transport
   let scene: Scene = t.kind
-  if (t.kind === 'http' && t.url === github?.url) scene = 'github'
+  if (t.kind === 'stdio' && github?.command && t.command === github.command && t.args[0] === 'stdio') {
+    scene = 'github'
+  }
   if (t.kind === 'stdio' && feishu && t.command === feishu.command && t.args.length === feishu.args.length
     && feishu.args.every((arg, i) => arg === 'FEISHU_APP_ID' || arg === 'FEISHU_APP_SECRET' || arg === t.args[i])) scene = 'feishu'
   const d = newDraft(scene)
@@ -73,6 +79,9 @@ export function fromRequest(request: McpAddRequest): Draft {
   d.name = request.name
   d.description = request.description ?? ''
   d.exposure = request.exposure ?? 'codemode'
+  d.timeout = request.timeout !== undefined
+    ? request.timeout
+    : (scene === 'github' ? GITHUB_MCP_DEFAULT_TIMEOUT_SECONDS : undefined)
   if (t.kind === 'stdio') {
     d.cwd = t.cwd ?? ''
     if (scene === 'feishu') {
@@ -132,8 +141,13 @@ export function pairIssue(rows: Pair[], http: boolean): Issue | null {
 export function toRequest(d: Draft): McpAddRequest | Issue {
   const name = d.name.trim()
   if (!/^[A-Za-z0-9_-]+$/.test(name)) return { field: 'name', message: '名称仅支持英文字母、数字、下划线和连字符。' }
-  const common = { name, description: d.description.trim() || null, exposure: d.exposure || null }
-  const http = d.scene === 'github' || d.scene === 'http'
+  const common = {
+    name,
+    description: d.description.trim() || null,
+    exposure: d.exposure || null,
+    ...(d.timeout !== undefined ? { timeout: d.timeout } : {})
+  }
+  const http = d.scene === 'http'
   const issue = pairIssue(d.pairs, http)
   if (issue) return issue
   if (d.bulk.trim()) return { field: 'bulk', message: '请先填入列表或清空粘贴内容。' }
