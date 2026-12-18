@@ -380,8 +380,6 @@ export class SdkSessionRuntime {
   private extensionErrors: ExtensionErrorEntry[] = []
   /** 本代际的资源装配诊断；建立失败时也保留，页面据此列出冲突来源。 */
   private resourceIssues: ResourceIssue[] = []
-  /** 插件模型目录的刷新代际：每成功刷新一次自增，页面据此重读能力清单。 */
-  private modelCatalogVersion = 0
   /** Prompt 提交与 MCP 调用互斥：同一时刻只允许一个 prompt 请求。 */
   private promptInFlight = false
   private readonly imageAnnotations = new ImageAnnotationContext()
@@ -402,8 +400,7 @@ export class SdkSessionRuntime {
       needsHostRebuild: this.needsHostRebuild, lastError: this.lastError, lastErrorDetail: this.lastErrorDetail,
       modelProvider: model.provider, modelId: model.id, messageCount: this.projectedMessageCount,
       usage: this.usage, rate: this.rateSnapshot, resourceIssues: this.resourceIssues.map(issue => ({ ...issue })),
-      projectionSeq: this.projection?.emittedSeq ?? 0,
-      modelCatalogVersion: this.modelCatalogVersion
+      projectionSeq: this.projection?.emittedSeq ?? 0
     }
   }
 

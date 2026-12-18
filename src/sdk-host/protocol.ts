@@ -24,7 +24,7 @@ import type {
 /**
  * 主进程与 SDK 宿主共用的通信协议版本。协议字段变更时同步更新两端的类型与校验，并递增版本。
  */
-export const SDK_HOST_PROTOCOL_VERSION = 25
+export const SDK_HOST_PROTOCOL_VERSION = 26
 /**
  * 队列撤回只回填文本：条数上限是产出端的宽松余量（宿主另按 QUEUE_DEPTH_MAX 收窄入队深度），
  * 单条上限与主进程 Prompt 字节上限同值，因此宿主产出的合法队列不会被这里判成越界帧。
@@ -136,11 +136,6 @@ export interface SdkSessionStatus {
   readonly usage: SessionUsage | null
   /** 输出速率；未结算到有效值时为 null。 */
   readonly rate: OutputRate
-  /**
-   * 插件模型目录的刷新代际：宿主每次把插件提供的目录刷新成功后自增。
-   * 页面只拿来判断「目录变了要重读能力清单」，不参与绑定与执行判定。
-   */
-  readonly modelCatalogVersion: number
   /** 当前绑定已发出的最高投影批次序号。 */
   readonly projectionSeq: number
 }
@@ -151,7 +146,7 @@ export function emptySdkSessionStatus(): SdkSessionStatus {
     projectPath: null, sessionId: null, sessionFile: null, isIdle: true, isCompacting: false,
     pendingMessages: 0, isBashRunning: false, waitingDialogs: 0, needsHostRebuild: false, lastError: null,
     modelProvider: null, modelId: null, messageCount: 0, usage: null, rate: { average: null },
-    lastErrorDetail: null, resourceIssues: [], modelCatalogVersion: 0, projectionSeq: 0 }
+    lastErrorDetail: null, resourceIssues: [], projectionSeq: 0 }
 }
 
 /** 调用方固定的宿主与绑定身份，防止进程重建后编号重用导致旧动作穿透。 */
@@ -397,12 +392,10 @@ export function isSdkSessionStatus(value: unknown): value is SdkSessionStatus {
         && value.resourceIssues.every(isResourceIssue)))
     // 会话状态必须携带已发出的最高投影序号，尚未发出批次时为 0。
     && isCount(value.projectionSeq)
-    // 旧宿主不带模型目录刷新代际时允许缺省，由映射层按 0 处理。
-    && (value.modelCatalogVersion === undefined || isCount(value.modelCatalogVersion))
     && hasKeys(value, ['phase', 'bindingId', 'activityVersion', 'operationId', 'projectPath',
       'sessionId', 'sessionFile', 'isIdle', 'isCompacting', 'pendingMessages', 'isBashRunning', 'waitingDialogs',
       'needsHostRebuild', 'lastError', 'modelProvider', 'modelId', 'messageCount', 'usage', 'rate',
-      'lastErrorDetail', 'resourceIssues', 'modelCatalogVersion', 'projectionSeq'])
+      'lastErrorDetail', 'resourceIssues', 'projectionSeq'])
 }
 /** 中断确认只属于一个具体绑定及执行版本。 */
 function isConfirmation(value: unknown): value is SdkInterruptConfirmation | null {

@@ -129,8 +129,6 @@ export interface StatusTransitionContext {
   previousStreaming: boolean
   /** 本轮状态是否不带任何会话身份；仅此时模型侧清空能力清单。 */
   sessionAbsent: boolean
-  /** 插件模型目录刷新代际变了：会话本身未变，但能力清单需要重读。 */
-  modelCatalogChanged: boolean
 }
 
 /** 页面每次 `dispose` 都递增；在途读取据此丢弃迟到结果。 */
@@ -992,9 +990,6 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     const sessionChanged = status.state === 'ready'
       && (status.info?.sessionId ?? null) !== (previous?.info?.sessionId ?? null)
     const previousStreaming = previous?.info?.isStreaming === true
-    // 插件模型目录刷新只改目录不改会话：单独列一类变化交给模型切片重读能力清单。
-    const modelCatalogChanged = previous !== null
-      && (status.modelCatalogVersion ?? 0) !== (previous.modelCatalogVersion ?? 0)
     if (targetChanged || sessionChanged) invalidateSync()
     foregroundRunId.value = status.runId
     // 只有绑定到日志展示所属会话时才让日志展示退场：切到另一个项目的旧前台实例也会上报 ready，
@@ -1050,7 +1045,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         },
         resourceIssues: status.resourceIssues ?? []
       }
-      return { targetChanged, sessionChanged, previousStreaming, modelCatalogChanged,
+      return { targetChanged, sessionChanged, previousStreaming,
         sessionAbsent: status.sessionId === null }
     }
     if (status.state === 'ready') {
@@ -1075,21 +1070,21 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
         baselineNeeded = false
         void syncProjection(status.runtimeId ?? undefined)
       }
-      return { targetChanged, sessionChanged, previousStreaming, modelCatalogChanged, sessionAbsent: false }
+      return { targetChanged, sessionChanged, previousStreaming, sessionAbsent: false }
     }
     if (status.state === 'stopping') {
       view.value = { phase: 'stopping' }
-      return { targetChanged, sessionChanged, previousStreaming, modelCatalogChanged,
+      return { targetChanged, sessionChanged, previousStreaming,
         sessionAbsent: status.sessionId === null }
     }
     if (status.state === 'starting') {
       view.value = { phase: 'starting', startupStage: status.startupStage ?? null }
-      return { targetChanged, sessionChanged, previousStreaming, modelCatalogChanged,
+      return { targetChanged, sessionChanged, previousStreaming,
         sessionAbsent: status.sessionId === null }
     }
     // idle 且带会话身份表示宿主已回收（挂起），带 runtimeId 表示上一次 Runtime 已正常关闭。
     view.value = status.sessionId !== null || status.runtimeId !== null ? { phase: 'closed' } : { phase: 'idle' }
-    return { targetChanged, sessionChanged, previousStreaming, modelCatalogChanged,
+    return { targetChanged, sessionChanged, previousStreaming,
       sessionAbsent: status.sessionId === null }
   }
 

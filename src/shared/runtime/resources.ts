@@ -556,10 +556,6 @@ export function isRuntimeStatus(value: unknown): value is RuntimeStatus {
   if (value.projectionSeq !== undefined
     && (typeof value.projectionSeq !== 'number' || !Number.isSafeInteger(value.projectionSeq)
       || value.projectionSeq < 0)) return false
-  // 旧主进程不带模型目录代际时按 0 处理，不因缺字段整帧失效。
-  if (value.modelCatalogVersion !== undefined
-    && (typeof value.modelCatalogVersion !== 'number' || !Number.isSafeInteger(value.modelCatalogVersion)
-      || value.modelCatalogVersion < 0)) return false
   return value.info === null || isRuntimeInfo(value.info)
 }
 

@@ -235,8 +235,6 @@ function mapStatus(host: SdkHostStatus, session: SdkSessionStatus, runId: number
     // 旧宿主可能不带该字段，归一为空数组，避免下游拿到 undefined。
     resourceIssues: session.resourceIssues ?? [],
     projectionSeq: state === 'ready' ? session.projectionSeq : 0,
-    // 宿主每次刷新插件模型目录都会自增该值：它是页面重读能力清单的触发点。
-    modelCatalogVersion: session.modelCatalogVersion ?? 0,
     lastError: failure === null
       ? null
       : `会话后端故障（${failure}）：请重新打开会话或重启应用。`
@@ -255,7 +253,6 @@ function sameStatus(left: RuntimeStatus, right: RuntimeStatus): boolean {
     && left.startupStage === right.startupStage
     && sameResourceIssues(left.resourceIssues, right.resourceIssues)
     && left.projectionSeq === right.projectionSeq
-    && (left.modelCatalogVersion ?? 0) === (right.modelCatalogVersion ?? 0)
     && left.info?.sessionId === right.info?.sessionId
     && left.info?.isStreaming === right.info?.isStreaming
     && left.info?.isCompacting === right.info?.isCompacting
