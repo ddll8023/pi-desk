@@ -1,5 +1,5 @@
 /** 服务器记忆 API 客户端：将端点响应映射为会话工具契约，检索、常驻预算与排除口径由服务器统一处理。 */
-import { array, object, text } from './engine'
+import { array, domain, object, text } from './engine'
 import type { Domain, JsonObject, MemoryApiConfig, MemoryConfig, SearchMode } from './engine'
 
 /** 普通读取超时；常驻背景由调用方施加更短预算。 */
