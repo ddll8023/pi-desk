@@ -15,6 +15,7 @@ import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import ChatMessageList from '../../sessions/components/ChatMessageList.vue'
 import BackgroundTasksBar from '../../sessions/components/BackgroundTasksBar.vue'
+import ApprovalDockCard from '../../sessions/components/ApprovalDockCard.vue'
 import AntigravitySessionPane from '../../sessions/components/AntigravitySessionPane.vue'
 import SessionArtifactsRail from '../../sessions/components/SessionArtifactsRail.vue'
 import ExtensionNotificationBar from '../../sessions/components/ExtensionNotificationBar.vue'
@@ -270,8 +271,9 @@ function openCommandSettings(): void {
       </div>
       <!-- 后台运行条：有命令或子任务仍在跑时才渲染，与输入坞同列同宽。 -->
       <section v-if="!chatContentHidden && !settingsOpen" class="px-4 pt-2 sm:px-6">
-        <div class="chat-column mx-auto">
+        <div class="chat-column mx-auto flex flex-col gap-2">
           <BackgroundTasksBar />
+          <ApprovalDockCard />
         </div>
       </section>
       <PromptComposer

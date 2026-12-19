@@ -45,7 +45,8 @@ const DEFINITIONS: Readonly<Record<string, Definition>> = {
   mcp_status: { kind: 'control', label: '查询 MCP 状态' },
   mcp_connect: { kind: 'control', label: '连接 MCP' },
   web_enable: { kind: 'control', label: '启用网络工具' },
-  ask_user_question: { kind: 'control', label: '请求用户确认' }
+  ask_user_question: { kind: 'control', label: '请求用户确认' },
+  request_confirmation: { kind: 'control', label: '请求用户确认' }
 }
 
 /** 只剥离明确的工具命名空间，不把普通下划线名称误拆成内置工具。 */

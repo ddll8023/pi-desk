@@ -16,6 +16,7 @@ import { PRODUCT_TOOLS_SECTION_KEY, productToolsSection } from './product-tools-
 import { SubAgentControlRegistry } from './sub-agent/control'
 import { createSubAgentDelegationExtension } from './sub-agent/delegation-extension'
 import { createPresentCardExtension } from './present-card-extension'
+import { CONFIRM_EXTENSION_NAME, createConfirmExtension } from './confirm-extension'
 // 后台任务：工具、进程登记与快照推送同属一个内联插件，由宿主在会话关闭时统一回收。
 import { createBackgroundTasksExtension } from './background-tasks/extension'
 import { BackgroundTaskRegistry } from './background-tasks/registry'
@@ -1131,6 +1132,9 @@ export class SdkSessionRuntime {
           // 会话内卡片：模型只能提交枚举内的卡片类型与动作，按钮落点由渲染层转发到既有通道。
           { name: 'present-card', builtin: true, replaceable: true,
             factory: createPresentCardExtension(!isPluginDisabled(MEMORY_EXTENSION_NAME)) },
+          // 流程门禁确认：方案确认、执行清单与运行授权走输入坞停靠卡，与问询工具职责分离。
+          { name: CONFIRM_EXTENSION_NAME, builtin: true, replaceable: true,
+            factory: createConfirmExtension() },
           // 记忆：工具与 /memory 命令同属一个插件，停用时整组不注册。
           ...(isPluginDisabled(MEMORY_EXTENSION_NAME) ? [] : [{
             name: MEMORY_EXTENSION_NAME, builtin: true, replaceable: true, factory: createMemoryExtension()

@@ -802,6 +802,9 @@ export class SdkHostManager {
     const dialog = snapshot.state.dialogs.find(item => item.id === dialogId)
     if (snapshot.runtimeId !== bindingId || dialog === undefined
       || (response.kind === 'confirm' && dialog.method !== 'confirm')
+      || (response.kind === 'revise' && (dialog.method !== 'confirm'
+        || dialog.approval?.allowRevise !== true
+        || response.feedback.trim() === ''))
       || (response.kind === 'value' && (dialog.method === 'confirm'
         || (dialog.method === 'select' && !dialog.options.includes(response.value))))) {
       throw new SdkHostError('INTERACTION_INVALID', FAILURE_MESSAGES.INTERACTION_INVALID)

@@ -1,4 +1,4 @@
-<!-- Extension dialog 模态对话框：按 method 呈现 select / confirm / input / editor 四种形态，一次只展示队首请求；打开时接管焦点、关闭或收起后归还，select 支持数字键与方向键选择、多选 input 的编号参考行可点击切换，取消发送 cancelled 响应，收起只隐藏弹窗、请求仍等回应。 -->
+<!-- Extension dialog 模态对话框：按 method 呈现 select / confirm / input / editor 四种形态，只展示 approval === null 的队首模态请求（带 approval 的由 ApprovalDockCard 承接）；confirm 顶部锚定，点遮罩拦截并轻抖提示而非取消；打开时接管焦点、关闭或收起后归还，select 支持数字键与方向键选择、多选 input 的编号参考行可点击切换，Esc 在输入法组合态不触发取消，取消发送 cancelled 响应，收起只隐藏弹窗、请求仍等回应。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { computed, onMounted, onUnmounted, ref, useId, watch } from 'vue'
@@ -19,6 +19,8 @@ const emit = defineEmits<{
 
 const titleId = useId()
 const draft = ref('')
+const guardVisible = ref(false)
+let guardTimer: ReturnType<typeof setTimeout> | null = null
 /**
  * select 的键盘高亮行（0 基）；-1 表示没有高亮。
  * 打开时不预选第一行：这里点选即提交且不可撤回，避免误按 Enter 直接作答。
@@ -28,8 +30,8 @@ const optionList = ref<HTMLElement | null>(null)
 const panel = ref<HTMLElement | null>(null)
 const inputControl = ref<HTMLInputElement | null>(null)
 
-/** 当前队首请求；没有请求或已收起时不渲染弹窗。 */
-const dialog = computed<ExtensionDialogRequest | null>(() => extensionStore.dialogs[0] ?? null)
+/** 当前队首模态请求（不含停靠确认卡）；没有请求或已收起时不渲染弹窗。 */
+const dialog = computed<ExtensionDialogRequest | null>(() => extensionStore.modalDialog)
 
 /** 被收起的对话不渲染弹窗，但请求仍在队列里等回应；底部入口负责恢复。 */
 const minimized = computed(() => dialog.value !== null && extensionStore.minimizedDialogId === dialog.value.id)
@@ -85,6 +87,11 @@ watch(
     // 换一条对话时重置编辑值：editor 用 prefill，input 从空白开始；高亮一并回到未选中。
     draft.value = value?.method === 'editor' ? (value.prefill ?? '') : ''
     highlighted.value = -1
+    guardVisible.value = false
+    if (guardTimer !== null) {
+      clearTimeout(guardTimer)
+      guardTimer = null
+    }
   },
   { immediate: true }
 )
@@ -126,6 +133,33 @@ function submitValue(): void {
 
 function cancel(): void {
   void respondCurrent({ kind: 'cancelled' })
+}
+
+/** 遮罩点击：confirm 形态禁止静默取消，改为轻抖与文字提示；其余形态维持点击取消。 */
+function onOverlayClick(): void {
+  if (dialog.value?.method !== 'confirm') {
+    cancel()
+    return
+  }
+  guardVisible.value = true
+  if (guardTimer !== null) clearTimeout(guardTimer)
+  guardTimer = setTimeout(() => {
+    guardVisible.value = false
+    guardTimer = null
+  }, 2_600)
+  const element = panel.value
+  if (element === null || typeof element.animate !== 'function') return
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  const keyframes = reduced
+    ? [{ opacity: 1 }, { opacity: 0.72 }, { opacity: 1 }]
+    : [
+        { transform: 'translateX(0)' },
+        { transform: 'translateX(-6px)' },
+        { transform: 'translateX(6px)' },
+        { transform: 'translateX(-3px)' },
+        { transform: 'translateX(0)' }
+      ]
+  element.animate(keyframes, { duration: 300, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' })
 }
 
 /** 收起当前对话：不提交响应，Pi 侧继续等待，可从输入区底部恢复。 */
@@ -186,8 +220,8 @@ function onSelectKeydown(event: KeyboardEvent): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  // Escape 表示取消当前对话；收起状态下弹窗不在眼前，不能代替用户取消。
-  if (dialog.value === null || minimized.value) return
+  // Escape 表示取消当前对话；收起状态下弹窗不在眼前，不能代替用户取消；输入法组合态也不应误取消。
+  if (dialog.value === null || minimized.value || event.isComposing) return
   if (event.key === 'Escape') {
     event.preventDefault()
     cancel()
@@ -203,6 +237,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown)
+  if (guardTimer !== null) {
+    clearTimeout(guardTimer)
+    guardTimer = null
+  }
 })
 </script>
 
@@ -211,7 +249,8 @@ onUnmounted(() => {
     <div
       v-if="dialog !== null && !minimized"
       class="dialog-overlay"
-      @click.self="cancel"
+      :class="{ 'items-start pt-[max(7vh,1.5rem)]': dialog.method === 'confirm' }"
+      @click.self="onOverlayClick"
     >
       <Transition name="dialog-panel-motion" appear>
         <div
@@ -316,6 +355,15 @@ onUnmounted(() => {
 
         <p v-if="respondState.phase === 'error'" role="alert" class="status-notice status-notice-error">
           {{ respondState.message }}
+        </p>
+
+        <p
+          v-if="dialog.method === 'confirm'"
+          class="confirm-guard-hint"
+          role="status"
+          aria-live="polite"
+        >
+          {{ guardVisible ? '点击空白处不会关闭确认框；请明确选择或按 Esc 取消。' : '' }}
         </p>
       </div>
 

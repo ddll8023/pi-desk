@@ -3,6 +3,7 @@
  * IPC 通道、投影状态类型、dialog 响应请求与跨进程校验。
  *
  * 只映射官方 RPC 支持的九个 method；未知 method 在主进程丢弃，不进入契约。
+ * `confirm` 额外支持桌面停靠确认卡的 `approval` 结构化载荷与仅宿主内消费的 `revise` 带意见退回响应。
  * Dialog 请求的 `timeout` 由 Pi 侧自动解析，Desktop 不计时。
  */
 import type { DesktopErrorCode } from './desktop-api'
@@ -25,6 +26,38 @@ export type ExtensionFireAndForgetMethod =
 
 export type ExtensionUiMethod = ExtensionDialogMethod | ExtensionFireAndForgetMethod
 
+/** Dialog 类的风险级别：高风险确认禁用裸 Enter 自动批准，并提高视觉警示。 */
+export type ExtensionApprovalRisk = 'normal' | 'high'
+
+/** 结构化确认清单的操作类型枚举。 */
+export type ExtensionApprovalItemOp = 'add' | 'edit' | 'delete' | 'run' | 'info'
+
+/** 结构化确认清单项：供停靠确认卡展示文件或步骤摘要。 */
+export interface ExtensionApprovalItem {
+  readonly op: ExtensionApprovalItemOp
+  readonly path: string
+  readonly description: string
+}
+
+/** 结构化确认影响说明行：键值对展示范围、副作用与恢复边界。 */
+export interface ExtensionApprovalImpact {
+  readonly label: string
+  readonly value: string
+}
+
+/** 停靠确认卡的结构化载荷；仅挂在 `method === 'confirm'` 请求上，完整原文仍保存在 `message`。 */
+export interface ExtensionApprovalView {
+  readonly category: string
+  readonly risk: ExtensionApprovalRisk
+  readonly summary: string
+  readonly items: readonly ExtensionApprovalItem[]
+  readonly command: string | null
+  readonly impact: readonly ExtensionApprovalImpact[]
+  readonly approveLabel: string
+  readonly rejectLabel: string
+  readonly allowRevise: boolean
+}
+
 /** Dialog 请求的页面投影；`timeoutMs` 是 Pi 侧期限（毫秒），Desktop 不计时，只用于展示。 */
 export interface ExtensionDialogRequest {
   readonly id: string
@@ -39,6 +72,8 @@ export interface ExtensionDialogRequest {
   /** `editor` 的预填内容；其他 method 为 null。 */
   readonly prefill: string | null
   readonly timeoutMs: number | null
+  /** 停靠确认卡结构化信息；仅宿主确认工具产生，非 null 时走输入坞停靠卡而非居中模态。 */
+  readonly approval: ExtensionApprovalView | null
 }
 
 /** 通知条目；内容按不可信文本处理，只做纯文本插值。 */
@@ -86,10 +121,11 @@ export interface ExtensionUiSnapshot {
   readonly state: ExtensionUiState
 }
 
-/** 页面提交的 dialog 响应：值、确认或取消，三者互斥；字段有效性由主进程按 method 校验。 */
+/** 页面提交的 dialog 响应：值、确认、带意见退回或取消，四者互斥；字段有效性由主进程按 method 校验。 */
 export type ExtensionDialogResponseInput =
   | { readonly kind: 'value'; readonly value: string }
   | { readonly kind: 'confirm'; readonly confirmed: boolean }
+  | { readonly kind: 'revise'; readonly feedback: string }
   | { readonly kind: 'cancelled' }
 
 export type ExtensionUiErrorCode = DesktopErrorCode | 'EXTENSION_DIALOG_NOT_FOUND'
@@ -144,6 +180,8 @@ function isDialogMethod(value: unknown): value is ExtensionDialogMethod {
 
 const NOTIFY_TYPES: readonly string[] = ['info', 'warning', 'error']
 const PLACEMENTS: readonly string[] = ['aboveEditor', 'belowEditor']
+const APPROVAL_RISKS: readonly ExtensionApprovalRisk[] = ['normal', 'high']
+const APPROVAL_ITEM_OPS: readonly ExtensionApprovalItemOp[] = ['add', 'edit', 'delete', 'run', 'info']
 
 /** 字段字符上限只限制形状；内容语义由 Pi 侧给出，展示截断在投影层处理。 */
 const MAX_TITLE_CHARS = 2_000
@@ -153,6 +191,52 @@ const MAX_TEXT_CHARS = EXTENSION_CONFIRM_MESSAGE_MAX_CHARS
 const MAX_OPTION_CHARS = 2_000
 const MAX_KEY_CHARS = 256
 const MAX_LIST_ITEMS = 128
+const MAX_APPROVAL_LABEL_CHARS = 40
+const MAX_APPROVAL_ITEMS = 64
+const MAX_APPROVAL_PATH_CHARS = 1_024
+const MAX_APPROVAL_DESC_CHARS = 1_000
+const MAX_APPROVAL_COMMAND_CHARS = 8_192
+const MAX_APPROVAL_IMPACT_ITEMS = 12
+
+/** 校验并归一化停靠确认卡载荷；字段缺省或越界一律返回 null，避免半成品进入审批 UI。 */
+function parseApprovalView(value: unknown): ExtensionApprovalView | null {
+  if (!isRecord(value)) return null
+  if (!isBoundedString(value.category, MAX_APPROVAL_LABEL_CHARS) || value.category.trim() === '') return null
+  if (typeof value.risk !== 'string' || !APPROVAL_RISKS.includes(value.risk as ExtensionApprovalRisk)) return null
+  if (!isBoundedString(value.summary, MAX_TEXT_CHARS)) return null
+  if (!isBoundedString(value.approveLabel, MAX_APPROVAL_LABEL_CHARS) || value.approveLabel.trim() === '') return null
+  if (!isBoundedString(value.rejectLabel, MAX_APPROVAL_LABEL_CHARS) || value.rejectLabel.trim() === '') return null
+  if (typeof value.allowRevise !== 'boolean') return null
+  if (value.command !== null && !isBoundedString(value.command, MAX_APPROVAL_COMMAND_CHARS)) return null
+  if (!Array.isArray(value.items) || value.items.length > MAX_APPROVAL_ITEMS) return null
+  const items: ExtensionApprovalItem[] = []
+  for (const entry of value.items) {
+    if (!isRecord(entry)) return null
+    if (typeof entry.op !== 'string' || !APPROVAL_ITEM_OPS.includes(entry.op as ExtensionApprovalItemOp)) return null
+    if (!isBoundedString(entry.path, MAX_APPROVAL_PATH_CHARS) || entry.path.trim() === '') return null
+    if (!isBoundedString(entry.description, MAX_APPROVAL_DESC_CHARS)) return null
+    items.push({ op: entry.op as ExtensionApprovalItemOp, path: entry.path, description: entry.description })
+  }
+  if (!Array.isArray(value.impact) || value.impact.length > MAX_APPROVAL_IMPACT_ITEMS) return null
+  const impact: ExtensionApprovalImpact[] = []
+  for (const entry of value.impact) {
+    if (!isRecord(entry)) return null
+    if (!isBoundedString(entry.label, MAX_APPROVAL_LABEL_CHARS) || entry.label.trim() === '') return null
+    if (!isBoundedString(entry.value, MAX_APPROVAL_DESC_CHARS)) return null
+    impact.push({ label: entry.label, value: entry.value })
+  }
+  return {
+    category: value.category,
+    risk: value.risk as ExtensionApprovalRisk,
+    summary: value.summary,
+    items,
+    command: value.command,
+    impact,
+    approveLabel: value.approveLabel,
+    rejectLabel: value.rejectLabel,
+    allowRevise: value.allowRevise
+  }
+}
 
 /** 读取受控字符串数组；缺省返回空数组，条目超限返回 null。 */
 function readStringArray(value: unknown, maxLength: number): readonly string[] | null {
@@ -219,7 +303,23 @@ export function projectExtensionUiRequest(
       : (isCount(timeout) && timeout > 0 ? timeout : null)
     if (timeout !== undefined && timeout !== null && timeoutMs === null) return null
 
-    return { method, id, dialog: { id, method, title, options, message, placeholder, prefill, timeoutMs }, notify: null, status: null, widget: null, title: null, editorText: null }
+    let approval: ExtensionApprovalView | null = null
+    if (payload.approval !== undefined && payload.approval !== null) {
+      if (method !== 'confirm') return null
+      approval = parseApprovalView(payload.approval)
+      if (approval === null) return null
+    }
+
+    return {
+      method,
+      id,
+      dialog: { id, method, title, options, message, placeholder, prefill, timeoutMs, approval },
+      notify: null,
+      status: null,
+      widget: null,
+      title: null,
+      editorText: null
+    }
   }
 
   if (method === 'notify') {
@@ -291,6 +391,9 @@ function isDialogRequest(value: unknown): value is ExtensionDialogRequest {
   if (value.message !== null && !isBoundedString(value.message, MAX_TEXT_CHARS)) return false
   if (value.placeholder !== null && !isBoundedString(value.placeholder, MAX_TEXT_CHARS)) return false
   if (value.prefill !== null && !isBoundedString(value.prefill, MAX_TEXT_CHARS)) return false
+  if (value.approval !== null) {
+    if (value.method !== 'confirm' || parseApprovalView(value.approval) === null) return false
+  }
   return value.timeoutMs === null || (isCount(value.timeoutMs) && value.timeoutMs > 0)
 }
 
@@ -370,7 +473,7 @@ export function isExtensionUiResult(value: unknown): value is ExtensionUiResult 
     && EXTENSION_UI_ERROR_CODES.includes(code)
 }
 
-/** 只接受三种互斥响应形态之一；字段与 method 的匹配由主进程校验。 */
+/** 只接受四种互斥响应形态之一；字段与 method 的匹配由主进程校验。 */
 export function isExtensionDialogResponseInput(value: unknown): value is ExtensionDialogResponseInput {
   if (!isRecord(value)) return false
   if (value.kind === 'cancelled') return Object.keys(value).length === 1
@@ -381,6 +484,11 @@ export function isExtensionDialogResponseInput(value: unknown): value is Extensi
   }
   if (value.kind === 'confirm') {
     return Object.keys(value).length === 2 && typeof value.confirmed === 'boolean'
+  }
+  if (value.kind === 'revise') {
+    return Object.keys(value).length === 2
+      && isBoundedString(value.feedback, MAX_TEXT_CHARS)
+      && value.feedback.trim() !== ''
   }
   return false
 }

@@ -2,11 +2,12 @@
 import { randomUUID } from 'node:crypto'
 import type { ExtensionUIContext, ExtensionUIDialogOptions } from '@earendil-works/pi-coding-agent'
 import { EXTENSION_CONFIRM_MESSAGE_MAX_CHARS, projectExtensionUiRequest } from '../shared/extension-ui-api'
-import type { ExtensionDialogResponseInput } from '../shared/extension-ui-api'
+import type { ExtensionApprovalView, ExtensionDialogResponseInput } from '../shared/extension-ui-api'
 
 interface PendingDialog {
   readonly method: 'select' | 'confirm' | 'input' | 'editor'
   readonly choices: ReadonlyMap<string, string> | null
+  readonly allowRevise: boolean
   readonly settle: (response: ExtensionDialogResponseInput) => void
 }
 export interface ExtensionUiBridgeOptions {
@@ -26,6 +27,13 @@ function displayText(text: string): string {
   return text.replace(/\u001b\[[0-9;]*m/g, '').slice(0, MAX_DISPLAY_CHARS)
 }
 
+/** 宿主侧结构化审批结果：与取消、拒绝分开表达，便于工具直接把用户意见回传模型。 */
+export type DesktopApprovalOutcome =
+  | { readonly kind: 'approved' }
+  | { readonly kind: 'revise'; readonly feedback: string }
+  | { readonly kind: 'rejected' }
+  | { readonly kind: 'cancelled' }
+
 /** 宿主侧能力扩展，不修改 SDK 类型；两版 SDK 的 UI 包装均保留可枚举字段。 */
 interface DesktopExtensionUi extends ExtensionUIContext {
   readonly piDeskConfirmCapabilities: () => {
@@ -33,6 +41,12 @@ interface DesktopExtensionUi extends ExtensionUIContext {
     readonly fullText: true
     readonly maxMessageChars: number
   } | null
+  /** 结构化停靠确认卡入口：沿用 confirm 完整正文通道，同时支持带意见退回。 */
+  readonly piDeskRequestApproval: (request: {
+    readonly title: string
+    readonly message: string
+    readonly approval: ExtensionApprovalView
+  }, opts?: ExtensionUIDialogOptions) => Promise<DesktopApprovalOutcome>
 }
 
 export class ExtensionUiBridge {
@@ -52,6 +66,25 @@ export class ExtensionUiBridge {
       piDeskConfirmCapabilities: () => this.active && !this.suspended
         ? { version: 1, fullText: true, maxMessageChars: EXTENSION_CONFIRM_MESSAGE_MAX_CHARS }
         : null,
+      piDeskRequestApproval: async (request, opts) => {
+        if (typeof request?.message !== 'string' || request.message.length > EXTENSION_CONFIRM_MESSAGE_MAX_CHARS) {
+          throw this.unavailable('确认正文超过完整展示上限，未截断放行。')
+        }
+        if (typeof request.approval !== 'object' || request.approval === null
+          || typeof request.approval.allowRevise !== 'boolean') {
+          throw this.unavailable('审批载荷无效，未截断放行。')
+        }
+        const response = await this.dialog(
+          'confirm',
+          { title: displayText(request.title), message: request.message, approval: request.approval },
+          opts,
+          null,
+          request.approval.allowRevise
+        )
+        if (response.kind === 'confirm') return response.confirmed ? { kind: 'approved' } : { kind: 'rejected' }
+        if (response.kind === 'revise') return { kind: 'revise', feedback: response.feedback }
+        return { kind: 'cancelled' }
+      },
       select: async (title, choices, opts) => {
         const values = new Map(choices.map(value => [displayText(value), value]))
         if (values.size !== choices.length) throw this.unavailable('选项清洗后身份不唯一，无法安全显示。')
@@ -116,6 +149,7 @@ export class ExtensionUiBridge {
     const dialog = this.pending.get(dialogId)
     if (dialog === undefined) return false
     if (response.kind === 'confirm' && dialog.method !== 'confirm') return false
+    if (response.kind === 'revise' && (dialog.method !== 'confirm' || !dialog.allowRevise || response.feedback.trim() === '')) return false
     if (response.kind === 'value' && (dialog.method === 'confirm'
       || (dialog.choices !== null && !dialog.choices.has(response.value)))) return false
     dialog.settle(response)
@@ -157,7 +191,7 @@ export class ExtensionUiBridge {
   /** 安装 signal、计时与等待记录后才发送，已中止或关闭的交互绝不再挂起。 */
   private dialog(
     method: PendingDialog['method'], payload: Record<string, unknown>, opts?: ExtensionUIDialogOptions,
-    choices: ReadonlyMap<string, string> | null = null
+    choices: ReadonlyMap<string, string> | null = null, allowRevise = false
   ): Promise<ExtensionDialogResponseInput> {
     if (!this.active || this.suspended || opts?.signal?.aborted) return Promise.resolve({ kind: 'cancelled' })
     if (this.pending.size >= MAX_DIALOGS) return Promise.reject(this.unavailable('扩展交互数量超过上限。'))
@@ -182,7 +216,7 @@ export class ExtensionUiBridge {
         this.options.onWaitingChanged()
         resolvePromise(response)
       }
-      this.pending.set(id, { method, choices, settle })
+      this.pending.set(id, { method, choices, allowRevise, settle })
       opts?.signal?.addEventListener('abort', onAbort, { once: true })
       if (timeout !== undefined) timer = setTimeout(onAbort, timeout)
       this.options.onWaitingChanged()

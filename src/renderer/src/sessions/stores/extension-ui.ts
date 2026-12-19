@@ -7,7 +7,7 @@
  * 实例换代时重置。分片寿命跟随运行实例，实例从运行状态列表消失时丢弃。
  */
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { WatchStopHandle } from 'vue'
 import type {
   ExtensionDialogRequest,
@@ -55,12 +55,21 @@ export const useExtensionUiStore = defineStore('extension-ui', () => {
   const widgets = ref<ExtensionUiSnapshot['state']['widgets']>([])
   const editorText = ref<string | null>(null)
   const invalidCount = ref(0)
-  /**
-   * 被收起的队首 dialog id：收起只隐藏弹窗，不提交响应，Pi 侧仍在等待；
-   * 队首变化或队列清空时自动作废，避免恢复到已结束的请求。
-   */
+  /** 被收起的队首 dialog id：收起只隐藏弹窗，不提交响应，Pi 侧仍在等待；队首变化或队列清空时自动作废。 */
   const minimizedDialogId = ref<string | null>(null)
+  /** 输入坞提交被停靠确认卡拦截时递增，触发卡片轻抖与提示，不改变协议状态。 */
+  const guardPulseSeq = ref(0)
   const respondState = ref<RespondState>({ phase: 'idle' })
+  /** 队首停靠确认卡；非 null 时由输入坞上方停靠卡承接，居中弹窗让位。 */
+  const dockApprovalDialog = computed<ExtensionDialogRequest | null>(() => {
+    const first = dialogs.value[0] ?? null
+    return first !== null && first.approval !== null ? first : null
+  })
+  /** 队首模态对话；与停靠确认卡严格互斥，共用同一条 FIFO 队列。 */
+  const modalDialog = computed<ExtensionDialogRequest | null>(() => {
+    const first = dialogs.value[0] ?? null
+    return first !== null && first.approval === null ? first : null
+  })
   /** 已被页面消费的编辑器填充文本；PromptComposer 消费后调用 markEditorTextConsumed。 */
   let editorTextSeq = 0
   const editorTextVersion = ref(0)
@@ -224,6 +233,13 @@ export const useExtensionUiStore = defineStore('extension-ui', () => {
     minimizedDialogId.value = null
   }
 
+  /** 触发停靠确认卡的拦截反馈：用于输入坞试图在待确认态发送新消息时提醒用户。 */
+  function triggerApprovalGuard(): void {
+    if (dockApprovalDialog.value === null) return
+    if (minimizedDialogId.value === dockApprovalDialog.value.id) return
+    guardPulseSeq.value += 1
+  }
+
   /** 提交 dialog 响应；只有 sending 之外的空闲状态才发起，目标固定为已应用的来源实例。 */
   async function respond(dialogId: string, response: ExtensionDialogResponseInput): Promise<void> {
     if (respondState.value.phase === 'sending') return
@@ -331,6 +347,9 @@ export const useExtensionUiStore = defineStore('extension-ui', () => {
     runId,
     runtimeId,
     dialogs,
+    dockApprovalDialog,
+    modalDialog,
+    guardPulseSeq,
     notifications,
     statuses,
     widgets,
@@ -344,6 +363,7 @@ export const useExtensionUiStore = defineStore('extension-ui', () => {
     respond,
     minimizeDialog,
     restoreDialog,
+    triggerApprovalGuard,
     clearRespondError,
     dismissNotification,
     markEditorTextConsumed

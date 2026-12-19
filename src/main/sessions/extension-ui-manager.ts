@@ -4,10 +4,12 @@
  * 只消费已分类的 `extension_ui_request` 记录与页面提交的 dialog 响应，按代际持有状态并广播快照；
  * 不持有进程，不解析其他记录族，dialog 响应写回由持有者负责（SDK 宿主的 `respondDialog`）。
  * 随会话代际退出或切换清空，不持久化。`setTitle` 无桌面等价物，只计数不展示。
- * 普通展示文本先剥 ANSI 再截断；确认正文例外，必须在协议上限内原样保留，
+ * 普通展示文本先剥 ANSI 再截断；确认正文与 `approval` 结构化字段例外，仅剥 ANSI、在协议上限内原样保留，
  * 页面按纯文本插值并滚动展示，不能批准一份已经截断或改写的审批正文。
+ * `respond()` 在出队前校验 `select` 候选与 `revise` 退回条件，避免镜像先出队而宿主拒绝。
  */
 import type {
+  ExtensionApprovalView,
   ExtensionDialogRequest,
   ExtensionDialogResponseInput,
   ExtensionNotifyEntry,
@@ -40,6 +42,7 @@ interface MutableDialog {
   readonly placeholder: string | null
   readonly prefill: string | null
   readonly timeoutMs: number | null
+  readonly approval: ExtensionApprovalView | null
 }
 
 interface ExtensionUiCallbacks {
@@ -58,7 +61,32 @@ function sanitizeText(text: string): string {
   return truncate(text.replace(ANSI_ESCAPE, ''), MAX_TEXT_CHARS)
 }
 
-/** 普通字段逐项清洗；confirm 正文及身份字段原样保留，上限由协议投影校验。 */
+/** 清洗审批载荷内的 ANSI 序列，但不截断摘要、清单与命令正文，避免批准与展示不一致。 */
+function stripAnsi(text: string): string {
+  return text.replace(ANSI_ESCAPE, '')
+}
+
+function sanitizeApproval(approval: ExtensionApprovalView): ExtensionApprovalView {
+  return {
+    ...approval,
+    category: stripAnsi(approval.category),
+    summary: stripAnsi(approval.summary),
+    items: approval.items.map((item) => ({
+      ...item,
+      path: stripAnsi(item.path),
+      description: stripAnsi(item.description)
+    })),
+    command: approval.command === null ? null : stripAnsi(approval.command),
+    impact: approval.impact.map((entry) => ({
+      label: stripAnsi(entry.label),
+      value: stripAnsi(entry.value)
+    })),
+    approveLabel: stripAnsi(approval.approveLabel),
+    rejectLabel: stripAnsi(approval.rejectLabel)
+  }
+}
+
+/** 普通字段逐项清洗；confirm 正文、停靠审批正文及身份字段原样保留，上限由协议投影校验。 */
 function sanitizeDialog(dialog: ExtensionDialogRequest): ExtensionDialogRequest {
   return {
     ...dialog,
@@ -67,7 +95,8 @@ function sanitizeDialog(dialog: ExtensionDialogRequest): ExtensionDialogRequest 
     message: dialog.method === 'confirm' ? dialog.message
       : dialog.message === null ? null : sanitizeText(dialog.message),
     placeholder: dialog.placeholder === null ? null : sanitizeText(dialog.placeholder),
-    prefill: dialog.prefill === null ? null : sanitizeText(dialog.prefill)
+    prefill: dialog.prefill === null ? null : sanitizeText(dialog.prefill),
+    approval: dialog.approval === null ? null : sanitizeApproval(dialog.approval)
   }
 }
 
@@ -214,8 +243,19 @@ export class ExtensionUiManager {
     if (response.kind === 'value' && !acceptsValue) {
       return { ok: false, message: '该对话不接受文本值。' }
     }
+    if (response.kind === 'value' && dialog.method === 'select' && !dialog.options.includes(response.value)) {
+      return { ok: false, message: '选项不在当前候选内。' }
+    }
     if (response.kind === 'confirm' && dialog.method !== 'confirm') {
       return { ok: false, message: '只有确认对话接受确认响应。' }
+    }
+    if (response.kind === 'revise') {
+      if (dialog.method !== 'confirm' || dialog.approval?.allowRevise !== true) {
+        return { ok: false, message: '该对话不支持带意见退回。' }
+      }
+      if (response.feedback.trim() === '') {
+        return { ok: false, message: '退回时请填写修改意见。' }
+      }
     }
 
     let wire: Record<string, unknown>
@@ -223,6 +263,9 @@ export class ExtensionUiManager {
       wire = { type: 'extension_ui_response', id: dialog.id, cancelled: true }
     } else if (response.kind === 'confirm') {
       wire = { type: 'extension_ui_response', id: dialog.id, confirmed: response.confirmed }
+    } else if (response.kind === 'revise') {
+      // 仅在宿主内部 ExtensionUiBridge 消费，不会透传给外部 RPC 客户端。
+      wire = { type: 'extension_ui_response', id: dialog.id, revised: true, feedback: response.feedback }
     } else {
       wire = { type: 'extension_ui_response', id: dialog.id, value: response.value }
     }
