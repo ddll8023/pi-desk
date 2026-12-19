@@ -66,7 +66,7 @@
 | CLI & Automation | Orca CLI 操作工作树和界面；Computer Use 操作可见桌面界面。CLI 产品入口不等于任意 Agent 都有无限系统权限 |
 | Mobile | 查看多个主机的工作区与 Agent；Chat UI 或终端、文件树、回复和附件、快捷命令、源代码管理、账号与用量；并非完整移动 IDE |
 | Notifications & Inbox | 完成／待输入通知、未读状态、活动入口；手机可接收推送 |
-| Settings / Privacy & Telemetry | 工作区与快捷键配置、遥测说明及退出选项；本次没有审计遥测实现或传输内容 |
+| Settings / Privacy & Telemetry | 工作区与快捷键配置、遥测说明及退出选项；外观设置可启用状态栏 Resource Manager（状态栏项），显示 CPU／内存与会话，含 daemon 控制与工作区磁盘扫描。本次没有审计遥测实现或传输内容 |
 
 ### 工作树与手机的关键边界
 
@@ -97,6 +97,7 @@
 | 手机继续对话 | 远程查看进展并回复 | pi-desk 是局域网 HTTP 直连的网页，桌面开启后自动显示二维码，手机扫码自动连接并访问全部已登记项目，提供聊天及问题回应；Orca 是 iOS/Android Companion，包含多主机、终端、Git、账号和 Relay 路径 |
 | 差异审阅 | 都能看到变更与行差异 | pi-desk 有 `GitDiffView`，但没有内置行级评论归集与批量发回 Agent 的闭环；Orca 的 Annotate AI Diff 还维护评论及处理状态 |
 | 供应商与用量 | 模型、会话用量及账户额度展示部分重合 | pi-desk 管 Pi Provider 凭据、会话 token／费用，并可复用已有 Codex 登录查询账户额度；Orca 面向多种外部 Agent 的账号及订阅限流，账号覆盖面与认证集成边界不同 |
+| 应用内资源管理器 | 状态栏 Resource Manager：CPU／内存／会话，含 daemon 控制与工作区磁盘扫描；内存口径为 macOS/Linux 求和 RSS、Windows 求和 working set | pi-desk 在设置页提供只读「占用」分节，展示本应用各进程的内存与 CPU 并附整机内存对照；不提供 daemon 控制、终端管理或磁盘扫描，也不常驻状态栏 |
 | 浏览器与设计上下文 | 网页元素选取、结构与样式、截图反馈给 Agent | pi-desk 在固定网页画面上悬浮编辑点框意见，可选择附带有限 HTML 与计算样式，加入同项目指定对话草稿而不自动发送；不提供 Orca 文档所述的局部裁图与源码位置。见[工作区批注][p-workspace] |
 
 ### 对方独有
@@ -126,6 +127,7 @@ pi-desk 曾提供声明式生成式界面（含文档版本、节点补丁与参
 | 浏览器元素到 Agent 上下文 | 高 | 现有受限 webview 支持复制元素摘要与标注图片，可作为人工提供上下文的来源；不将直接接入 Agent、源码定位或局部裁图视为已有能力 |
 | 终端链接动作气泡与路由偏好 | 已落地 | 借鉴 Orca 动作气泡（内置浏览器 / 系统默认浏览器 / 复制链接）与偏好分流，依托现有 `openBrowserTab` 与 `openExternalUrl` 实现光标处菜单选择与修饰键快捷直达 |
 | 文件树排除规则与设置管理 | 已落地 | 借鉴文件树条目排除与工作区配置管理，通过独立设置分节（`FileSettingsSection`）、右键快捷隐藏与顶部眼睛开关实现纯前端即时过滤响应 |
+| 应用内资源管理器（进程与内存占用） | 已落地 | 借鉴信息架构与口径标注（按归属方区分本应用合计与整机内存）；用 Electron `app.getAppMetrics` 覆盖主进程与其直接子进程，已登记的外部 Node 子进程经平台命令补充，实现设置页「占用」分节；只读、仅在页面可见时轮询，不借 daemon 控制、磁盘扫描与插件面板 |
 | 先明确手机能力白名单，再考虑扩大入口 | 高 | 现有设备身份校验与受限会话接口已提供边界，可在当前契约上说明支持范围，无新增依赖；当前为局域网扫码直连，内置公网 Relay、多主机和移动原生客户端不在该评级内 |
 
 不照搬的结论：不把工作树说成沙箱，不把所有 CLI Agent 说成具有相同原生集成，不为“对齐 Orca”直接增加公网服务或第三方账号体系。
@@ -135,6 +137,7 @@ pi-desk 曾提供声明式生成式界面（含文档版本、节点补丁与参
 ### 对方官方资料
 
 - [产品介绍][o-intro]、[README 功能入口][o-readme]、[官方导航][o-nav]：定位和能力分组。
+- Resource Manager 设置说明与内存口径：官方[设置文档][o-settings-doc]、[PR #10821][o-resource-manager-accounting]、[PR #44345][o-resource-manager-owner]、[PR #1415][o-resource-manager-status]；核实于 2026-12-19，仅取得文字描述，未取得实机界面截图。
 - [工作树][o-worktrees]：生命周期、共享路径、后台创建与任务关联。
 - [移动端][o-mobile]：配对、Relay、终端、Git 和桌面真源。
 - [Design Mode][o-design]、[Annotate AI Diff][o-annotate]：页面上下文与审阅闭环。
@@ -165,6 +168,10 @@ pi-desk 曾提供声明式生成式界面（含文档版本、节点补丁与参
 [o-meta]: https://api.github.com/repos/stablyai/orca
 [o-release]: https://api.github.com/repos/stablyai/orca/releases/latest
 [o-shots]: https://github.com/stablyai/orca/tree/main/docs/assets
+[o-settings-doc]: https://orca.dev/docs/settings
+[o-resource-manager-accounting]: https://github.com/stablyai/orca/pull/10821
+[o-resource-manager-owner]: https://github.com/stablyai/orca/pull/44345
+[o-resource-manager-status]: https://github.com/stablyai/orca/pull/1415
 [p-files]: ../modules/files-editor.md
 [p-terminal]: ../modules/terminal-commands.md
 [p-git]: ../modules/git.md

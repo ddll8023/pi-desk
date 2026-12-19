@@ -1,4 +1,4 @@
-/** 主进程终端客户端：仅显式创建允许启动，状态读取不启动；ACK 合并为单向累计通知，停止不触发重连。 */
+/** 主进程终端客户端：仅显式创建允许启动，状态读取不启动；ACK 合并为单向累计通知，停止不触发重连；确认存活的守护进程登记到占用登记表，仅在确认退出后注销。 */
 import { spawn } from 'node:child_process'
 import type { ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -18,6 +18,7 @@ import type { TerminalDataEvent, TerminalExitEvent } from '../../shared/terminal
 import { terminateProcessTree } from '../../shared-process/process-tree-termination'
 import { isProcessAlive, listOtherVersionDaemons, readEntryBuildId, readPidFile, readTokenFile, removeOwnedFile, resolveDaemonPaths } from '../../terminal-daemon/endpoint'
 import type { TerminalDaemonPaths } from '../../terminal-daemon/endpoint'
+import { registerProcess, unregisterProcess } from '../process-usage/process-registry'
 
 const CONNECT_TIMEOUT_MS = 15_000
 const CONNECT_RETRY_MS = 120
@@ -82,7 +83,10 @@ export class TerminalDaemonClient {
   get info(): TerminalDaemonConnection | null { return this.connection }
   get hasLiveProcess(): boolean {
     const record = readPidFile(this.paths.pidFile)
-    return record !== null && isProcessAlive(record.pid)
+    if (record === null || !isProcessAlive(record.pid)) return false
+    // 应用重启后守护进程可能先于连接存活（尚未打开终端页），确认存活时同步登记。
+    registerProcess(record.pid, 'terminal-daemon')
+    return true
   }
   staleDaemon(): { readonly pid: number; readonly protocolVersion: number } | null {
     for (const record of listOtherVersionDaemons(this.paths.runtimeDir, TERMINAL_DAEMON_PROTOCOL_VERSION)) {
@@ -230,6 +234,7 @@ export class TerminalDaemonClient {
       protocolVersion: data.protocolVersion, pid: data.pid, startedAt: data.startedAt,
       buildId: typeof data.buildId === 'string' && data.buildId !== '' ? data.buildId : null
     }
+    registerProcess(data.pid, 'terminal-daemon')
     this.refreshBuildStale(data.pid)
     if (this.buildStale !== null && this.shouldReplaceOutdatedBuild()) {
       await this.retireOutdatedProcess(data.pid)
@@ -251,6 +256,7 @@ export class TerminalDaemonClient {
     this.connection = null
     this.teardown()
     await this.waitForExit(pid)
+    unregisterProcess(pid)
   }
 
   /**
@@ -377,6 +383,9 @@ export class TerminalDaemonClient {
   }
   private teardown(): void {
     const wasConnected = this.connection !== null
+    const pid = this.connection?.pid
+    // 连接断开不表示守护进程已退出：进程仍存活时保留登记，只在确认退出后注销。
+    if (pid !== undefined && !isProcessAlive(pid)) unregisterProcess(pid)
     const socket = this.socket
     this.socket = null
     this.connection = null

@@ -32,6 +32,7 @@ import { getPiAgentDir, getPiProcessEnvironment, getSharedPiAgentDir } from '../
 import { getSessionRoot } from './session-store'
 import { agentResourcesDirectory } from '../../shared-process/agent-resources'
 import { HOST_TIMING_LOG_ENV } from '../../sdk-host/host-timing'
+import { registerProcess, unregisterProcess } from '../process-usage/process-registry'
 import { managedMemoryConfiguration } from '../../shared-process/memory-runtime'
 import type { MemoryConfigurationProvider } from '../../shared-process/memory-runtime'
 import { validatePromptInput } from './prompt-input'
@@ -980,6 +981,7 @@ export class SdkHostManager {
         ready: false, established: false, exited: false,
         intentionalExit: false, closing: false, closePromise: null
       }
+      registerProcess(child.pid, 'sdk-host', `宿主 #${this.options.runId}`)
       const current = record
       this.active = current
       this.sessionSnapshot = emptySdkSessionStatus()
@@ -1343,6 +1345,7 @@ export class SdkHostManager {
   private handleExit(record: HostRecord): void {
     if (record.exited) return
     record.exited = true
+    unregisterProcess(record.child.pid)
     this.failPending(record, new SdkHostError('HOST_EXITED', 'SDK 宿主已退出。'))
     record.resolveExit()
     if (this.active !== record) return

@@ -16,6 +16,7 @@ import { getPiProcessEnvironment } from '../shared/pi-paths'
 import { terminateProcessTree } from '../../shared-process/process-tree-termination'
 import { AUTH_HELPER_MAX_RECORD_CHARS, isAuthHelperFrame } from '../../auth-helper/protocol'
 import type { AuthHelperFrame, AuthHelperRequest } from '../../auth-helper/protocol'
+import { registerProcess, unregisterProcess } from '../process-usage/process-registry'
 
 /** 关闭 stdin 后等待辅助进程自行退出的期限。 */
 const STOP_GRACE_MS = 3_000
@@ -81,6 +82,7 @@ export class AuthHelperProcess {
       detached: true,
       windowsHide: true
     })
+    registerProcess(child.pid, 'auth-helper')
     const helper = new AuthHelperProcess(child, handlers)
     helper.attach()
     return helper
@@ -152,6 +154,7 @@ export class AuthHelperProcess {
     })
     this.child.once('close', (code: number | null, signal: NodeJS.Signals | null) => {
       this.exited = true
+      unregisterProcess(this.child.pid)
       this.lastExit = { code, signal }
       this.handlers.onExit(this.lastExit)
     })

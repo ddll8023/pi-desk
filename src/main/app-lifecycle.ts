@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path'
 import { applyLoginShellPath } from './shared/shell-path'
 import { configurePiAgentDirectories } from './shared/pi-paths'
 import { registerNetworkProxyHandlers } from './network/ipc'
+import { registerProcessUsageHandlers } from './process-usage/ipc'
 import { alignProjectIdentities } from './config/project-identity-migration'
 import { registerAgentHomeHandlers } from './agent-home/ipc'
 import { runSharedImport } from './agent-home/shared-import'
@@ -218,6 +219,7 @@ export async function startApplication(): Promise<void> {
   registerAgentHomeHandlers(pageUrl)
   registerPluginHandlers(pageUrl)
   registerNetworkProxyHandlers(pageUrl)
+  registerProcessUsageHandlers(pageUrl)
 
   // 停用集合只在启动期读取一次：主进程无法注销已注册通道，启停需重启才完全生效。
   registerBuiltinPlugins(pageUrl, new Set(await configStore.readDisabledPlugins()))

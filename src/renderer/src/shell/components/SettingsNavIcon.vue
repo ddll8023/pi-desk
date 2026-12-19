@@ -60,6 +60,11 @@ defineProps<{ readonly name: SettingsIconName }>()
       <path d="M8 16H3v5" />
     </template>
 
+    <template v-else-if="name === 'gauge'">
+      <path d="m12 14 4-4" />
+      <path d="M3.34 19a10 10 0 1 1 17.32 0" />
+    </template>
+
     <!-- 名字集合由 SettingsIconName 约束：漏加分支时不留兜底，让缺失而不显示，避免静默画错图标。 -->
     <template v-else />
   </svg>

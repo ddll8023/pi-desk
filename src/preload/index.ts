@@ -9,7 +9,7 @@
  * `updates`（版本检查与更新）、`trust`（Project Trust）、`extension-ui`（扩展交互状态与弹窗响应）、
  * `lan-remote`（局域网访问控制与设备授权）、`browser`（受限网页截图、元素选择与取消）、`memory`（用户级全局记忆）、
  * `plugins`（能力插件清单与启停）、`usage-stats`（会话用量统计）、
- * `agent-home`（桌面自有 Pi agent 目录与首启导入）、`network`（网络代理设置与连接测试）。
+ * `process-usage`（应用进程与内存占用）、`agent-home`（桌面自有 Pi agent 目录与首启导入）、`network`（网络代理设置与连接测试）。
  *
  * 不暴露 Electron 模块本身、任意 channel 或未收敛的系统能力；沙箱不能 require 拆分模块，构建侧保持单产物。
  */
@@ -40,6 +40,7 @@ import type { GitCleanupApi } from '../shared/git-cleanup-api'
 import type { LanRemoteApi } from '../shared/lan-remote-api'
 import type { MemoryApi } from '../shared/memory-api'
 import type { UsageStatsApi } from '../shared/usage-stats-api'
+import type { ProcessUsageApi } from '../shared/process-usage-api'
 import type { AgentHomeApi } from '../shared/agent-home-api'
 import type { NetworkApi } from '../shared/network-api'
 import type { PluginApi } from '../shared/plugin-api'
@@ -60,12 +61,13 @@ import { updatesApi } from './updates'
 import { lanRemoteApi } from './lan-remote'
 import { memoryApi } from './memory'
 import { usageStatsApi } from './usage-stats'
+import { processUsageApi } from './process-usage'
 import { agentHomeApi } from './agent-home'
 import { networkApi } from './network'
 import { pluginsApi } from './plugins'
 
 /** 合并后的桥接对象：各域键互不重叠，平铺后仍是页面看到的同一份 `DesktopApi` 契约。 */
-const desktop: BrowserCaptureApi & DesktopApi & DropApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & AgentHomeApi & NetworkApi & PluginApi & AgySessionApi = {
+const desktop: BrowserCaptureApi & DesktopApi & DropApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & ProcessUsageApi & AgentHomeApi & NetworkApi & PluginApi & AgySessionApi = {
   ...desktopApi,
   ...dropApi,
   ...browserApi,
@@ -84,6 +86,7 @@ const desktop: BrowserCaptureApi & DesktopApi & DropApi & RuntimeApi & ProjectAp
   ...lanRemoteApi,
   ...memoryApi,
   ...usageStatsApi,
+  ...processUsageApi,
   ...agentHomeApi,
   ...networkApi,
   ...pluginsApi,

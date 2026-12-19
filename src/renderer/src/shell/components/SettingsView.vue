@@ -26,6 +26,7 @@ import SettingsNavIcon from './SettingsNavIcon.vue'
 import PluginListPane from './PluginListPane.vue'
 import PluginConfigPane from './PluginConfigPane.vue'
 import VersionUpdateSection from '../../updates/components/VersionUpdateSection.vue'
+import ProcessUsageSection from '../../process-usage/components/ProcessUsageSection.vue'
 
 const preferencesStore = usePreferencesStore()
 const settingsStore = useSettingsStore()
@@ -242,7 +243,7 @@ watch(
         class="settings-page-content"
         :class="{
           'settings-page-content--appearance': activeSection === 'appearance',
-          'settings-page-content--reading': activeSection !== 'model' && activeSection !== 'resources'
+          'settings-page-content--reading': activeSection !== 'model' && activeSection !== 'resources' && activeSection !== 'process-usage'
         }"
       >
         <template v-if="activeSection === 'appearance'">
@@ -304,6 +305,7 @@ watch(
         <ModelSettingsView v-else-if="activeSection === 'model'" />
         <ResourceView v-else-if="activeSection === 'resources'" />
         <NetworkProxySection v-else-if="activeSection === 'network'" />
+        <ProcessUsageSection v-else-if="activeSection === 'process-usage'" />
 
         <VersionUpdateSection v-else />
       </div>
