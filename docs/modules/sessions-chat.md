@@ -79,7 +79,7 @@
 | `src/renderer/src/sessions/stores/session-view.ts` | 会话输入、阅读与展开状态，按标签保存待发送快照（含显式首发选择）、核对同步并保留未确认输入，原位新草稿的独立留底、以及图片与绑定标注的移交、还原与回收 |
 | `src/renderer/src/sessions/stores/session-branch.ts` | 会话多分支历史归档、按轮分支状态与索引切换 |
 | `src/renderer/src/sessions/stores/chat-navigation.ts` | 对话内跳转登记：按会话键发布轮次入口与当前轮，转交顶部栏消息定位意图 |
-| `src/renderer/src/sessions/stores/extension-ui.ts` | 运行目标的扩展对话、通知、widget 展示副本 |
+| `src/renderer/src/sessions/stores/extension-ui.ts` | 运行目标的扩展对话、通知、widget 展示副本；通知条由渲染层管理展示生命周期：info/warning 延时自动关闭，已关闭与跨会话同签名通知不重复展示，error 保留到手动关闭 |
 | `src/renderer/src/sessions/stores/background-tasks.ts` | 后台任务按运行实例分片的展示副本：订阅宿主快照、只交当前实例的条目、停止与输出读取，失败原因如实保留 |
 | `src/renderer/src/sessions/services/session.ts` | 会话请求桥接 |
 | `src/renderer/src/sessions/services/session-runs.ts` | 运行清单与生命周期桥接 |

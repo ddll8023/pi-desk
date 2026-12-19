@@ -1,4 +1,4 @@
-<!-- Extension notify 通知条：展示最近的通知（info/warning/error），可关闭；纯文本插值。 -->
+<!-- Extension notify 通知条：渲染 store 过滤后的可见通知（info/warning/error），纯文本插值；关闭与自动关闭计时由 store 管理，组件只提供手动关闭入口。 -->
 <script setup lang="ts">
 import { useExtensionUiStore } from '../stores/extension-ui'
 import AppButton from '../../ui/AppButton.vue'
