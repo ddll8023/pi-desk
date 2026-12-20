@@ -1,4 +1,4 @@
-<!-- 工具卡：折叠时以单行三段式呈现分类徽章、真实工具名、语境化参数与状态耗时胶囊（过程流内可通过可选 `inlineMeta` 在状态胶囊左侧同行展示本次调用用量与缓存命中）；
+<!-- 工具卡：独立渲染时以单行三段式呈现分类徽章、真实工具名、语境化参数与状态耗时胶囊；在工作过程流（.turn-process-body）内退为无框画布时间线步骤行，仅主动展开时浮出单层轻浮纸片详情。
      展开先看有界结果卡片、文件Diff与请求说明，原始参数与结果在底部抽屉按需展开；摘要缺失时退回文本，不猜计数。
      推断Diff和截断片段明确标记；开合只上报userExpand，滚动与历史续读继续由原有链路负责。 -->
 <script setup lang="ts">
@@ -368,7 +368,7 @@ function copyLabel(target: CopyTarget): string {
 </script>
 
 <template>
-  <details v-if="execution" :open="expanded" class="tool-card" :class="{ 'is-running': isRunning }">
+  <details v-if="execution" :open="expanded" class="tool-card" :class="{ 'is-running': isRunning, 'is-failed': isFailure }">
     <summary @click.prevent="toggleExpanded">
       <span class="disclosure" aria-hidden="true"></span>
       <div class="tool-summary-row">

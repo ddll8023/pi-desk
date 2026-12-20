@@ -879,109 +879,275 @@
     gap: 0.375rem;
     width: 100%;
   }
-/* 工作过程默认为单行活动摘要，细节展开后再呈现，不与正文争夺视觉主次。 */
+/* 工作过程（无框画布流）：直接落在沉陷画布上，对齐右侧会话快照面板。 */
 .turn-process-drawer {
     display: flex;
     min-width: 0;
     flex-direction: column;
     width: 100%;
+    gap: 2px;
     border: 0;
-    border-radius: var(--radius-desk-md);
     background: transparent;
   }
 .turn-process-header {
     position: relative;
-    display: flex;
-    min-height: 36px;
+    overflow: hidden;
+    display: inline-flex;
+    align-self: flex-start;
+    max-width: 100%;
+    min-height: 32px;
     align-items: center;
-    gap: 8px;
-    padding: 8px 12px;
-    width: 100%;
-    border: 1px solid var(--color-desk-line);
-    border-radius: inherit;
+    gap: 9px;
+    padding: 5px 12px 5px 8px;
+    margin-left: -8px;
+    border: 0;
+    border-radius: var(--radius-desk-md);
     background: transparent;
     color: var(--color-desk-muted);
-    font-size: var(--text-xs);
+    font-size: var(--text-md);
     cursor: pointer;
     user-select: none;
     text-align: left;
-    transition: background-color var(--default-transition-duration) ease;
+    transition: background-color 160ms var(--motion-ease-entrance), color 160ms var(--motion-ease-entrance), transform 120ms var(--motion-ease-entrance);
   }
 .turn-process-header:hover {
-    background: var(--color-desk-surface-subtle);
+    background: color-mix(in srgb, var(--color-desk-ink) 4.5%, transparent);
     color: var(--color-desk-ink);
   }
-.turn-process-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    color: var(--color-desk-accent);
+.turn-process-header:active {
+    transform: scale(0.99);
   }
 .turn-process-title {
     min-width: 0;
     flex-shrink: 0;
     color: var(--color-desk-ink);
-    font-weight: 500;
+    font-weight: 600;
+    letter-spacing: -0.01em;
     white-space: nowrap;
+  }
+.turn-process-sep {
+    width: 3px;
+    height: 3px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-desk-muted) 45%, transparent);
+    flex-shrink: 0;
   }
 /* 折叠态下的实时意图或当前工具参数摘要，单行截断不撑开头部高度。 */
 .turn-process-live-detail {
     min-width: 0;
-    flex: 1;
+    flex: 0 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--color-desk-muted);
     font-size: var(--text-xs);
   }
-.turn-process-stats {
-    margin-left: auto;
+.turn-process-meta {
     flex-shrink: 0;
-    color: var(--color-desk-muted);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
     font-size: var(--text-2xs);
+    color: var(--color-desk-muted);
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-desk-ink) 4.5%, transparent);
     white-space: nowrap;
   }
-.turn-process-hint {
+.turn-process-header.is-running .turn-process-meta {
+    color: var(--color-desk-accent);
+    background: var(--color-desk-accent-soft);
+  }
+/* 运行态头部高光条：仅动画 transform，避免 background-position 逐帧重绘文字。 */
+.turn-process-header.is-running::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 42%;
+    background: linear-gradient(
+      105deg,
+      transparent 0%,
+      color-mix(in srgb, var(--color-desk-accent-hi) 14%, transparent) 50%,
+      transparent 100%
+    );
+    transform: translateX(-120%);
+    animation: proc-row-sweep 2.1s ease-in-out infinite;
+    pointer-events: none;
+  }
+.turn-process-head-chev {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    color: var(--color-desk-muted);
+    opacity: 0.6;
+    transition: transform 220ms var(--motion-ease-entrance), opacity 160ms ease;
+  }
+.turn-process-header:hover .turn-process-head-chev {
+    opacity: 1;
+  }
+.turn-process-header.is-open .turn-process-head-chev {
+    transform: rotate(90deg);
+  }
+/* 呼吸星芒符号（Claude Code 风格，替代普通 spinner；仅使用合成器属性）。 */
+.cc-sparkle {
+    width: 15px;
+    height: 15px;
     flex-shrink: 0;
     color: var(--color-desk-accent);
-    font-size: var(--text-2xs);
-    white-space: nowrap;
+    display: inline-grid;
+    place-items: center;
+    animation: proc-sparkle-breath 1.5s var(--motion-ease-entrance) infinite;
+  }
+.cc-sparkle > svg {
+    width: 15px;
+    height: 15px;
+    animation: proc-sparkle-rotate 4.8s linear infinite;
+  }
+/* 运行态标题强调：保持 ≥ 4.5:1 对比度，仅使用 opacity 呼吸避免重绘文字图层。 */
+.cc-shimmer {
+    color: var(--color-desk-accent-hi);
+    animation: proc-text-pulse 1.9s ease-in-out infinite;
+  }
+@media (forced-colors: active) {
+    .cc-shimmer {
+      color: CanvasText;
+      animation: none;
+    }
+  }
+/* 阶段动词切换时的纵向滚入过渡。 */
+.verb-roll {
+    display: inline-block;
+    animation: proc-verb-roll 320ms var(--motion-ease-entrance) both;
+  }
+/* 完成态弹性对勾描边绘出。 */
+.check-pop {
+    width: 14px;
+    height: 14px;
+    flex-shrink: 0;
+    color: var(--color-desk-success);
+  }
+.check-pop path {
+    stroke-dasharray: 18;
+    stroke-dashoffset: 0;
+  }
+.check-pop.is-pop {
+    animation: proc-icon-pop 380ms cubic-bezier(0.34, 1.38, 0.64, 1) both;
+  }
+.check-pop.is-pop path {
+    stroke-dashoffset: 18;
+    animation: proc-draw-check 340ms 40ms var(--motion-ease-entrance) forwards;
+  }
+/* 实时思考渐隐预览窗（折叠态且最新块为思考时透出，无需先点开）。 */
+.live-thought-window {
+    position: relative;
+    margin: 2px 0 4px 22px;
+    padding: 8px 14px;
+    border-left: 2px solid color-mix(in srgb, var(--color-desk-accent) 55%, transparent);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-desk-accent-soft) 52%, transparent) 0%,
+      transparent 92%
+    );
+    border-radius: 0 var(--radius-desk-sm) var(--radius-desk-sm) 0;
+    overflow: hidden;
+    max-height: 76px;
+    mask-image: linear-gradient(180deg, transparent 0%, black 26%, black 86%, transparent 100%);
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 26%, black 86%, transparent 100%);
+    font-size: var(--text-xs);
+    line-height: 1.6;
+    color: color-mix(in srgb, var(--color-desk-ink) 74%, var(--color-desk-muted));
+    animation: proc-step-in 280ms var(--motion-ease-entrance) both;
+  }
+.live-thought-cursor {
+    display: inline-block;
+    width: 6px;
+    height: 12px;
+    margin-left: 3px;
+    vertical-align: -2px;
+    border-radius: 2px;
+    background: var(--color-desk-accent);
+    animation: proc-cursor-blink 900ms steps(2, start) infinite;
+  }
+/* 展开后的能量光束导轨容器。 */
+.turn-process-body-wrap.rail-v2 {
+    position: relative;
+    margin: 2px 0 0 13px;
+    padding-left: 19px;
+  }
+.turn-process-body-wrap.rail-v2::before {
+    content: '';
+    position: absolute;
+    top: 8px;
+    bottom: 10px;
+    left: 0;
+    width: 1.5px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--color-desk-line-strong) 82%, transparent);
+  }
+.rail-v2-beam {
+    position: absolute;
+    top: 8px;
+    bottom: 10px;
+    left: 0;
+    width: 2px;
+    margin-left: -0.25px;
+    border-radius: 999px;
+    overflow: hidden;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 280ms ease;
+  }
+.rail-v2-beam.is-active {
+    opacity: 1;
+  }
+.rail-v2-beam::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 64px;
+    background: linear-gradient(
+      180deg,
+      transparent 0%,
+      var(--color-desk-accent) 42%,
+      var(--color-desk-accent-hi) 60%,
+      transparent 100%
+    );
+    animation: proc-beam-travel 1.65s cubic-bezier(0.42, 0, 0.58, 1) infinite;
   }
 .turn-process-body {
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: 5px;
-    padding: 10px 0 2px 20px;
+    gap: 3px;
+    padding: 4px 0 2px;
     border-top: 0;
     background: transparent;
   }
-/* 导轨只出现在用户主动展开的真实操作序列中。 */
-.turn-process-body::before {
-    content: '';
-    position: absolute;
-    top: 12px;
-    bottom: 8px;
-    left: 8px;
-    width: 1px;
-    background: color-mix(in srgb, var(--color-desk-line-strong) 70%, transparent);
-  }
-/* 紧凑时间线步骤节点：替代独立占行的顶部用量行，用节点圆点区分思考与运行中态。 */
+/* 紧凑时间线步骤节点：替代独立占行的顶部用量行，用节点圆点区分思考、运行中、成功、失败与未确认态（unknown 保持中性）。 */
 .process-timeline-step {
     position: relative;
     min-width: 0;
+    animation: proc-step-in 320ms var(--motion-ease-entrance) both;
   }
 .process-timeline-step::before {
     content: '';
     position: absolute;
-    left: -15px;
-    top: 13px;
-    width: 7px;
-    height: 7px;
+    left: -22.5px;
+    top: 12px;
+    width: 8px;
+    height: 8px;
     border-radius: 999px;
-    background: var(--color-desk-surface);
+    background: var(--color-desk-canvas-sunken);
     border: 1.5px solid var(--color-desk-line-strong);
+    transition: background-color 220ms ease, border-color 220ms ease, transform 220ms cubic-bezier(0.34, 1.38, 0.64, 1);
+  }
+.process-timeline-step.is-done::before {
+    border-color: var(--color-desk-success);
+    background: var(--color-desk-success);
+  }
+.process-timeline-step.is-failed::before {
+    border-color: var(--color-desk-danger);
+    background: var(--color-desk-danger);
   }
 .process-timeline-step.is-thinking::before {
     border-color: var(--color-desk-accent);
@@ -990,7 +1156,67 @@
 .process-timeline-step.is-running::before {
     border-color: var(--color-desk-accent);
     background: var(--color-desk-accent);
-    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-desk-accent) 20%, transparent);
+    transform: scale(1.18);
+  }
+/* 运行节点外圈脉冲环：独立伪元素走 transform + opacity，避免 box-shadow 逐帧重绘。 */
+.process-timeline-step.is-running::after {
+    content: '';
+    position: absolute;
+    left: -22.5px;
+    top: 12px;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    border: 1.5px solid var(--color-desk-accent);
+    pointer-events: none;
+    animation: proc-node-pulse 1.4s ease-out infinite;
+  }
+@keyframes proc-sparkle-breath {
+    0%, 100% { transform: scale(0.88); opacity: 0.78; }
+    50% { transform: scale(1.16); opacity: 1; }
+  }
+@keyframes proc-sparkle-rotate {
+    0% { transform: rotate(0deg); }
+    25% { transform: rotate(90deg); }
+    50% { transform: rotate(90deg); }
+    75% { transform: rotate(180deg); }
+    100% { transform: rotate(180deg); }
+  }
+@keyframes proc-text-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.72; }
+  }
+@keyframes proc-verb-roll {
+    from { opacity: 0; transform: translateY(6px); filter: blur(1.5px); }
+    to { opacity: 1; transform: translateY(0); filter: blur(0); }
+  }
+@keyframes proc-icon-pop {
+    0% { transform: scale(0.45); opacity: 0; }
+    65% { transform: scale(1.16); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+@keyframes proc-draw-check {
+    to { stroke-dashoffset: 0; }
+  }
+@keyframes proc-beam-travel {
+    0% { transform: translateY(-66px); }
+    100% { transform: translateY(280px); }
+  }
+@keyframes proc-step-in {
+    from { opacity: 0; transform: translateY(6px); filter: blur(1.5px); }
+    to { opacity: 1; transform: translateY(0); filter: blur(0); }
+  }
+@keyframes proc-node-pulse {
+    0% { transform: scale(1); opacity: 0.75; }
+    100% { transform: scale(2.4); opacity: 0; }
+  }
+@keyframes proc-row-sweep {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(340%); }
+  }
+@keyframes proc-cursor-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.15; }
   }
 /* 过程流内单次调用的同行右端微标：保留缓存命中与 token 对比，不额外占用垂直行高。 */
 .chat-inline-usage {
@@ -2501,6 +2727,133 @@
     background: var(--color-desk-accent-soft);
   }
 
+/* 过程流内去框化覆盖：思考块、执行记录组与工具卡统一退为沉陷画布上的单行步骤，仅主动展开时浮出单层轻浮纸片。 */
+.turn-process-body .execution-panel {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+.turn-process-body .execution-panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 8px 2px;
+    margin-left: -8px;
+    border: 0;
+    background: transparent;
+    font-size: var(--text-2xs);
+    color: var(--color-desk-muted);
+  }
+.turn-process-body .execution-panel-title {
+    font-weight: 500;
+    color: var(--color-desk-muted);
+  }
+.turn-process-body .execution-panel > .tool-card,
+.turn-process-body .tool-card {
+    border: 0;
+    border-radius: var(--radius-desk-sm);
+    background: transparent;
+    box-shadow: none;
+  }
+.turn-process-body .execution-panel > .tool-card + .tool-card {
+    border-top: 0;
+  }
+.turn-process-body .tool-card:hover {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+.turn-process-body .tool-card > summary,
+.turn-process-body .execution-panel > .tool-card > summary {
+    position: relative;
+    overflow: hidden;
+    min-height: 30px;
+    padding: 5px 10px 5px 8px;
+    margin-left: -8px;
+    border-radius: var(--radius-desk-sm);
+    background: transparent;
+    transition: background-color 150ms var(--motion-ease-entrance), color 150ms var(--motion-ease-entrance);
+  }
+.turn-process-body .tool-card > summary:hover,
+.turn-process-body .execution-panel > .tool-card > summary:hover {
+    background: color-mix(in srgb, var(--color-desk-ink) 4.4%, transparent);
+  }
+.turn-process-body .tool-card.is-running {
+    box-shadow: none;
+  }
+.turn-process-body .tool-card.is-running > summary {
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-desk-accent-soft) 92%, transparent) 0%,
+      color-mix(in srgb, var(--color-desk-accent-soft) 38%, transparent) 58%,
+      transparent 100%
+    );
+    box-shadow: inset 2px 0 0 0 var(--color-desk-accent);
+  }
+.turn-process-body .tool-card.is-running > summary::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    width: 45%;
+    background: linear-gradient(
+      105deg,
+      transparent 0%,
+      color-mix(in srgb, var(--color-desk-accent-hi) 15%, transparent) 50%,
+      transparent 100%
+    );
+    transform: translateX(-120%);
+    animation: proc-row-sweep 2.1s ease-in-out infinite;
+    pointer-events: none;
+  }
+.turn-process-body .tool-badge,
+.turn-process-body .tool-status-pill {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--color-desk-ink) 4.5%, transparent);
+  }
+.turn-process-body .tool-card.is-failed .tool-status-pill {
+    background: var(--color-desk-danger-soft);
+    color: var(--color-desk-danger);
+  }
+.turn-process-body .tool-card > .tool-card-body,
+.turn-process-body .execution-panel > .tool-card > .tool-card-body {
+    margin: 4px 0 8px 6px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--color-desk-line) 74%, transparent);
+    border-radius: var(--radius-desk-md);
+    background: var(--color-desk-surface);
+    box-shadow: var(--shadow-desk-paper);
+  }
+.turn-process-body .chat-thinking > summary {
+    padding: 5px 10px 5px 8px;
+    margin-left: -8px;
+    border: 0;
+    border-radius: var(--radius-desk-sm);
+    background: transparent;
+  }
+.turn-process-body .chat-thinking > summary:hover {
+    background: color-mix(in srgb, var(--color-desk-ink) 4.4%, transparent);
+    color: var(--color-desk-ink);
+  }
+.turn-process-body .chat-thinking[open] > summary {
+    background: color-mix(in srgb, var(--color-desk-ink) 3.2%, transparent);
+    border-radius: var(--radius-desk-sm);
+  }
+.turn-process-body .chat-thinking-body {
+    margin: 4px 0 8px 6px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--color-desk-line) 74%, transparent);
+    border-radius: var(--radius-desk-md);
+    background: var(--color-desk-surface);
+    box-shadow: var(--shadow-desk-paper);
+  }
+.turn-process-body .chat-thinking-body.is-live {
+    border-color: color-mix(in srgb, var(--color-desk-accent) 45%, var(--color-desk-line));
+  }
+
 /* 用户偏好减少动效：＋ 菜单的进场、错峰、行反馈与开合旋转全部关闭；
      关闭后 Vue 检测不到 animation，过渡会立即完成，不会停在中间态。 */
 @media (prefers-reduced-motion: reduce) {
@@ -2524,6 +2877,35 @@
     }
     .chat-floating-hud-status.is-pulsing .chat-floating-hud-dot {
       animation: none;
+    }
+    .cc-sparkle,
+    .cc-sparkle > svg,
+    .cc-shimmer,
+    .verb-roll,
+    .check-pop.is-pop,
+    .check-pop.is-pop path,
+    .live-thought-window,
+    .live-thought-cursor,
+    .rail-v2-beam::after,
+    .process-timeline-step,
+    .process-timeline-step.is-running::after,
+    .turn-process-header.is-running::after,
+    .turn-process-body .tool-card.is-running > summary::after {
+      animation: none !important;
+    }
+    .cc-shimmer {
+      color: var(--color-desk-ink);
+    }
+    .turn-process-header.is-running::after,
+    .process-timeline-step.is-running::after,
+    .turn-process-body .tool-card.is-running > summary::after {
+      display: none;
+    }
+    .turn-process-header,
+    .turn-process-head-chev,
+    .process-timeline-step::before,
+    .turn-process-body .tool-card > summary {
+      transition: none !important;
     }
   }
 }

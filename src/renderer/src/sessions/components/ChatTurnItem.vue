@@ -1,5 +1,5 @@
 <!-- 一轮对话：用户消息始终可见，回答与压缩记录由会话阅读状态控制展开；耗时和用量仅作次要信息。
-     连续的纯过程消息统一默认收拢为一行工作过程摘要，运行中折叠头实时透出当前阶段与最新思考意图或运行中工具摘要，不铺开工具流水；分组身份固定为首条消息，新增操作不重置手动开合。
+     连续的纯过程消息统一默认收拢为无框画布流工作过程入口：运行态展示呼吸星芒、高对比标题呼吸与头部扫光、动词滚入、折叠态实时思考渐隐预览窗与展开态能量光束导轨；无实时摘要时仅由右侧胶囊显示耗时或统计，完成后默认收起以突出最终回答正文。
      含交付卡片的响应不进过程抽屉：卡片是成果，收进折叠区就变成必须先展开才能点的隐藏项。
      折叠状态不在这里持有：开合由消息列表按会话写入 session-view，本组件只渲染给定状态并发出开合意图，因此定位与状态隔离都在同一处处理。
      卡片的手动展开（思考、工具、技能、压缩摘要）只原样向上转发，滚动位置与跟随仍由消息列表决定。 -->
@@ -7,8 +7,6 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { HistoryChunk } from '../../../../shared/runtime-api'
 import type { HistoryTurnState } from '../stores/runtime'
-import { useRuntimeStore } from '../stores/runtime'
-import { useExtensionUiStore } from '../stores/extension-ui'
 import HistoryLoadSentinel from './HistoryLoadSentinel.vue'
 import type { ChatMessageView, ChatTurnView } from '../chat-view'
 import { formatDuration, useTickingNow } from '../clock'
@@ -17,7 +15,6 @@ import { formatTokens } from '../usage-format'
 import ChatMessageItem from './ChatMessageItem.vue'
 import { useSessionBranchStore } from '../stores/session-branch'
 import TurnBranchSwitcher from './TurnBranchSwitcher.vue'
-import TaskRunningBorder from './TaskRunningBorder.vue'
 
 const props = defineProps<{
   readonly turn: ChatTurnView
@@ -46,12 +43,7 @@ const emit = defineEmits<{
 }>()
 
 const sessionBranchStore = useSessionBranchStore()
-const runtime = useRuntimeStore()
-const extension = useExtensionUiStore()
 const liveStatus = useSessionLiveStatus()
-const waitingForQuestion = computed(() => runtime.conversationKey === props.ownerKey && runtime.view.phase === 'ready'
-  && extension.runId === runtime.foregroundRunId && extension.runtimeId === runtime.view.snapshot.runtimeId
-  && extension.dialogs.length > 0)
 const branchState = computed(() => {
   return sessionBranchStore.getBranchState(props.ownerKey, props.turn.key, props.turn.responses)
 })
@@ -243,12 +235,28 @@ function processLiveDetail(group: ResponseGroup): string | null {
   const count = group.messages.reduce((total, message) => total + message.blocks.filter(block => block.kind === 'toolcall').length, 0)
   return count > 0 ? `已完成 ${count} 项操作` : null
 }
-function runningBorder(group: ResponseGroup): boolean {
-  return props.running === true && props.historyAvailable === true && processActive(group) && !waitingForQuestion.value
+/** 折叠态下提取最新一段非空思考文本末尾，供实时渐隐预览窗展示。 */
+function liveThinkingSnippet(group: ResponseGroup): string | null {
+  if (!processActive(group) || isProcessGroupOpen(group.key)) return null
+  const lastMsg = group.messages.at(-1)
+  const lastBlock = lastMsg?.blocks.at(-1)
+  if (lastBlock?.kind !== 'thinking') return null
+  const cleaned = lastBlock.text.trim()
+  if (cleaned === '') return null
+  return cleaned.length > 260 ? cleaned.slice(-260) : cleaned
 }
 function processGroupStats(messages: readonly ChatMessageView[]): string {
   const count = messages.reduce((total, message) => total + message.blocks.filter(block => block.kind === 'toolcall').length, 0)
   return count > 0 ? `${count} 项操作` : '工作记录'
+}
+function processGroupMeta(group: ResponseGroup): string {
+  if (processActive(group) && props.turn.turn !== null) {
+    return formatDuration(Math.max(0, now.value - props.turn.turn.startedAt))
+  }
+  if (props.turn.turn !== null && props.turn.turn.endedAt !== null) {
+    return formatDuration(Math.max(0, props.turn.turn.endedAt - props.turn.turn.startedAt))
+  }
+  return processGroupStats(group.messages)
 }
 </script>
 
@@ -305,55 +313,67 @@ function processGroupStats(messages: readonly ChatMessageView[]): string {
     <template v-if="expanded">
       <div v-if="hasResponses" class="chat-turn-responses">
         <template v-for="group in responseGroups" :key="group.key">
-          <!-- 单条和连续过程都使用同一个摘要入口，避免只有一条工具时仍直接铺开。 -->
+          <!-- 单条和连续过程都使用无框画布流入口，避免多层盒框争夺正文注意力。 -->
           <div v-if="group.kind === 'process'" class="turn-process-drawer">
             <button
               type="button"
               class="turn-process-header"
+              :class="{ 'is-running': processActive(group), 'is-open': isProcessGroupOpen(group.key) }"
               :aria-expanded="isProcessGroupOpen(group.key)"
               @click="toggleProcessGroup(group.key)"
             >
-              <TaskRunningBorder v-if="runningBorder(group)" :active="true" :radius="8" />
-              <span class="disclosure" :class="{ 'is-open': isProcessGroupOpen(group.key) }" aria-hidden="true"></span>
-              <span v-if="processActive(group)" class="running-wave-bars text-desk-accent" aria-hidden="true">
-                <span></span><span></span><span></span>
-              </span>
-              <span v-else class="turn-process-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24" class="size-3.5 fill-none stroke-current" stroke-width="2">
-                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+              <span v-if="processActive(group)" class="cc-sparkle" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor">
+                  <path d="M12 2c.4 5.2 4.8 9.6 10 10-5.2.4-9.6 4.8-10 10-.4-5.2-4.8-9.6-10-10 5.2-.4 9.6-4.8 10-10Z" />
                 </svg>
               </span>
-              <span class="turn-process-title" :title="processGroupTitle(group)">{{ processGroupTitle(group) }}</span>
+              <svg v-else viewBox="0 0 16 16" class="check-pop is-pop" fill="none" stroke="currentColor" stroke-width="2.1" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3.2 8.4 6.5 11.7 12.8 4.8" />
+              </svg>
               <span
-                v-if="processLiveDetail(group) !== null"
-                class="turn-process-live-detail"
-                :title="processLiveDetail(group) ?? undefined"
-              >
-                · {{ processLiveDetail(group) }}
-              </span>
-              <span class="turn-process-stats">{{ processActive(group) ? '进行中' : processGroupStats(group.messages) }}</span>
-              <span class="turn-process-hint">{{ isProcessGroupOpen(group.key) ? '收起记录' : '查看过程' }}</span>
+                :key="processGroupTitle(group)"
+                class="turn-process-title"
+                :class="{ 'cc-shimmer': processActive(group), 'verb-roll': processActive(group) }"
+                :title="processGroupTitle(group)"
+              >{{ processGroupTitle(group) }}</span>
+              <template v-if="processLiveDetail(group) !== null">
+                <span class="turn-process-sep" aria-hidden="true"></span>
+                <span
+                  class="turn-process-live-detail"
+                  :title="processLiveDetail(group) ?? undefined"
+                >{{ processLiveDetail(group) }}</span>
+              </template>
+              <span class="turn-process-meta">{{ processGroupMeta(group) }}</span>
+              <svg viewBox="0 0 24 24" class="turn-process-head-chev" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="m9 6 6 6-6 6" />
+              </svg>
             </button>
-            <div v-if="isProcessGroupOpen(group.key)" class="turn-process-body">
-              <ChatMessageItem
-                v-for="message in group.messages"
-                :key="message.id"
-                :message="message"
-                :compact-header="true"
-                :actions-disabled="actionsDisabled"
-                :disabled-reason="disabledReason"
-                :history-chunks="chunksOf(message)"
-                :chunk-states="detail?.chunkStates"
-                :history-enabled="canLoadHistory"
-                :history-busy="detail?.loading"
-                :history-more="detail?.next"
-                :history-error="detail?.error"
-                @load-more="emit('loadDetail', true)"
-                @load-chunk="emit('loadChunk', $event)"
-                @rewind="emit('rewind', $event)"
-                @submit-edit="(messageId, text) => emit('submitEdit', messageId, text)"
-                @user-expand="emit('userExpand')"
-              />
+            <div v-if="liveThinkingSnippet(group) !== null" class="live-thought-window" aria-hidden="true">
+              {{ liveThinkingSnippet(group) }}<span class="live-thought-cursor"></span>
+            </div>
+            <div v-if="isProcessGroupOpen(group.key)" class="turn-process-body-wrap rail-v2">
+              <span class="rail-v2-beam" :class="{ 'is-active': processActive(group) }" aria-hidden="true"></span>
+              <div class="turn-process-body">
+                <ChatMessageItem
+                  v-for="message in group.messages"
+                  :key="message.id"
+                  :message="message"
+                  :compact-header="true"
+                  :actions-disabled="actionsDisabled"
+                  :disabled-reason="disabledReason"
+                  :history-chunks="chunksOf(message)"
+                  :chunk-states="detail?.chunkStates"
+                  :history-enabled="canLoadHistory"
+                  :history-busy="detail?.loading"
+                  :history-more="detail?.next"
+                  :history-error="detail?.error"
+                  @load-more="emit('loadDetail', true)"
+                  @load-chunk="emit('loadChunk', $event)"
+                  @rewind="emit('rewind', $event)"
+                  @submit-edit="(messageId, text) => emit('submitEdit', messageId, text)"
+                  @user-expand="emit('userExpand')"
+                />
+              </div>
             </div>
           </div>
           <!-- 正文直接呈现，不藏入工具过程。 -->

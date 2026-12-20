@@ -20,6 +20,8 @@
   --color-desk-ink-muted: var(--color-desk-muted);
   --color-desk-accent: #236978;
   --color-desk-accent-hover: #1b5563;
+  /* 过程流运行态高光文字色：浅色下保证在沉陷画布 #eceff3 上对比度 ≥ 4.5:1。 */
+  --color-desk-accent-hi: #165f70;
   /* 选中行与浅强调底色；不用于正文文字。 */
   --color-desk-accent-soft: #e2eef1;
   /* 实心强调按钮上的文字色。 */
@@ -59,6 +61,8 @@
   --shadow-desk-dialog: 0 4px 16px rgba(23, 37, 47, 0.14);
   /* 正文卡（助手回复）的浮起阴影：比 raise 多一层远离卡片的散射，比 dock 收敛；明暗各一套值。 */
   --shadow-desk-card: 0 1px 2px rgba(23, 37, 47, 0.06), 0 12px 34px -22px rgba(23, 37, 47, 0.1);
+  /* 过程详情展开后的轻浮纸片阴影：带顶部内高光，与沉陷画布拉开层次。 */
+  --shadow-desk-paper: 0 1px 2px rgba(23, 37, 47, 0.05), 0 10px 26px -14px rgba(23, 37, 47, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9);
 
   --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Microsoft YaHei UI",
     "Microsoft YaHei", "PingFang SC", sans-serif;
@@ -120,6 +124,7 @@
     --color-desk-line-strong: #3d4d5c;
     --color-desk-accent: #4fa3b5;
     --color-desk-accent-hover: #6ab8c9;
+    --color-desk-accent-hi: #a9e6f3;
     --color-desk-accent-soft: #1d3138;
     --color-desk-on-accent: #07181d;
     /* 图表色槽在暗色下提亮，保证与沉陷面底色对比。 */
@@ -148,6 +153,7 @@
     --shadow-desk-pop: 0 12px 32px rgba(0, 0, 0, 0.55);
     --shadow-desk-dialog: 0 4px 18px rgba(0, 0, 0, 0.55);
     --shadow-desk-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 12px 34px -22px rgba(0, 0, 0, 0.45);
+    --shadow-desk-paper: 0 1px 2px rgba(0, 0, 0, 0.48), 0 14px 32px -12px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.07);
   }
 }
 @layer base {

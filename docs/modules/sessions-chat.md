@@ -113,13 +113,13 @@
 | `src/renderer/src/sessions/components/ImageAnnotationCanvas.vue` | 共用原图坐标系的编号与点框叠加层，支持编辑及桌面／手机只读展示，不修改图片像素 |
 | `src/renderer/src/sessions/components/ChatMessageList.vue` | 本地待发送／结果未确认状态及绑定图片标注展示、权威消息交接、历史加载、滚动与布局观察（运行中或刚完成窗口内贴底亦在右下角常驻磨砂状态胶囊，离底时附带「回到最新／回到底部」入口；已有过程消息时不重复显示底部静态运行横幅）；发布对话跳转入口并消费顶部栏定位意图；承接工作树隔离任务横幅挂载 |
 | `src/renderer/src/sessions/components/TaskRunningBorder.vue` | 原版 Lancer SVG 流动运行边框的 Vue 挂载层：在会话处理当前请求、未等待扩展提问时提供非侵入视觉反馈，离屏与减少动态效果时停用 |
-| `src/renderer/src/sessions/components/ChatTurnItem.vue` | 按轮摘要、展开与原文内容、多分支切换，同轮连续的纯过程消息统一收纳为单行工作过程摘要，运行中折叠头实时透出当前阶段与意图／工具摘要并接入 SVG 运行边框，结束后默认收起以突出最终回答正文；含交付卡片的响应不算纯过程，不进过程抽屉，直接按正文行展示 |
+| `src/renderer/src/sessions/components/ChatTurnItem.vue` | 按轮摘要、展开与原文内容、多分支切换，同轮连续的纯过程消息统一收纳为无框画布流工作过程入口：运行中展示呼吸星芒、高对比标题呼吸与头部扫光、动词滚入、折叠态实时思考渐隐预览窗与展开态能量光束导轨，无实时摘要时仅由右侧胶囊显示耗时或统计，结束后默认收起以突出最终回答正文；含交付卡片的响应不算纯过程，不进过程抽屉，直接按正文行展示 |
 | `src/renderer/src/sessions/components/TurnBranchSwitcher.vue` | 轮次多分支微型切换器（`‹ 1 / 2 ›`） |
 | `src/renderer/src/sessions/components/WorktreeTaskBanner.vue` | 任务工作区状态底栏、固定目标与审阅合并（支持 Squash 与自动清理）、运行终端关闭确认与放弃删除流程 |
-| `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、过程抽屉内省略独立表头行的时间线节点与同行右端用量微标、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计） |
+| `src/renderer/src/sessions/components/ChatMessageItem.vue` | 单消息、图片编号及说明、思考抽屉（含折叠头本地意图摘要）、过程抽屉内省略独立表头行的时间线节点（按思考／运行中／成功／失败／未确认五态区分，仅全部显式成功标完成态，未确认保持中性）与同行右端用量微标、流式打字光标与工具归组面板；交付卡片的调用单列为卡片行（不进面板、不计入面板统计） |
 | `src/renderer/src/sessions/components/HistoryLoadSentinel.vue` | 历史加载触发哨兵 |
 | `src/renderer/src/sessions/components/BackgroundTasksBar.vue` | 输入坞上方的后台运行条：合并运行中的常驻命令与子任务，收起一行显示条数、端口摘要与计时；展开按「命令／子任务」分组，命令可读最近输出（按需拉取尾部，不做实时推送）与停止，子任务可打开执行弹窗，也可在运行条确认后单项中止；无后台项时隐藏运行条，已打开的弹层仍可显示 |
-| `src/renderer/src/sessions/components/ToolCard.vue` | 单行紧凑展示操作分类徽章、真实工具名、语境化参数、可选同行用量微标与状态耗时胶囊；展开区展示结构化结果卡片、Diff 与调试抽屉，原文按需展开 |
+| `src/renderer/src/sessions/components/ToolCard.vue` | 独立渲染时单行紧凑展示操作分类徽章、真实工具名、语境化参数、可选同行用量微标与状态耗时胶囊；在 `.turn-process-body` 过程流内退为无框步骤行（失败态使用危险色语义底色），主动展开后浮出单层轻浮纸片展示结构化结果卡片、Diff 与调试抽屉，原文按需展开 |
 | `src/renderer/src/sessions/components/PresentCard.vue` | 会话内卡片：按固定外壳展示标题（头部带）、字段网格、交付汇总的文件清单（三组相对路径，行内「定位」复用 `desktop:project-entry-reveal`，工作区目标由当前项目与运行实例推导，失败原因就地显示）、记忆候选（条目已落库：默认全选、可编辑类型／标题／正文／规则键与非规则状态，未改动的条目不进保存请求，替代链引用不展示，形式不完整就地标错，保存后锁定编辑）、可折叠正文与主次按钮带；占满消息列做独立展示行，不限宽居中、不套执行面板；按钮按动作 ID 转发到既有通道（`memory.save` → 候选修订通道 `desktop:memory-save-candidates`，未关联项目按全局记忆落库并就地提示；`copy.text` → 剪贴板），终态与失败原因就地展示；窄容器下字段转纵向堆叠 |
 | `src/renderer/src/sessions/components/ToolResultPreview.vue` | 工具结果的计数口径、命中内容、来源、历史状态与省略提示；只展示投影，不发起额外查询 |
 | `src/renderer/src/sessions/components/UsageDetailDialog.vue` | 会话用量明细与独立的 Codex、OpenCode Go、Antigravity 账户额度展示、按需读取与手动刷新 |

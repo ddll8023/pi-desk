@@ -1,7 +1,7 @@
 <!-- 单条消息：按块展示正文、思考、工具卡、技能卡、压缩卡与计时（单条生成耗时与本轮响应耗时）与本次调用的 token 花销。
      纯过程消息（仅含工具调用或思考且无正文，且不含交付卡片）自动绑定 .chat-message-process，消除多余外层边框与空旷间距，融入一体化执行流；
      含交付卡片的响应即使没有正文也不按过程处理：卡片是成果，头部要保留时间、用量与缓存命中。
-     过程抽屉内的后续过程块省略独立表头行，将本次调用用量与缓存命中收拢为首项同行右端微标，并以时间线节点呈现，便于比对工具循环里每次调用的缓存命中变化。
+     过程抽屉内的后续过程块省略独立表头行，将本次调用用量与缓存命中收拢为首项同行右端微标，并以时间线节点呈现（按 thinking／running／succeeded／failed／unknown 区分，仅全部显式成功标完成态，unknown 保持中性），便于比对工具循环里每次调用的缓存命中变化。
      过程块逐项展示：每段 Thinking 折叠成带思维图标、折叠头本地意图摘要与状态胶囊的轻量抽屉（生成中展开微光流动并跟随最新思考，结束后收起），正文按原位置展示并支持流式呼吸打字光标。
      工具调用按块相邻关系归组：连续出现的工具调用合成一个「执行记录」面板，面板内每条仍是一张独立折叠的 ToolCard；
      单条工具不套面板，Thinking 与正文都是分组分界，不会被归进工具面板。
@@ -401,6 +401,20 @@ function isRowRunning(row: DisplayRow): boolean {
   return false
 }
 
+/** 仅当工具调用显式失败时标记为失败节点，避免把 unknown 误标为成功或失败。 */
+function isRowFailed(row: DisplayRow): boolean {
+  if (row.kind === 'tools') return row.blocks.some(b => b.execution?.phase === 'failed')
+  if (row.kind === 'block' && row.block.kind === 'toolcall') return row.block.execution?.phase === 'failed'
+  return false
+}
+
+/** 仅当工具组或单条工具全部显式成功时才标记为完成态绿点。 */
+function isRowSucceeded(row: DisplayRow): boolean {
+  if (row.kind === 'tools') return row.blocks.length > 0 && row.blocks.every(b => b.execution?.phase === 'succeeded')
+  if (row.kind === 'block' && row.block.kind === 'toolcall') return row.block.execution?.phase === 'succeeded'
+  return false
+}
+
 /** 压缩来源：实时记录带触发原因，历史条目没有原因时按「历史记录」展示。 */
 const compactionOrigin = computed(() => {
   switch (compaction.value?.reason) {
@@ -553,7 +567,9 @@ function onEditKeydown(event: KeyboardEvent): void {
           'process-timeline-step',
           {
             'is-thinking': row.kind === 'block' && row.block.kind === 'thinking',
-            'is-running': isRowRunning(row)
+            'is-running': isRowRunning(row),
+            'is-failed': isRowFailed(row),
+            'is-done': isRowSucceeded(row)
           }
         ] : 'contents'"
       >
