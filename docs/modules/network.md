@@ -37,7 +37,7 @@
 - [F-process](shared.md#f-process受管进程与-sdk-公共设施共享)：`src/main/network/system-proxy.ts` 是共享代理运行时；`src/main/shared/pi-paths.ts` 经 `getManagedProxyEnvironment` 为受管子进程注入代理环境，供应商端点探测与远程记忆 API 经 `fetchWithSystemProxy` 发起请求。
 - [F-config](shared.md#f-configdesktop-配置混合)：`src/main/config/desktop-config-store.ts` 保存 `networkProxy` 偏好；只读降级时保存失败，不改运行时，也不另建本地存储。
 - [F-assembly](shared.md#f-assembly进程与页面组装混合)：`src/main/services.ts` 建立 `NetworkProxyManager`，`src/main/app-lifecycle.ts` 启动时初始化运行时并注册网络代理 IPC，`src/preload/index.ts` 合并网络代理域。
-- [应用外壳](app-shell.md)：`src/renderer/src/shell/settings-navigation.ts` 注册「网络」分节与关键词，`SettingsView.vue` 分发到本模块组件，`SettingsNavIcon.vue` 提供对应图标。
+- [应用外壳](app-shell.md)：`src/renderer/src/shell/settings-navigation.ts` 注册「网络」分节，`SettingsView.vue` 分发到本模块组件，`SettingsNavIcon.vue` 提供对应图标。
 - [供应商与认证](providers-auth.md)：`src/main/providers/models-config-manager.ts` 的端点模型探测使用 `fetchWithSystemProxy`。
 - [记忆](memory.md)：`src/main/memory/remote-api.ts` 的远程记忆 API 请求使用 `fetchWithSystemProxy`。
 

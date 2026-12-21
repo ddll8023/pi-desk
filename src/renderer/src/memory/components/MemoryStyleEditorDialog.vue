@@ -6,6 +6,8 @@ import { computed, onUnmounted, ref, useId, watch } from 'vue'
 import { MEMORY_STYLE_NAME_MAX, MEMORY_STYLE_POINTS_MAX, MEMORY_STYLE_QUOTE_MAX, MEMORY_STYLE_SAMPLE_MAX, MEMORY_STYLE_SCENE_MAX } from '../../../../shared/memory-api'
 import type { MemoryStyleReadRecord } from '../../../../shared/memory-api'
 import AppButton from '../../ui/AppButton.vue'
+import AppDateField from '../../ui/AppDateField.vue'
+import { isValidIsoDate } from '../../ui/iso-date'
 import { useDialogFocus } from '../../ui/use-dialog-focus'
 import { saveMemoryStyle } from '../services/memory'
 
@@ -84,7 +86,7 @@ function validate(): string | null {
   if (samples.value.length > MEMORY_STYLE_SAMPLE_MAX) return `原句样本最多 ${MEMORY_STYLE_SAMPLE_MAX} 条。`
   for (const sample of samples.value) {
     if (sample.quote.trim() === '') return '原句样本不能为空。'
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(sample.sourceDate)) return '样本日期需为 YYYY-MM-DD。'
+    if (!isValidIsoDate(sample.sourceDate)) return '样本日期需为 YYYY-MM-DD。'
   }
   return null
 }
@@ -226,13 +228,12 @@ onUnmounted(() => {
                   :aria-label="`第 ${index + 1} 条原句`"
                 ></textarea>
                 <div class="flex flex-wrap items-center gap-2">
-                  <input
+                  <AppDateField
+                    :id="`memory-style-date-${sample.key}`"
                     v-model="sample.sourceDate"
-                    class="text-control memory-style-date"
-                    type="date"
+                    :label="`第 ${index + 1} 条原句日期`"
                     :disabled="saving"
-                    :aria-label="`第 ${index + 1} 条原句日期`"
-                  >
+                  />
                   <span class="memory-style-source">
                     {{ sample.sourceSession === MANUAL_SOURCE ? '手工补录' : `来源 ${sample.sourceSession}` }}
                   </span>
@@ -275,9 +276,6 @@ onUnmounted(() => {
   border: 1px solid var(--color-desk-line);
   border-radius: var(--radius-desk-sm);
   background: var(--color-desk-canvas-sunken);
-}
-.memory-style-date {
-  width: 10rem;
 }
 .memory-style-source {
   color: var(--color-desk-muted);

@@ -113,9 +113,11 @@
 | `src/renderer/src/ui/AppSelectList.vue` | 候选列表本体：搜索行、分组选项、选中高亮、逐项禁用与键盘移动；选择器浮层与输入坞二级面板共用 |
 | `src/renderer/src/ui/AppSegmented.vue` | ≤4 项短标签的分段单选（单选组键位、roving tabindex）；阅读字号与记忆候选状态共用 |
 | `src/renderer/src/ui/AppRadioGroup.vue` | 卡片式单选组：`radiogroup` 与 `radio` 语义、roving tabindex、方向键移动即选中、`Home/End` 跳首尾；每项可带一行说明；认证流程的选项选择消费 |
+| `src/renderer/src/ui/AppDateField.vue` | 日期字段：文本输入 `YYYY-MM-DD` 与日历按钮，月历浮层锚定在下方（月份切换、周一起始、方向键移动、Enter 选中、Esc 收起回焦，焦点离开触发键与浮层即收起）；风格编辑的样本日期消费 |
 | `src/renderer/src/ui/AlertDialog.vue` | 不可逆操作前的二次确认：`role="alertdialog"`、默认焦点在取消侧、遮罩点击拦截并给抖动反馈、说明与详情经 `aria-describedby` 关联；应用外壳、任务工作区横幅、聊天输入坞、文件编辑、文件树、Git、供应商、资源、终端设置、局域网与快捷命令消费 |
 | `src/renderer/src/ui/use-dialog-focus.ts` | 弹窗焦点底座：`Tab` 在弹层内循环、初始聚焦、关闭归还触发元素与背景 `inert`；信任、更新提示、用量、扩展对话、子代理、供应商编辑与认证流程、记忆资产查看与画像／风格编辑、快捷命令与子代理弹窗、共享抽屉壳、MCP 添加弹窗与会话诊断消费 |
-| `src/renderer/src/ui/anchored-popup.ts` | 浮层定位与生命周期；标签、菜单、文件编辑、Git、侧栏、基础选择器与供应商模型选择器消费 |
+| `src/renderer/src/ui/anchored-popup.ts` | 浮层定位与生命周期；标签、菜单、文件编辑、Git、侧栏、基础选择器、日期字段与供应商模型选择器消费 |
+| `src/renderer/src/ui/iso-date.ts` | ISO 日期（`YYYY-MM-DD`）解析与合法性判断的唯一实现（含 2 月 30 日这类溢出校验）；日期字段浮层与风格编辑的保存校验共用 |
 | `src/renderer/src/providers/components/ProviderSettingsDrawer.vue` | 全应用唯一的右侧抽屉壳：三段式骨架（头部 / 可滚动主体 / 固定页脚）、贴边平移进入、焦点循环与背景 `inert`；供应商设置、供应商条目编辑与 MCP 服务器编辑消费，表单与页脚由调用方经插槽提供 |
 | `src/renderer/src/ui/clipboard.ts` | 复制文本与错误结果；聊天、文件、供应商、资源、终端与更新消费 |
 | `src/renderer/src/ui/MarkdownContent.vue` | 安全 Markdown 展示、数学与代码／表格交互；聊天正文的 Thinking、回答与技能正文以及手机网页消息消费 |
@@ -127,7 +129,7 @@
 | `src/renderer/src/ui/forked-sessions.ts` | 分叉会话折叠；侧栏项目树使用 |
 | `src/renderer/src/ui/lancer-light-ui/` | 原版 Lancer Light UI 算法与 SVG 渲染层（`index.ts`、`geometry.ts`、`svg.ts`、`light-layer.ts`、`running-border.css`）；无外部运行时依赖，仅运行边框组件消费 |
 
-`src/renderer/src/ui/` 是共享展示目录，只收被多个能力重复使用的无业务状态代码：展示组件、Markdown 与数学渲染、剪贴板、浮层定位、相对时间与分叉折叠。仅服务单一能力的文件不因位置相同就视为共享：`sessions/clock.ts` 服务聊天计时，`editor/` 的富文本实现只服务文件编辑。
+`src/renderer/src/ui/` 是共享展示目录，只收被多个能力重复使用的无业务状态代码：展示组件、Markdown 与数学渲染、剪贴板、浮层定位、相对时间与分叉折叠；通用表单字段组件（如 `AppDateField`）按可复用定位收录，不要求已有多个消费者。仅服务单一能力的文件不因位置相同就视为共享：`sessions/clock.ts` 服务聊天计时，`editor/` 的富文本实现只服务文件编辑。
 
 ## F-style：全局主题与业务样式（混合）
 

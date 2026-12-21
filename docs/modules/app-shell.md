@@ -33,7 +33,7 @@
 | `src/renderer/src/shell/stores/desktop.ts` | 应用信息展示状态 |
 | `src/renderer/src/shell/stores/settings.ts` | 设置页开关、当前分节与当前选中的插件目标，不保存设置值 |
 | `src/renderer/src/shell/services/desktop.ts` | 应用信息桥接与通信失败转换 |
-| `src/renderer/src/shell/settings-navigation.ts` | 分组、分节 ID、图标及关键词定义（含「网络」与「占用」分节） |
+| `src/renderer/src/shell/settings-navigation.ts` | 分组、分节 ID 与图标定义（含「网络」与「占用」分节） |
 | `src/renderer/src/process-usage/components/ProcessUsageSection.vue` | 设置页占用分节：本应用进程与内存／CPU 概览、整机内存对照、可排序进程表；仅挂载且页面可见时轮询 |
 | `src/renderer/src/process-usage/services/process-usage.ts` | 占用信息桥接与调用失败收敛 |
 | `src/renderer/src/shell/plugin-status.ts` | 插件启停状态文案与样式类的唯一映射，列表与配置面板共用 |

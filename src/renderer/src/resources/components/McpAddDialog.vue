@@ -12,7 +12,7 @@ import AppButton from '../../ui/AppButton.vue'
 import AppSegmented from '../../ui/AppSegmented.vue'
 import { useDialogFocus } from '../../ui/use-dialog-focus'
 import { useResourceStore } from '../stores/resource'
-import { fromRequest, newDraft, toRequest, type Draft, type Scene } from '../services/mcp-server-form'
+import { fromRequest, isScene, newDraft, toRequest, type Draft, type Scene } from '../services/mcp-server-form'
 import McpJsonImport from './McpJsonImport.vue'
 import McpServerForm from './McpServerForm.vue'
 
@@ -52,18 +52,20 @@ const categoryLabels: Record<string, string> = {
 }
 
 /** 预设卡片：默认值能否直接提交（toRequest 不返回 Issue）决定是否提供一键添加。 */
-const presets = computed(() => MCP_CATALOG.map(entry => {
+const presets = computed(() => MCP_CATALOG.flatMap(entry => {
+  // 目录 id 是 string，不是合法 Scene 的预设不参与（当前内置两项都是）。
+  if (!isScene(entry.id)) return []
   const draft = newDraft(entry.id)
   const request = toRequest(draft)
   // 只读只针对「已存在且不可写」的条目；尚未添加的预设必须能进自定义。
   const existingRow = names.value.get(entry.name)
-  return {
+  return [{
     entry,
     ready: !('field' in request),
     exists: existingRow !== undefined,
     readonly: existingRow !== undefined && (existingRow.scope !== 'global' || existingRow.authReadOnly),
     label: categoryLabels[entry.category] ?? '其它'
-  }
+  }]
 }).filter(item => {
   const q = presetQuery.value.trim().toLowerCase()
   return !q || [item.entry.name, item.label, item.entry.description, item.entry.requires ?? ''].join(' ').toLowerCase().includes(q)
@@ -104,6 +106,7 @@ function switchManualScene(next: Scene): void {
 
 /** 一键添加：以预设默认草稿直接提交，不经表单。 */
 async function addPreset(id: string): Promise<void> {
+  if (!isScene(id)) return
   const request = toRequest(newDraft(id))
   if ('field' in request || blocked.value) return
   saving.value = true
@@ -117,6 +120,7 @@ async function addPreset(id: string): Promise<void> {
 
 /** 自定义：带入预设草稿并切到手动配置页；已存在同名时名称追加序号，避免一进去就冲突。 */
 function customize(id: string): void {
+  if (!isScene(id)) return
   const entry = findMcpCatalogEntry(id)
   if (entry === null) return
   const draft = reactive(newDraft(id)) as Draft

@@ -166,10 +166,13 @@ function isDirectHostname(hostname: string): boolean {
   if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/.test(part))) return false
   const octets = parts.map(Number)
   if (octets.some(octet => octet > 255)) return false
-  return octets[0] === 127 || octets[0] === 10
-    || (octets[0] === 192 && octets[1] === 168)
-    || (octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
-    || (octets[0] === 169 && octets[1] === 254)
+  // 上面已保证 parts 长度为 4，这里只是显式满足 noUncheckedIndexedAccess 的类型要求。
+  const [first, second] = octets
+  if (first === undefined || second === undefined) return false
+  return first === 127 || first === 10
+    || (first === 192 && second === 168)
+    || (first === 172 && second >= 16 && second <= 31)
+    || (first === 169 && second === 254)
 }
 
 /** 判断目标是否命中不走代理列表；支持主机、域名后缀、端口、通配前缀与 `*`。 */

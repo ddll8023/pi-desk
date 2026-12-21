@@ -22,6 +22,11 @@ export const exposureDescriptions: Readonly<Record<string, string>> = {
   hidden: '保持注册但模型无法调用；服务器保留在配置中暂不使用。'
 }
 export type Scene = 'github' | 'feishu' | 'http' | 'stdio'
+
+/** 判断字符串是否为合法场景值：预设 id 在目录里是 string，传给 newDraft 前必须收窄。 */
+export function isScene(value: string): value is Scene {
+  return value === 'github' || value === 'feishu' || value === 'http' || value === 'stdio'
+}
 export interface Pair { key: string; value: string }
 export interface Issue { field: string; message: string }
 const github = findMcpCatalogEntry('github')

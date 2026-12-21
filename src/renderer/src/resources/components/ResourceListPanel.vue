@@ -70,17 +70,19 @@ function entryKey(entry: PiResourceEntry): string {
 
 const selectedEntry = computed<PiResourceEntry | null>(() => {
   const list = filteredEntries.value
-  if (list.length === 0) return null
-  return list.find((entry) => entryKey(entry) === selectedKey.value) ?? list[0]
+  const first = list[0]
+  if (first === undefined) return null
+  return list.find((entry) => entryKey(entry) === selectedKey.value) ?? first
 })
 
 watch(filteredEntries, (list) => {
-  if (list.length === 0) {
+  const first = list[0]
+  if (first === undefined) {
     selectedKey.value = null
     return
   }
   if (selectedKey.value === null || !list.some((entry) => entryKey(entry) === selectedKey.value)) {
-    selectedKey.value = entryKey(list[0])
+    selectedKey.value = entryKey(first)
   }
 }, { immediate: true })
 

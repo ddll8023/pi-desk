@@ -28,7 +28,7 @@ import {
   isAuthHelperRequest,
   normalizeAuthSource
 } from './protocol'
-import type { AuthHelperFrame, AuthHelperRequest, AuthNotifyEvent, AuthStatusPayload } from './protocol'
+import type { AuthHelperErrorCode, AuthHelperFrame, AuthHelperRequest, AuthNotifyEvent, AuthStatusPayload } from './protocol'
 
 /** 本地凭据与模型可用性检查的等待上限；超时按读取失败上报，不返回未完成的快照。 */
 const STATUS_TIMEOUT_MS = 20_000
@@ -113,18 +113,9 @@ function respondOk(id: string, data: unknown): void {
   writeFrame({ type: 'response', id, ok: true, data })
 }
 
-function respondError(id: string, code: AuthHelperFrameResponseCode, message: string): void {
+function respondError(id: string, code: AuthHelperErrorCode, message: string): void {
   writeFrame({ type: 'response', id, ok: false, code, message })
 }
-
-type AuthHelperFrameResponseCode =
-  | 'AUTH_PROVIDER_UNKNOWN'
-  | 'AUTH_LOGIN_NOT_FOUND'
-  | 'AUTH_PROMPT_MISMATCH'
-  | 'INVALID_REQUEST'
-  | 'AUTH_HELPER_ERROR'
-  | 'AUTH_CODEX_NOT_LOGGED_IN'
-  | 'AUTH_OPENCODE_NOT_CONFIGURED'
 
 /** 计算 models.json 修改戳；文件不存在时返回 null。用于检测配置变化并重置 ModelRuntime。 */
 async function getModelsConfigStamp(filePath: string): Promise<string | null> {
@@ -257,7 +248,7 @@ function emitPrompt(flowId: string, prompt: AuthPrompt): void {
 
 function startLogin(
   request: Extract<AuthHelperRequest, { type: 'login' }>
-): Promise<{ readonly code?: AuthHelperFrameResponseCode; readonly message?: string }> {
+): Promise<{ readonly code?: AuthHelperErrorCode; readonly message?: string }> {
   return (async () => {
     const active = await modelRuntime()
     const provider = active.getProvider(request.providerId)
@@ -405,7 +396,7 @@ function settlePrompt(flow: LoginFlow, value: string | null): boolean {
 
 function handlePromptResponse(
   request: Extract<AuthHelperRequest, { type: 'prompt-response' }>
-): { readonly code?: AuthHelperFrameResponseCode; readonly message?: string } {
+): { readonly code?: AuthHelperErrorCode; readonly message?: string } {
   const flow = flows.get(request.flowId)
   if (flow === undefined) return { code: 'AUTH_LOGIN_NOT_FOUND', message: '登录流程不存在或已结束。' }
   const pending = flow.prompt
