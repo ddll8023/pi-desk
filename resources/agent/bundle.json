@@ -20,6 +20,7 @@
     { "name": "request_confirmation", "summary": "请求用户批准方案、执行清单或运行授权", "required": false },
     { "name": "todo_write", "summary": "提交本轮执行待办清单", "required": false },
     { "name": "codemode", "summary": "用脚本一次调用多个工具", "required": false },
+    { "name": "batch_read", "summary": "一次读取多个项目内文件片段（子代理运行守卫提供）", "required": false },
     { "name": "tool_search", "summary": "按意图搜索可用工具", "required": false }
   ],
   "skills": [

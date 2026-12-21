@@ -2,7 +2,7 @@
  * 子代理委派工具：把一次调查／调研／审查／文档修改交给独立 Pi 子进程执行，返回结构化结果。
  *
  * 隔离方式：独立进程 + `--tools` 白名单 + 不携带父会话历史；子进程只看得到传入的任务说明、项目文件与宿主按信任边界同源挂载的 Skill 目录。
- * 模型取子代理默认模型，未设置时用当前会话模型。思考程度独立取子代理默认档位；有明确档位时通过 `--thinking` 传给子进程。
+ * 模型取子代理默认模型，未设置时用当前会话模型。思考程度取子代理默认档位，未设置时继承当前主会话思考程度，统一通过 `--thinking` 传给子进程。
  * 文档任务额外受限：写入范围由宿主注入的守卫扩展按绝对路径强制执行，越界写入被阻断。
  * 不下发 bash，子进程没有本工具因而不能再委派。
  * 工具边界由进程参数强制，不是提示词劝阻；但子进程仍能读取项目内文件，不构成文件系统隔离。
@@ -258,6 +258,18 @@ function extractJson(text: string): unknown {
   try { return JSON.parse(trimmed.slice(start, end + 1)) } catch { return null }
 }
 
+/**
+ * 从子进程 stderr 中取真实错误文本：Pi CLI 的 `Warning:` 提示只是启动告警（如会话目录为空时的提示），
+ * 不代表失败原因，拼进错误文案会把真正的问题盖掉。
+ */
+function readStderrErrors(stderr: string): string {
+  return stderr.split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => line !== '' && !line.startsWith('Warning:'))
+    .join(' ')
+    .slice(-400)
+}
+
 interface RunOutcome {
   readonly stderr: string
   readonly timedOut: boolean
@@ -493,6 +505,10 @@ class AgentTrace {
   /** 当前轮的用量：供应商按轮报累计值，新一轮从零重新开始。 */
   private liveUsage: TraceUsage = emptyUsage()
   private finalText: string | null = null
+  /** 最后一次助手消息的终止原因；缺失时为 null，不臆测。 */
+  private lastStopReason: string | null = null
+  /** 最后一次助手消息的模型侧错误说明；无则 null。 */
+  private lastErrorMessage: string | null = null
   /** 实际发生的写入目标（去重、有上限）；只记工具参数里的真实路径。 */
   private readonly writes: string[] = []
   /**
@@ -557,9 +573,15 @@ class AgentTrace {
       }
       const message = event.message
       if (typeof message === 'object' && message !== null && (message as Record<string, unknown>).role === 'assistant') {
+        const assistant = message as Record<string, unknown>
+        // 模型终态原因只在这里可见：不记录就无法区分「模型报错没输出」与「模型只给了非 JSON 文本」。
+        this.lastStopReason = typeof assistant.stopReason === 'string' ? assistant.stopReason : null
+        this.lastErrorMessage = typeof assistant.errorMessage === 'string' && assistant.errorMessage.trim() !== ''
+          ? assistant.errorMessage.trim().slice(0, 200)
+          : null
         // 一条助手消息就是一次模型调用：结束后并入累计。终态消息缺用量时退回该轮流式值，
         // 避免把上一轮的值留到下一轮重复计入。
-        const reported = readUsage((message as Record<string, unknown>).usage)
+        const reported = readUsage(assistant.usage)
         const turnUsage = reported ?? this.liveUsage
         if (turnUsage.inputTokens !== null || turnUsage.outputTokens !== null || turnUsage.totalTokens !== null) {
           this.settledUsage = addUsage(this.settledUsage, turnUsage)
@@ -573,6 +595,21 @@ class AgentTrace {
   /** 最后一次助手文本；没有文本时返回 null，不用中间进度冒充结论。 */
   get text(): string | null {
     return this.finalText
+  }
+
+  /** 最后一次助手消息的终止原因；没有助手消息时为 null。 */
+  get stopReason(): string | null {
+    return this.lastStopReason
+  }
+
+  /**
+   * 模型侧失败：终止原因是 error/aborted/length 时返回原因与说明，其余情况返回 null。
+   * 这类失败没有可用结论，与「模型给出了文本但不是 JSON」分开上报，也不该原样重试。
+   */
+  get modelError(): { stopReason: string; message: string | null } | null {
+    const reason = this.lastStopReason
+    if (reason !== 'error' && reason !== 'aborted' && reason !== 'length') return null
+    return { stopReason: reason, message: this.lastErrorMessage }
   }
 
   /** 最近一条活动；没有活动时返回 null，进度文案据此降级。 */
@@ -606,6 +643,9 @@ class AgentTrace {
     this.retryReason = reason.slice(0, SUB_AGENT_VIEW_LIMITS.retryReason)
     this.settledUsage = addUsage(this.settledUsage, this.liveUsage)
     this.liveUsage = emptyUsage()
+    // 上一次尝试的终态原因不带到下一次：新尝试没有任何助手消息时不能沿用旧结论。
+    this.lastStopReason = null
+    this.lastErrorMessage = null
   }
 
   view(phase: SnapshotPhase, extra: TraceExtra = {}): unknown {
@@ -1349,18 +1389,47 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
             const parsed = text === null ? null : extractJson(text)
             // 该次尝试的失败形态：输出问题在同一会话续跑修结论，进程问题从头重跑。
             let retryMode: 'continue' | 'rerun' = 'continue'
+            /** 模型终态失败重跑也不会得到结论，不进入重试。 */
+            let retryable = true
             if (parsed === null) {
               const spawnOrExitFailed = outcome.spawnFailed || outcome.exitCode !== 0
+              const modelError = trace.modelError
               if (spawnOrExitFailed) {
-                const detail = outcome.stderr.trim().slice(-200)
+                const detail = readStderrErrors(outcome.stderr).slice(-200)
                 const message = outcome.spawnFailed
                   ? `子进程未能启动${detail === '' ? '' : `：${detail}`}`
                   : `子进程异常退出（退出码 ${outcome.exitCode ?? '未知'}）${detail === '' ? '' : `：${detail}`}`
                 lastFailure = { code: 'subprocess_error', message }
                 retryMode = 'rerun'
+              } else if (modelError !== null) {
+                // 模型终态就是 error/aborted/length：没有结论可修，续跑只会重复失败，必须单独报出真实原因。
+                const reasonNote = modelError.stopReason === 'length'
+                  ? '模型输出达到长度上限被截断'
+                  : modelError.stopReason === 'aborted'
+                    ? '模型请求被中断'
+                    : '模型调用失败'
+                lastFailure = {
+                  code: 'model_error',
+                  message: `子代理未产出结论：${reasonNote}（stopReason=${modelError.stopReason}）${modelError.message === null ? '' : `：${modelError.message}`}`
+                }
+                retryable = false
               } else {
-                const detail = outcome.stderr.trim().slice(-400)
-                lastFailure = { code: 'invalid_output', message: `子代理未返回可解析的 JSON${detail === '' ? '' : `：${detail}`}` }
+                // 没有模型侧错误也没有可用文本：带上停止原因与最后一次工具，便于区分提前收尾还是被截断。
+                const stopNote = trace.stopReason === null ? '' : `（stopReason=${trace.stopReason}）`
+                const last = trace.lastActivity
+                const lastNote = last === null ? '' : `，最后一次工具调用为 ${last.tool}`
+                if (text === null) {
+                  lastFailure = {
+                    code: 'invalid_output',
+                    message: `子代理未产出最终文本${stopNote}，已完成 ${trace.activityCount} 次工具调用${lastNote}`
+                  }
+                } else {
+                  const detail = readStderrErrors(outcome.stderr)
+                  lastFailure = {
+                    code: 'invalid_output',
+                    message: `子代理未返回可解析的 JSON${stopNote}${detail === '' ? '' : `：${detail}`}`
+                  }
+                }
                 retryMode = 'continue'
               }
             } else {
@@ -1407,7 +1476,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
                 'error', trace.usageTotals.totalTokens)
             }
             // 有写入或预算不足时不再重试；次数上限防止反复重来。
-            const canRetry = trace.writtenFiles.length === 0 && attempt <= TASK_RETRY_LIMIT
+            const canRetry = retryable && trace.writtenFiles.length === 0 && attempt <= TASK_RETRY_LIMIT
               && deadline - Date.now() > 0
             if (!canRetry) break
             trace.markRetry(lastFailure.message)
