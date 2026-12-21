@@ -15,7 +15,7 @@
     { "name": "fetch_content", "summary": "抓取网页或文档正文", "required": false },
     { "name": "get_search_content", "summary": "读取已抓取内容的指定段落", "required": false },
     { "name": "source_check", "summary": "为待核实的说法收集带出处的段落", "required": false },
-    { "name": "delegate_subagent", "summary": "把批量查询、调研、审查或文档整理交给子代理", "required": false },
+    { "name": "delegate_subagent", "summary": "委派查询、调研、审查、文档整理或自定义专业角色", "required": false },
     { "name": "present_card", "summary": "提交会话内卡片（交付汇总、记忆候选）", "required": false },
     { "name": "request_confirmation", "summary": "请求用户批准方案、执行清单或运行授权", "required": false },
     { "name": "todo_write", "summary": "提交本轮执行待办清单", "required": false },
@@ -47,6 +47,12 @@
       "files": [
         "skills/sub-agent-review/SKILL.md"
       ]
+    },
+    {
+      "id": "sub-agent-custom",
+      "subAgentOnly": true,
+      "entry": "skills/sub-agent-custom/SKILL.md",
+      "files": ["skills/sub-agent-custom/SKILL.md"]
     },
     {
       "id": "sub-agent-document",

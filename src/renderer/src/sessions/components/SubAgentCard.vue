@@ -2,6 +2,7 @@
      行内展示任务类型或角色名、目标、状态、调用数、尝试次数与耗时；批次单列部分完成数。点击后按轮次查看执行过程。
      状态与耗时都来自事件流投影，不从模型文字推断完成度，也不显示缺乏依据的进度百分比。 -->
 <script setup lang="ts">
+import { subAgentLabel } from '../../../../shared/sub-agent-view'
 import { computed, ref } from 'vue'
 import type { SubAgentPhase, SubAgentView } from '../../../../shared/sub-agent-view'
 import { formatDuration } from '../clock'
@@ -21,6 +22,7 @@ const PHASE_LABELS: Readonly<Record<SubAgentPhase, string>> = {
   running: '执行中',
   cancelling: '已请求停止',
   succeeded: '已完成',
+  partial: '部分完成',
   failed: '失败',
   aborted: '已中断'
 }
@@ -31,16 +33,11 @@ const PHASE_MARKS: Readonly<Record<SubAgentPhase, string>> = {
   running: '…',
   cancelling: '×',
   succeeded: '✓',
+  partial: '◐',
   failed: '!',
   aborted: '–'
 }
 
-const TASK_LABELS: Readonly<Record<SubAgentView['taskType'], string>> = {
-  query: '代码查询',
-  research: '技术调研',
-  review: '代码审查',
-  document: '文档编写'
-}
 
 /** 弹窗状态由入口持有：一次只开一个，切换任务在弹窗内完成。 */
 const dialogOpen = ref(false)
@@ -65,13 +62,14 @@ function viewElapsed(view: SubAgentView): string | null {
 /** 批次头只在多任务时出现：先告诉用户这一批还没全部结束，再逐项展开。 */
 const isBatch = computed(() => props.views.length > 1)
 const batchSummary = computed(() => {
-  const counts: Record<SubAgentPhase, number> = { queued: 0, running: 0, cancelling: 0, succeeded: 0, failed: 0, aborted: 0 }
+  const counts: Record<SubAgentPhase, number> = { queued: 0, running: 0, cancelling: 0, succeeded: 0, partial: 0, failed: 0, aborted: 0 }
   for (const view of props.views) counts[view.phase] += 1
   const parts: string[] = []
   if (counts.running > 0) parts.push(`执行中 ${counts.running}`)
   if (counts.cancelling > 0) parts.push(`停止中 ${counts.cancelling}`)
   if (counts.queued > 0) parts.push(`等待 ${counts.queued}`)
   if (counts.succeeded > 0) parts.push(`已完成 ${counts.succeeded}`)
+  if (counts.partial > 0) parts.push(`部分完成 ${counts.partial}`)
   if (counts.failed > 0) parts.push(`失败 ${counts.failed}`)
   if (counts.aborted > 0) parts.push(`已中断 ${counts.aborted}`)
   return parts.join(' · ')
@@ -102,11 +100,11 @@ const batchElapsed = computed(() => {
       type="button"
       class="subagent-card"
       :class="isViewLive(view) ? 'is-live' : `is-${view.phase}`"
-      :aria-label="`查看${TASK_LABELS[view.taskType]}子任务的执行对话：${view.objective}`"
+      :aria-label="`查看${subAgentLabel(view)}子任务的执行对话，${PHASE_LABELS[view.phase]}：${view.objective}`"
       @click="openDialog(view.taskId)"
     >
       <span class="subagent-mark" aria-hidden="true">{{ PHASE_MARKS[view.phase] }}</span>
-      <span class="subagent-type">{{ TASK_LABELS[view.taskType] }}</span>
+      <span class="subagent-type">{{ subAgentLabel(view) }}</span>
       <span class="subagent-objective">{{ view.objective }}</span>
       <span v-if="view.activityTotal > 0" class="subagent-calls">{{ view.activityTotal }} 次调用</span>
       <span v-if="view.attemptCount > 1" class="subagent-attempts">第 {{ view.attemptCount }} 次尝试</span>

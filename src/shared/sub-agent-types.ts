@@ -10,7 +10,39 @@
 /**
  * 子代理类型
  */
-export type SubAgentType = 'query' | 'research' | 'review' | 'document'
+export const SUB_AGENT_TYPES = ['query', 'research', 'review', 'document', 'custom'] as const
+export type SubAgentType = typeof SUB_AGENT_TYPES[number]
+
+export const ROLE_NAME_LIMIT = 64
+
+/** 派发与历史快照共用单行角色名规则。 */
+export function normalizeRoleName(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > ROLE_NAME_LIMIT || /[\r\n]/.test(value)) return null
+  return value.trim() || null
+}
+
+/** 专业角色只能指定职责和资料来源，工具由宿主选择。 */
+export type CustomPayload = {
+  role_name: string
+  web?: boolean
+  background?: string
+} & (
+  | { skill: string; role: string; instructions?: never }
+  | { instructions: string; skill?: never; role?: never }
+)
+
+export interface CustomRequest extends SubAgentRequestBase {
+  subagent_type: 'custom'
+  payload: CustomPayload
+}
+
+/** 专业成果正文由角色定义，未决项供执行报告展示。 */
+export interface CustomResult {
+  summary: string
+  content: string
+  sources: string[]
+  pending: string[]
+}
 
 /**
  * 执行状态：子代理自报的完成情况。
@@ -86,7 +118,7 @@ export interface SubAgentConstraints {
   /** 最大 token 数，默认 5000 */
   max_tokens: number
   
-  /** 是否只读（query/research/review=true; document=false） */
+  /** 是否只读（仅 document 可写） */
   read_only: boolean
 }
 
@@ -360,7 +392,7 @@ export interface SubAgentResponse {
   error?: SubAgentError
   
   /** 结果（按类型变化，status 为 error 时可能为 null） */
-  result: QueryResult | ResearchResult | ReviewResult | DocumentResult | null
+  result: SubAgentResult | null
   
   /** 元数据 */
   metadata: SubAgentMetadata
@@ -409,6 +441,7 @@ export type SubAgentRequest =
   | ResearchRequest
   | ReviewRequest
   | DocumentRequest
+  | CustomRequest
 
 /**
  * 所有子代理结果的联合类型
@@ -418,6 +451,7 @@ export type SubAgentResult =
   | ResearchResult
   | ReviewResult
   | DocumentResult
+  | CustomResult
 
 // ============================================================================
 // 验证器接口
@@ -465,5 +499,6 @@ export const SUB_AGENT_SKILLS: Record<SubAgentType, string> = {
   query: 'sub-agent-query',
   research: 'sub-agent-research',
   review: 'sub-agent-review',
-  document: 'sub-agent-document'
+  document: 'sub-agent-document',
+  custom: 'sub-agent-custom'
 }

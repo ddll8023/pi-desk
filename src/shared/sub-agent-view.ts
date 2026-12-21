@@ -5,11 +5,13 @@
  * 因此字段必须自足、有界，并且只描述真实执行事件，不承载模型自述的进度。
  */
 
-/** 子任务阶段：`cancelling` 表示已请求停止但子进程尚未收敛。 */
-export type SubAgentPhase = 'queued' | 'running' | 'cancelling' | 'succeeded' | 'failed' | 'aborted'
+import { normalizeRoleName, SUB_AGENT_TYPES as TASK_TYPES, type SubAgentType } from './sub-agent-types'
 
-/** 任务模式；与委派工具的 `subagent_type` 一致，只保留当前可执行的四种。 */
-export type SubAgentTaskType = 'query' | 'research' | 'review' | 'document'
+/** 子任务阶段：`cancelling` 表示已请求停止但子进程尚未收敛。 */
+const PHASES = ['queued', 'running', 'cancelling', 'succeeded', 'partial', 'failed', 'aborted'] as const
+export type SubAgentPhase = typeof PHASES[number]
+
+export type SubAgentTaskType = SubAgentType
 
 /** 单条活动：一次真实工具调用，不包含模型的中间叙述。 */
 export interface SubAgentActivity {
@@ -46,9 +48,14 @@ export interface SubAgentUsage {
 }
 
 /** 子任务快照；所有列表都有界，真实总数另记。 */
-export interface SubAgentView {
+export type SubAgentView = SubAgentSnapshot & SubAgentIdentity
+
+type SubAgentIdentity =
+  | { readonly taskType: 'custom'; readonly roleName: string }
+  | { readonly taskType: Exclude<SubAgentTaskType, 'custom'>; readonly roleName?: never }
+
+interface SubAgentSnapshot {
   readonly taskId: string
-  readonly taskType: SubAgentTaskType
   /** 交给子代理的目标摘要，用于在卡片上识别这是哪项工作。 */
   readonly objective: string
   readonly phase: SubAgentPhase
@@ -104,8 +111,19 @@ export const SUB_AGENT_VIEW_LIMITS = {
   writePath: 240
 } as const
 
-const PHASES: readonly SubAgentPhase[] = ['queued', 'running', 'cancelling', 'succeeded', 'failed', 'aborted']
-const TASK_TYPES: readonly SubAgentTaskType[] = ['query', 'research', 'review', 'document']
+const TASK_LABELS: Record<SubAgentTaskType, string> = {
+  query: '代码查询',
+  research: '技术调研',
+  review: '代码审查',
+  document: '文档编写',
+  custom: '专业角色'
+}
+
+/** 展示派发时的角色名，不采用子代理自行声称的身份。 */
+export function subAgentLabel(view: SubAgentView): string {
+  return view.taskType === 'custom' ? view.roleName : TASK_LABELS[view.taskType]
+}
+
 const ACTIVITY_PHASES: readonly SubAgentActivity['phase'][] = ['running', 'done', 'error']
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -197,6 +215,15 @@ export function parseSubAgentView(value: unknown): SubAgentView | null {
     transcript, transcriptTotal, usage, summary, errorCode, errorMessage, pending, writes } = value
   if (!isText(taskId, SUB_AGENT_VIEW_LIMITS.taskId)) return null
   if (typeof taskType !== 'string' || !(TASK_TYPES as readonly string[]).includes(taskType)) return null
+  let identity: SubAgentIdentity
+  if (taskType === 'custom') {
+    const roleName = normalizeRoleName(value.roleName)
+    if (roleName === null) return null
+    identity = { taskType, roleName }
+  } else {
+    if (value.roleName !== undefined) return null
+    identity = { taskType: taskType as Exclude<SubAgentTaskType, 'custom'> }
+  }
   if (!isText(objective, SUB_AGENT_VIEW_LIMITS.objective)) return null
   if (typeof phase !== 'string' || !(PHASES as readonly string[]).includes(phase)) return null
   if (!isTimestampOrNull(startedAt) || !isTimestampOrNull(endedAt)) return null
@@ -234,7 +261,7 @@ export function parseSubAgentView(value: unknown): SubAgentView | null {
   }
   return {
     taskId,
-    taskType: taskType as SubAgentTaskType,
+    ...identity,
     objective,
     phase: phase as SubAgentPhase,
     startedAt,

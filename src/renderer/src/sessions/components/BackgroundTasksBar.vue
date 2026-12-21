@@ -2,6 +2,7 @@
      命令条目来自宿主登记的真实进程（pid、端口、阶段），子任务条目来自工具投影的运行中快照；
      两者都不按输出或命令文本推断状态。停止与中止都要先确认，后果写在确认框里。 -->
 <script setup lang="ts">
+import { subAgentLabel } from '../../../../shared/sub-agent-view'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { BackgroundTaskView, RuntimeTarget } from '../../../../shared/runtime-api'
 import type { SubAgentPhase, SubAgentView } from '../../../../shared/sub-agent-view'
@@ -19,12 +20,6 @@ interface DelegateGroup {
   readonly views: readonly SubAgentView[]
 }
 
-const TASK_LABELS: Readonly<Record<SubAgentView['taskType'], string>> = {
-  query: '代码查询',
-  research: '技术调研',
-  review: '代码审查',
-  document: '文档编写'
-}
 
 const runtime = useRuntimeStore()
 const store = useBackgroundTasksStore()
@@ -111,6 +106,7 @@ const PHASE_LABELS: Readonly<Record<SubAgentPhase, string>> = {
   running: '执行中',
   cancelling: '已请求停止',
   succeeded: '已完成',
+  partial: '部分完成',
   failed: '失败',
   aborted: '已中断'
 }
@@ -329,12 +325,17 @@ onBeforeUnmount(() => { store.dispose() })
           <div v-for="agent in liveAgents" :key="agent.taskId" class="bg-row">
             <span class="bg-dot" :class="`is-${agent.phase}`" aria-hidden="true"></span>
             <button type="button" class="bg-agent" @click="openAgentDialog(agent)">
-              <span class="bg-agent-type">{{ TASK_LABELS[agent.taskType] }}</span>
+              <span class="bg-agent-type">{{ subAgentLabel(agent) }}</span>
               <span class="bg-agent-objective">{{ agent.objective }}</span>
             </button>
             <span class="bg-status">{{ PHASE_LABELS[agent.phase] }}</span>
             <span v-if="agentDuration(agent) !== null" class="bg-dur">{{ agentDuration(agent) }}</span>
-            <AppButton variant="compact" :disabled="stopping || agent.phase === 'cancelling'" @click="askStopAgent(agent)">
+            <AppButton
+              variant="compact"
+              :disabled="stopping || agent.phase === 'cancelling'"
+              :aria-label="`${agent.phase === 'cancelling' || (stopping && pendingStop?.taskId === agent.taskId) ? '正在中止' : '中止'}${subAgentLabel(agent)}子任务：${agent.objective}`"
+              @click="askStopAgent(agent)"
+            >
               {{ agent.phase === 'cancelling' || (stopping && pendingStop?.taskId === agent.taskId) ? '正在中止…' : '中止' }}
             </AppButton>
           </div>

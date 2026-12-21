@@ -16,12 +16,13 @@ const MEMORY_SECTION = `当前上下文并不包含全部历史。记忆只提�
 - 精确约定用 memory_rules，深入查历史用 memory_search，读原文用 memory_read，截断的月摘要来源用 memory_month_read（指定 position），个人偏好用 memory_profiles，模仿工作表达用 style_list／style_read。
 - 只有用户明确指向项目时才传 scope（current-project 或 project + 项目名），默认全库；记忆实际影响判断时用 memory_reinforce 标注。未命中不代表没有约定。`
 
-const SUBAGENT_SECTION = `委派工具 delegate_subagent 用于结构化批量产出，不是 read/ffgrep 的替代：
+const SUBAGENT_SECTION = `委派工具 delegate_subagent 用于独立任务与专业角色委派，不是 read/ffgrep 的替代：
 - query：需要读多处文件才能回答、或把检索过程放进主会话会挤占上下文时（典型是 3 个以上符号或跨多个模块），用 query 批量并行；同步注释与文档前确认受影响位置也走这条；
 - research：需要外部资料（官方文档、开源仓库、论文）作依据、做多方案对比或核查结论来源时，用 research；
 - review：需要按安全、性能、规范、逻辑多维度审查代码时，用 review；子代理可自行加载可用规范 Skill，需要额外强调或补充特定条款时再传 payload.standards；
 - document：需要创建或按小节更新 2 个以上文档时，用 document 并声明 write_scope。
-单点定位、单文件小改、需要边讨论边改的工作直接用 read / ffgrep / edit，不要委派；仓库内的符号定位仍用 query，不因要查词就派 research。`
+- custom：用户点名专业代理或 Skill 要求实际委派、独立评审时，必须委派对应角色，即使只做局部设计。优先指定 Skill 和角色，缺少既有角色才临时定义。独立评审另派新实例，等待并读取真实结果；点名角色不可用或失败时说明原因，不自行接管，保留其他成功成果。仅加载 Skill 不等于委派。
+未要求角色委派时，单点定位、单文件小改、需要边讨论边改的工作直接用 read / ffgrep / edit，不要委派；仓库内的符号定位仍用 query，不因要查词就派 research。`
 
 const BACKGROUND_SECTION = `后台命令工具 run_background / read_background_output / stop_background 用于常驻进程，不是 bash 的替代：
 - 前端 dev server、后端服务、watch 构建这类不会自己退出的命令放后台；短命令、一次性检查仍用 bash。

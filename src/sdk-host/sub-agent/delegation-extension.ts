@@ -1,5 +1,5 @@
 /**
- * 子代理委派工具：把一次调查／调研／审查／文档修改交给独立 Pi 子进程执行，返回结构化结果。
+ * 子代理委派工具：把一次内置任务或动态角色任务交给独立 Pi 子进程执行，返回结构化结果。
  *
  * 隔离方式：独立进程 + `--tools` 白名单 + 不携带父会话历史；子进程只看得到传入的任务说明、项目文件与宿主按信任边界同源挂载的 Skill 目录。
  * 模型取子代理默认模型，未设置时用当前会话模型。思考程度取子代理默认档位，未设置时继承当前主会话思考程度，统一通过 `--thinking` 传给子进程。
@@ -21,11 +21,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Type } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
-import { SUB_AGENT_WRITE_POLICY } from '../../shared/sub-agent-types'
+import { customProblem, resolveCustomRole } from './custom-role'
+import { SUB_AGENT_TYPES as TASK_TYPES, SUB_AGENT_SKILLS, SUB_AGENT_WRITE_POLICY, ROLE_NAME_LIMIT, normalizeRoleName, type CustomPayload } from '../../shared/sub-agent-types'
 import { collectSkillSources } from '../../shared-process/skill-sources'
 import { DEFAULT_SUB_AGENT_CONCURRENCY, MAX_SUB_AGENT_CONCURRENCY, MIN_SUB_AGENT_CONCURRENCY } from '../../shared/preferences-api'
 import type { SubAgentModelPreference } from '../../shared/preferences-api'
-import { SUB_AGENT_VIEW_LIMITS } from '../../shared/sub-agent-view'
+import { SUB_AGENT_VIEW_LIMITS, type SubAgentPhase as SnapshotPhase } from '../../shared/sub-agent-view'
 import { toAbsoluteWriteScope } from '../write-scope'
 import type { SubAgentControl } from './control'
 
@@ -52,7 +53,6 @@ export interface SubAgentWorkerConfig {
 /** 委派工具名：宿主装配与产品工具时机段共用同一份，避免两边各写一份字符串。 */
 export const DELEGATION_TOOL_NAME = 'delegate_subagent'
 const TOOL_NAME = DELEGATION_TOOL_NAME
-const TASK_TYPES = ['query', 'research', 'review', 'document'] as const
 type TaskType = typeof TASK_TYPES[number]
 
 /**
@@ -63,33 +63,37 @@ type TaskType = typeof TASK_TYPES[number]
  * 手动中止时，排队任务跳过派发，运行中的任务只请求停止对应子进程。预算同时写进请求的 constraints，子代理不再按更短的时间自我规划。
  */
 const TASK_PROFILES: Record<TaskType, {
-  skill: string
   tools: readonly string[]
   timeoutMs: number
   softRatio: number
   softToolLimit: number
 }> = {
-  query: { skill: 'sub-agent-query', tools: ['read', 'batch_read', 'grep', 'find', 'ls'], timeoutMs: 240_000, softRatio: 0.72, softToolLimit: 14 },
-  review: { skill: 'sub-agent-review', tools: ['read', 'batch_read', 'grep', 'find', 'ls'], timeoutMs: 600_000, softRatio: 0.75, softToolLimit: 24 },
+  query: { tools: ['read', 'batch_read', 'grep', 'find', 'ls'], timeoutMs: 240_000, softRatio: 0.72, softToolLimit: 14 },
+  review: { tools: ['read', 'batch_read', 'grep', 'find', 'ls'], timeoutMs: 600_000, softRatio: 0.75, softToolLimit: 24 },
   // 调研只下放只读检索与联网工具：不给写入、不经 MCP 扩展，联网凭据与代理沿用子进程自身的 Pi 配置。
   research: {
-    skill: 'sub-agent-research',
     tools: ['read', 'batch_read', 'grep', 'find', 'ls', 'web_search', 'fetch_content', 'get_search_content', 'source_check'],
     timeoutMs: 600_000,
     softRatio: 0.75,
     softToolLimit: 18
   },
+  custom: { tools: ['read', 'batch_read', 'grep', 'find', 'ls'], timeoutMs: 600_000, softRatio: 0.75, softToolLimit: 24 },
   // 文档任务多一次读写往返，预算相应放宽；edit/write 的可达范围由守卫扩展限定。
-  document: { skill: 'sub-agent-document', tools: ['read', 'batch_read', 'grep', 'find', 'ls', 'edit', 'write'], timeoutMs: 360_000, softRatio: 0.72, softToolLimit: 10 }
+  document: { tools: ['read', 'batch_read', 'grep', 'find', 'ls', 'edit', 'write'], timeoutMs: 360_000, softRatio: 0.72, softToolLimit: 10 }
 }
 
 /** 请求负载字段：单任务与批内单项共用同一份 schema，避免两处漏改。 */
 const PAYLOAD_SCHEMA = Type.Object({
+  role_name: Type.Optional(Type.String({ maxLength: ROLE_NAME_LIMIT, description: 'custom：专业角色显示名，必填' })),
+  skill: Type.Optional(Type.String({ maxLength: 128, description: 'custom：当前会话技能名，如 game-design' })),
+  role: Type.Optional(Type.String({ maxLength: 100, description: 'custom：技能 agents 下的角色文件名，不含 .md' })),
+  instructions: Type.Optional(Type.String({ maxLength: 6000, description: 'custom：临时角色职责，与 skill + role 二选一' })),
+  web: Type.Optional(Type.Boolean({ description: 'custom：仅需要公开网络资料时启用，默认只读本地' })),
   query: Type.Optional(Type.String({ maxLength: 4_000, description: 'query：查询语句' })),
   context_lines: Type.Optional(Type.Number({ minimum: 0, maximum: 20, description: 'query：前后文行数' })),
   file_filter: Type.Optional(Type.String({ maxLength: 512, description: 'query：文件过滤器 glob' })),
   question: Type.Optional(Type.String({ maxLength: 4_000, description: 'research：调研问题' })),
-  background: Type.Optional(Type.String({ maxLength: 4_000, description: 'research：项目背景与必要条件' })),
+  background: Type.Optional(Type.String({ maxLength: 4_000, description: 'research/custom：项目背景与必要条件' })),
   decision_criteria: Type.Optional(Type.Array(Type.String({ maxLength: 200 }), { description: 'research：评估标准' })),
   code_to_review: Type.Optional(Type.String({ maxLength: 200_000, description: 'review：待审查代码' })),
   dimensions: Type.Optional(Type.Array(Type.Union(['security', 'performance', 'convention', 'logic'].map(item => Type.Literal(item))),
@@ -391,8 +395,6 @@ function startWorker(entry: string, args: readonly string[], cwd: string, timeou
   return { done, cancel: () => cancelNow() }
 }
 
-/** 快照阶段：与 `SubAgentView` 契约一致，`cancelling` 表示已请求停止但尚未收敛。 */
-type SnapshotPhase = 'queued' | 'running' | 'cancelling' | 'succeeded' | 'failed' | 'aborted'
 
 interface TraceActivity {
   tool: string
@@ -649,7 +651,7 @@ class AgentTrace {
   }
 
   view(phase: SnapshotPhase, extra: TraceExtra = {}): unknown {
-    const terminal = phase === 'succeeded' || phase === 'failed' || phase === 'aborted'
+    const terminal = phase === 'succeeded' || phase === 'partial' || phase === 'failed' || phase === 'aborted'
     const transcript = this.transcript.map(item => ({ ...item }))
     let transcriptTotal = this.transcriptTotal
     // 终态最后一段通常就是输出 JSON：它是结论而不是对话，已在 summary 里，不当作叙述展示。
@@ -664,6 +666,7 @@ class AgentTrace {
     return {
       taskId: this.taskId.slice(0, 128),
       taskType: this.taskType,
+      ...(this.roleName ? { roleName: this.roleName } : {}),
       objective: this.objective.slice(0, OBJECTIVE_LIMIT),
       phase,
       startedAt: this.startedAt,
@@ -739,13 +742,17 @@ class AgentTrace {
   }
 
   constructor(private readonly taskId: string, private readonly taskType: TaskType,
-    private readonly objective: string) {}
+    private readonly objective: string, private readonly roleName?: string) {}
 }
 
 /** 结论摘要与未决项：只取契约内已有字段，不推断缺失信息。 */
 function summarizeResult(type: TaskType, result: unknown): TraceExtra {
   if (typeof result !== 'object' || result === null) return { summary: null }
   const record = result as Record<string, unknown>
+  if (type === 'custom') {
+    return { summary: String(record.summary).slice(0, SUMMARY_LIMIT),
+      pending: Array.isArray(record.pending) ? record.pending.filter((item): item is string => typeof item === 'string') : [] }
+  }
   if (type === 'query' || type === 'document') {
     const summary = record.summary
     return { summary: typeof summary === 'string' ? summary.slice(0, SUMMARY_LIMIT) : null }
@@ -839,7 +846,7 @@ function toAbsoluteScope(cwd: string, entries: readonly string[]): string[] {
 function readSpec(raw: Record<string, unknown>, index: number, startedAt: number): { spec: TaskSpec } | { problem: string } {
   const type = raw.subagent_type
   if (typeof type !== 'string' || !(TASK_TYPES as readonly string[]).includes(type)) {
-    return { problem: 'subagent_type 必须是 query、research、review 或 document' }
+    return { problem: 'subagent_type 必须是 query、research、review、document 或 custom' }
   }
   const objective = raw.objective
   if (typeof objective !== 'string' || objective.trim() === '') return { problem: '缺少 objective' }
@@ -918,6 +925,17 @@ function isCount(value: unknown): value is number {
 function resultProblem(type: TaskType, raw: unknown): string | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return 'result 必须是对象'
   const value = raw as Record<string, unknown>
+  if (type === 'custom') {
+    for (const key of ['summary', 'content']) {
+      const field = value[key]
+      if (typeof field !== 'string' || !field.trim()) return `custom.result.${key} 必须是非空文本`
+    }
+    for (const key of ['sources', 'pending']) {
+      const field = value[key]
+      if (!Array.isArray(field) || !field.every(item => typeof item === 'string')) return `custom.result.${key} 必须是字符串数组`
+    }
+    return null
+  }
   if (type === 'research') {
     if (typeof value.question !== 'string' || value.question.trim() === '') return 'research.result.question 必须是非空字符串'
     if (!Array.isArray(value.candidates)) return 'research.result.candidates 必须是数组'
@@ -1058,6 +1076,7 @@ function missingField(type: TaskType, payload: Record<string, unknown>): string 
     const value = payload[key]
     return typeof value === 'string' && value.trim() !== '' ? null : `缺少 payload.${key}`
   }
+  if (type === 'custom') return customProblem(payload)
   if (type === 'query') return require('query')
   if (type === 'research') return require('question')
   if (type === 'document') {
@@ -1101,9 +1120,10 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
   pi.registerTool({
     name: TOOL_NAME,
     label: '委派子代理',
-    description: '把批量查询、技术调研、代码审查或受限文档修改交给独立进程的子代理执行，返回结构化结果。同一消息内多次调用会并行执行；批量任务仍建议用 tasks 一次下发，批内并发上限由设置决定（默认 3、范围 1–6）；子代理不携带本会话历史，写入范围由进程守卫强制限制。',
-    promptSnippet: '批量查询、调研、审查或文档整理',
+    description: '把批量查询、技术调研、代码审查、受限文档修改或自定义专业角色任务交给独立进程的子代理执行，返回结构化结果。同一消息内多次调用会并行执行；批量任务仍建议用 tasks 一次下发，批内并发上限由设置决定（默认 3、范围 1–6）；子代理不携带本会话历史，写入范围由进程守卫强制限制。',
+    promptSnippet: '批量查询、调研、审查、文档整理或动态角色委派',
     promptGuidelines: [
+      'custom：专业设计、独立评审等角色任务。payload 必填 role_name，优先用 skill + role（如 game-design + gameplay-designer），临时角色用 instructions。默认只读，需要联网才设 web=true。只返回正文，不写文件。',
       'query：一次要查 3 个以上符号的定义、引用或调用链时才派；单点定位、单文件小改直接用 read/ffgrep，不要委派。必须给检索语句，可用 file_filter 与 context_lines 收窄。',
       'research：需要外部资料（官方文档、开源仓库、论文）作依据、做多方案对比或核查来源时派；仓库内符号定位用 query，不要用 research。必须给 question，可用 background 与 decision_criteria 说明背景与评估标准。',
       'review：需要按安全、性能、规范、逻辑多维度静态审查时才派；要跑测试、要改代码或要边讨论边改的不要派。必须给 code_to_review 或 related_files，并声明 dimensions 与可选的 change_context；子代理可自行加载可用规范 Skill，需要额外强调特定条款时再传 payload.standards。',
@@ -1116,7 +1136,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
     executionMode: 'parallel',
     parameters: Type.Object({
       subagent_type: Type.Optional(Type.Union(TASK_TYPES.map(type => Type.Literal(type)),
-        { description: '单任务：子代理类型。query=批量符号定位与引用检索；research=外部资料调研与来源核查；review=多维度静态代码审查；document=docs/ 与根 README 的文档写入。批量时改用 tasks' })),
+        { description: '单任务：子代理类型。query=批量符号定位与引用检索；research=外部资料调研与来源核查；review=多维度静态代码审查；document=docs/ 与根 README 的文档写入；custom=动态专业角色。批量时改用 tasks' })),
       task_id: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: '单任务：任务 ID；省略时自动生成' })),
       objective: Type.Optional(Type.String({ minLength: 1, maxLength: 4_000, description: '单任务：任务目标，自包含描述' })),
       scope: Type.Optional(Type.String({ maxLength: 4_000, description: '单任务：范围与不做项' })),
@@ -1187,7 +1207,8 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
       }
       const states: TaskState[] = specs.map(spec => ({
         spec,
-        trace: new AgentTrace(spec.taskId, spec.type, spec.objective),
+        trace: new AgentTrace(spec.taskId, spec.type, spec.objective,
+          spec.type === 'custom' ? normalizeRoleName(spec.payload.role_name) ?? undefined : undefined),
         phase: 'queued',
         cancelRequested: false,
         extra: {},
@@ -1221,6 +1242,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
       const runTask = async (state: TaskState): Promise<Record<string, unknown>> => {
         const { spec, trace } = state
         const profile = TASK_PROFILES[spec.type]
+        const skill = SUB_AGENT_SKILLS[spec.type]
         const taskStart = Date.now()
         const selectedModel = config.modelPreference.defaultModel
           ?? (ctx.model === undefined ? null : { provider: ctx.model.provider, modelId: ctx.model.id })
@@ -1230,11 +1252,27 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'model_unavailable', errorMessage: message }
           return failure(spec.type, spec.taskId, 'model_unavailable', message, Date.now() - taskStart)
         }
+        let payload = spec.payload
+        if (spec.type === 'custom') {
+          // readSpec 已校验来源互斥；只传递角色任务需要的字段，不透传权限声明。
+          const role = spec.payload as CustomPayload
+          try {
+            const entry = role.skill === undefined ? undefined : pi.getCommands().find(command =>
+              command.source === 'skill' && command.name === 'skill:' + role.skill)?.sourceInfo.path
+            const instructions = resolveCustomRole(role, entry, entry ? resolveSkillPaths() : [])
+            payload = { role_name: normalizeRoleName(role.role_name), instructions, background: role.background, web: role.web === true }
+          } catch (error) {
+            const message = error instanceof Error ? error.message : '无法加载角色'
+            state.phase = 'failed'
+            state.extra = { errorCode: 'role_unavailable', errorMessage: message }
+            return failure(spec.type, spec.taskId, 'role_unavailable', message, Date.now() - taskStart)
+          }
+        }
         const request = {
           subagent_type: spec.type,
           task_id: spec.taskId,
           context: { project_root: ctx.cwd, working_dir: ctx.cwd },
-          payload: { objective: spec.objective, ...(spec.scope === undefined ? {} : { scope: spec.scope }), ...spec.payload },
+          payload: { objective: spec.objective, ...(spec.scope === undefined ? {} : { scope: spec.scope }), ...payload },
           constraints: {
             timeout_seconds: Math.round(profile.timeoutMs / 1_000),
             max_tokens: 6_000,
@@ -1243,10 +1281,10 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           }
         }
         let skillBody: string
-        try { skillBody = readSkillBody(config.skillsDir, profile.skill) } catch {
+        try { skillBody = readSkillBody(config.skillsDir, skill) } catch {
           state.phase = 'failed'
-          state.extra = { errorCode: 'skill_missing', errorMessage: `未找到规范：${profile.skill}` }
-          return failure(spec.type, spec.taskId, 'skill_missing', `未找到规范：${profile.skill}`, Date.now() - taskStart)
+          state.extra = { errorCode: 'skill_missing', errorMessage: `未找到规范：${skill}` }
+          return failure(spec.type, spec.taskId, 'skill_missing', `未找到规范：${skill}`, Date.now() - taskStart)
         }
         // 策略选「跟随默认（null）」时继承当前主会话的思考程度，避免落入全局设置黑盒。
         const thinkingLevel = config.modelPreference.defaultThinkingLevel ?? pi.getThinkingLevel()
@@ -1255,7 +1293,8 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           ? config.runtimeGuardPath
           : null
         // 调研的联网工具由产品 agent 目录中的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
-        const webAccessPath = spec.type === 'research' ? resolveWebAccessPath(config.agentDir) : null
+        const needsWeb = spec.type === 'research' || (spec.type === 'custom' && payload.web === true)
+        const webAccessPath = needsWeb ? resolveWebAccessPath(config.agentDir) : null
         if (webAccessPath !== null && !existsSync(webAccessPath)) {
           const message = `未找到联网扩展：${webAccessPath}（首启从共享目录导入 npm 目录后可用）`
           state.phase = 'failed'
@@ -1264,9 +1303,8 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         }
         // 仅 review 与 research 按需挂载外部规范 Skill，query/document 不加载无关技能摘要以压低初始上下文。
         const skillPaths = spec.type === 'review' || spec.type === 'research' ? resolveSkillPaths() : []
-        const allowedTools = runtimeGuardPath === null
-          ? profile.tools.filter(tool => tool !== 'batch_read')
-          : profile.tools
+        const tools = needsWeb ? TASK_PROFILES.research.tools : profile.tools
+        const allowedTools = runtimeGuardPath === null ? tools.filter(tool => tool !== 'batch_read') : tools
         /** 任务固定参数；首次启动只传 `--session-dir` 自然建会话（避免 `--session-id` 产生不存在告警），续跑用 `--continue`。 */
         const workerArgs = (prompt: string, dir: string, continueSession: boolean): string[] => {
           const args = ['--mode', 'json', prompt, '--tools', allowedTools.join(','),
@@ -1362,7 +1400,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
               const message = attempt > 1
                 ? `重试 ${attempt - 1} 次后仍失败：${timeoutNote}；首次失败：${firstFailure?.message ?? '未知'}`
                 : timeoutNote
-              state.phase = 'failed'
+              state.phase = written.length === 0 ? 'failed' : 'partial'
               state.extra = { errorCode: 'timeout', errorMessage: message, summary: partial }
               return failure(spec.type, spec.taskId, 'timeout', message, elapsed,
                 written.length === 0 ? 'error' : 'partial', trace.usageTotals.totalTokens)
@@ -1443,7 +1481,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
                 // 用量来自供应商事件；未报告时为 null，不当成确定没有消耗。
                 const usage = trace.usageTotals
                 const extra = summarizeResult(spec.type, record.result)
-                state.phase = status === 'success' ? 'succeeded' : 'failed'
+                state.phase = status === 'success' ? 'succeeded' : status === 'partial' ? 'partial' : 'failed'
                 if (status === 'success') {
                   state.extra = extra
                 } else {
@@ -1453,13 +1491,15 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
                   const reported = typeof raw.error === 'object' && raw.error !== null && !Array.isArray(raw.error)
                     ? raw.error as Record<string, unknown>
                     : null
-                  const code = typeof reported?.code === 'string' && reported.code.trim() !== ''
-                    ? reported.code : status
+                  const rawCode = reported?.code
+                  const code = typeof rawCode === 'string' && rawCode.trim() !== ''
+                    ? rawCode
+                    : status === 'partial' ? null : 'error'
                   const detail = typeof reported?.message === 'string' && reported.message.trim() !== ''
                     ? reported.message : null
                   state.extra = {
                     ...extra,
-                    errorCode: code.slice(0, 64),
+                    errorCode: code?.slice(0, 64) ?? null,
                     ...(detail === null ? {} : { errorMessage: detail.slice(0, SUB_AGENT_VIEW_LIMITS.errorMessage) })
                   }
                 }

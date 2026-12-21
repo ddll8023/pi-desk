@@ -6,6 +6,7 @@
      过程按轮次分组——每轮是一条助手叙述加它发起的工具调用；轮头给意图与规模，轮内叙述是正文、
      工具调用是从属行。历史快照没有对话时间线时降级为工具活动列表，不猜测缺失的叙述。 -->
 <script setup lang="ts">
+import { subAgentLabel } from '../../../../shared/sub-agent-view'
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import type {
   SubAgentActivity,
@@ -35,6 +36,7 @@ const PHASE_LABELS: Readonly<Record<SubAgentPhase, string>> = {
   running: '执行中',
   cancelling: '已请求停止',
   succeeded: '已完成',
+  partial: '部分完成',
   failed: '失败',
   aborted: '已中断'
 }
@@ -45,16 +47,11 @@ const PHASE_MARKS: Readonly<Record<SubAgentPhase, string>> = {
   running: '…',
   cancelling: '×',
   succeeded: '✓',
+  partial: '◐',
   failed: '!',
   aborted: '–'
 }
 
-const TASK_LABELS: Readonly<Record<SubAgentView['taskType'], string>> = {
-  query: '代码查询',
-  research: '技术调研',
-  review: '代码审查',
-  document: '文档编写'
-}
 
 const titleId = useId()
 const runtime = useRuntimeStore()
@@ -227,9 +224,11 @@ function onKeydown(event: KeyboardEvent): void {
   else emit('close')
 }
 
-/** 批次切换按钮的可访问名称：类型相同且状态相同时靠目标区分。 */
-function tabLabel(view: SubAgentView): string {
-  return `${TASK_LABELS[view.taskType]} · ${PHASE_LABELS[view.phase]}：${view.objective}`
+/** 只给重名项加批内位置，状态变化时编号不变。 */
+function tabName(view: SubAgentView, index: number): string {
+  const label = subAgentLabel(view)
+  const repeated = props.views.some(other => other.taskId !== view.taskId && subAgentLabel(other) === label)
+  return repeated ? `${index + 1} · ${label}` : label
 }
 
 function detach(): void {
@@ -312,7 +311,7 @@ async function stopActive(): Promise<void> {
             <header class="dialog-header subagent-header">
               <div class="subagent-identity">
                 <h2 :id="titleId" class="dialog-title">子代理执行</h2>
-                <span v-if="activeView !== null" class="subagent-type">{{ TASK_LABELS[activeView.taskType] }}</span>
+                <span v-if="activeView !== null" class="subagent-type">{{ subAgentLabel(activeView) }}</span>
               </div>
               <div v-if="activeView !== null" class="subagent-meta">
                 <span class="subagent-phase" :class="`is-${activeView.phase}`">{{ PHASE_LABELS[activeView.phase] }}</span>
@@ -326,17 +325,17 @@ async function stopActive(): Promise<void> {
             <!-- 批次切换固定在主体之上：长列表滚到底也还能换任务。 -->
             <div v-if="isBatch" class="subagent-tabs" role="group" aria-label="切换子任务">
               <button
-                v-for="view in views"
+                v-for="(view, index) in views"
                 :key="view.taskId"
                 type="button"
                 :aria-pressed="view.taskId === activeView?.taskId"
-                :aria-label="tabLabel(view)"
+                :aria-label="`${tabName(view, index)} · ${PHASE_LABELS[view.phase]}：${view.objective}`"
                 class="subagent-tab"
                 :class="view.taskId === activeView?.taskId ? 'subagent-tab-active' : ''"
                 @click="activeTaskId = view.taskId"
               >
                 <span class="subagent-tab-mark" :class="`is-${view.phase}`" aria-hidden="true">{{ PHASE_MARKS[view.phase] }}</span>
-                {{ TASK_LABELS[view.taskType] }}
+                {{ tabName(view, index) }}
               </button>
             </div>
 
@@ -424,8 +423,8 @@ async function stopActive(): Promise<void> {
                   上次失败已重试：{{ activeView.lastRetryReason }}
                 </p>
 
-                <p v-if="activeView.errorCode !== null" class="subagent-error">
-                  错误：{{ activeView.errorCode }}<template v-if="activeView.errorMessage !== null">，{{ activeView.errorMessage }}</template>
+                <p v-if="activeView.errorCode !== null || activeView.errorMessage !== null" class="subagent-error">
+                  {{ activeView.phase === 'partial' ? '未完成原因' : '错误' }}：{{ [activeView.errorCode, activeView.errorMessage].filter(Boolean).join('，') }}
                 </p>
 
                 <section v-if="activeView.pending.length > 0" class="subagent-section" aria-label="未解决事项">
