@@ -1,4 +1,4 @@
-/** 手机访问的沙箱桥接：重建无配置启停和扫码请求并校验结果，不暴露设备凭证。 */
+/** 局域网访问的沙箱桥接：重建无配置启停和配对链接请求并校验结果，不暴露设备凭证。 */
 import { ipcRenderer } from 'electron'
 import {
   LAN_REMOTE_CONTROL_CHANNEL, LAN_REMOTE_STATE_EVENT, isLanControlRequest, isLanControlResult, isLanRemoteState

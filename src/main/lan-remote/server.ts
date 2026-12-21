@@ -1,4 +1,4 @@
-/** 手机访问载体：自动端口提供局域网 HTTP 直连，扫码自动登记设备，同源与设备身份校验先于业务分派。 */
+/** 局域网访问载体：自动端口提供局域网 HTTP 直连，链接配对自动登记设备，同源与设备身份校验先于业务分派。 */
 import { createServer } from 'node:http'
 import type { IncomingMessage, ServerResponse, Server } from 'node:http'
 import type { Socket } from 'node:net'
@@ -6,13 +6,13 @@ import { isLanAddress, isLanRecord, hasLanKeys, isLanRequest, isLanSessionTarget
 import { LanAccessError, LanDeviceManager, LAN_COOKIE_NAME, LAN_DEVICE_LIFETIME_SECONDS } from './device-manager'
 import type { LanSessionService } from './session-service'
 import { LanEventStream } from './event-stream'
-import { LanMobileAssets } from './static-assets'
+import { LanWebAssets } from './static-assets'
 
 const MAX_BODY_BYTES = 256 * 1024
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 export class LanServer {
   private server: Server | null = null
-  private readonly assets = new LanMobileAssets()
+  private readonly assets = new LanWebAssets()
   private origins: readonly string[] = []
   private stopped = false
   private readonly sockets = new Set<Socket>()
@@ -30,10 +30,10 @@ export class LanServer {
 
   async start(): Promise<{ readonly origin: string; readonly origins: readonly string[] }> {
     await this.assets.prepare()
-    if (this.stopped) throw new Error('手机访问监听已被取消。')
+    if (this.stopped) throw new Error('局域网访问监听已被取消。')
     const handleRequest = (request: IncomingMessage, response: ServerResponse): void => {
       void this.handle(request, response).catch(error => {
-        const failure = error instanceof LanAccessError ? error : new LanAccessError('INTERNAL_ERROR', '手机访问请求失败，请查看桌面日志。', 500)
+        const failure = error instanceof LanAccessError ? error : new LanAccessError('INTERNAL_ERROR', '局域网访问请求失败，请查看桌面日志。', 500)
         if (!(error instanceof LanAccessError)) console.error('[lan-remote] 请求处理失败：', error)
         if (!response.headersSent) this.json(response, failure.status, { ok: false, error: { code: failure.code, message: failure.message } })
         else response.destroy()
@@ -62,11 +62,11 @@ export class LanServer {
     if (!address || typeof address === 'string' || this.stopped) {
       // 退出可能发生在 listen 尚未完成时，仍用本次局部对象关闭迟到的监听句柄。
       await new Promise<void>(resolve => server.close(() => resolve()))
-      throw new Error('手机访问监听未就绪或已被取消。')
+      throw new Error('局域网访问监听未就绪或已被取消。')
     }
     const origins = this.addresses.map(host => `http://${host}:${address.port}`)
     const origin = origins[0]
-    if (!origin) throw new Error('未找到可供手机连接的局域网地址。')
+    if (!origin) throw new Error('未找到可供局域网连接的地址。')
     this.origins = [...origins, `http://127.0.0.1:${address.port}`]
     this.detachDevices = this.devices.onChanged(id => {
       if (id === null) return
@@ -88,7 +88,7 @@ export class LanServer {
     response.setHeader('Referrer-Policy', 'no-referrer')
     const origin = this.origins.find(value => new URL(value).host === request.headers.host)
     if (this.stopped || !origin || !this.acceptsPeer(request.socket.remoteAddress)) {
-      throw new LanAccessError('FORBIDDEN', '手机访问尚未就绪，或请求不是来自局域网。')
+      throw new LanAccessError('FORBIDDEN', '局域网访问尚未就绪，或请求不是来自局域网。')
     }
     const site = request.headers['sec-fetch-site']
     if ((request.headers.origin !== undefined && request.headers.origin !== origin)
@@ -103,17 +103,23 @@ export class LanServer {
     this.admitRate(peerKey, 1200)
     if (!url.search && await this.assets.serve(url.pathname, request.method, response)) return
     if (site !== undefined && site !== 'same-origin' && site !== 'none') {
-      throw new LanAccessError('FORBIDDEN', '请从手机访问页面发起操作。')
+      throw new LanAccessError('FORBIDDEN', '请从局域网访问页面发起操作。')
     }
     if (request.method === 'POST' && url.pathname === '/api/pair' && !url.search) {
       this.admitRate(`pair:${peerKey}`, 10)
       const body = await this.body(request)
       if (!isLanRecord(body) || !hasLanKeys(body, ['code']) || typeof body.code !== 'string'
         || !/^[A-Za-z0-9_-]{43}$/.test(body.code)) {
-        throw new LanAccessError('INVALID_REQUEST', '连接链接无效，请重新扫描电脑上的二维码。', 400)
+        throw new LanAccessError('INVALID_REQUEST', '连接链接无效，请重新复制宿主电脑上的连接链接。', 400)
       }
       const agent = request.headers['user-agent'] ?? ''
-      const name = /iPad/i.test(agent) ? 'iPad' : /iPhone/i.test(agent) ? 'iPhone' : /Android/i.test(agent) ? 'Android 手机' : '手机浏览器'
+      const name = /iPad/i.test(agent) ? 'iPad'
+        : /iPhone/i.test(agent) ? 'iPhone'
+          : /Android/i.test(agent) ? 'Android 设备'
+            : /Windows/i.test(agent) ? 'Windows 浏览器'
+              : /Macintosh|Mac OS X/i.test(agent) ? 'macOS 浏览器'
+                : /Linux/i.test(agent) ? 'Linux 浏览器'
+                  : '局域网浏览器'
       const pairing = await this.devices.redeem(body.code, name)
       if (this.stopped || response.destroyed) return
       response.setHeader('Set-Cookie', `${LAN_COOKIE_NAME}=${pairing.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${LAN_DEVICE_LIFETIME_SECONDS}`)
@@ -182,7 +188,7 @@ export class LanServer {
     if (response.destroyed || response.writableEnded) return
     const body = JSON.stringify(payload)
     if (body === undefined) throw new LanAccessError('INVALID_RESPONSE', '局域网响应无法编码。', 500)
-    if (Buffer.byteLength(body) > MAX_RESPONSE_BYTES) throw new LanAccessError('PAYLOAD_TOO_LARGE', '响应超出手机传输上限，请在桌面查看。', 413)
+    if (Buffer.byteLength(body) > MAX_RESPONSE_BYTES) throw new LanAccessError('PAYLOAD_TOO_LARGE', '响应超出局域网传输上限，请在宿主电脑桌面查看。', 413)
     response.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }); response.end(body)
   }
   async stop(): Promise<void> {

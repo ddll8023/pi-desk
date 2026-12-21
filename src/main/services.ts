@@ -1,4 +1,4 @@
-/** 主进程业务实例的唯一装配处：配置、项目、信任、网络代理、会话、只读解析宿主池、终端、供应商、资源、更新、记忆、Git 清理、用量统计与手机访问各一份，按依赖顺序建立并互相注入回调。本文件只做实例化，不注册 IPC、不写业务判断；其中系统目录选择与终端守护状态广播经 window-channel.ts 提供，是本文件对窗口投递层的唯一依赖。 */
+/** 主进程业务实例的唯一装配处：配置、项目、信任、网络代理、会话、只读解析宿主池、终端、供应商、资源、更新、记忆、Git 清理、用量统计与局域网访问各一份，按依赖顺序建立并互相注入回调。本文件只做实例化，不注册 IPC、不写业务判断；其中系统目录选择与终端守护状态广播经 window-channel.ts 提供，是本文件对窗口投递层的唯一依赖。 */
 
 import { app } from 'electron'
 import { join } from 'node:path'
@@ -119,7 +119,7 @@ export const sessionManager = new SessionManager({
   cleanupSessionWorkspace: (projectPath, sessionId) => workspaceManager.cleanupForDeletedSession(projectPath, sessionId)
 })
 
-/** 手机访问管理器只装配依赖；局域网入口须显式开启，地址与端口自动确定，无需外部代理。 */
+/** 局域网访问管理器只装配依赖；局域网入口须显式开启，地址与端口自动确定，无需外部代理。 */
 export const lanRemote = new LanRemoteManager(configStore, sessionManager, sdkRuntime, trustManager)
 
 /** Pi 版本检查：启动时后台跑一次，之后按页面请求重查；只读，不写 Pi 的任何配置。 */

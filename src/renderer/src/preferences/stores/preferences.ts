@@ -65,6 +65,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const gitAutoCleanWorktreeOnMerge = ref(true)
   /** 删除会话时是否清理关联且无未提交改动的工作树；默认开，避免残留堆积。 */
   const gitAutoCleanWorktreeOnSessionDelete = ref(true)
+  /** 会话中的工作过程抽屉是否默认展开；默认收起以突出最终回答。 */
+  const defaultExpandProcess = ref(false)
   /** ＋ 菜单「常用消息」段的候选短语；顺序即展示顺序，读取失败或非法时为默认列表。 */
   const quickSendMessages = ref<string[]>([...DEFAULT_QUICK_SEND_MESSAGES])
   const quickSendView = ref<QuickSendView>({ phase: 'idle' })
@@ -102,6 +104,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
       fileExcludePatterns.value = [...result.data.fileExcludePatterns]
       gitAutoCleanWorktreeOnMerge.value = result.data.gitAutoCleanWorktreeOnMerge
       gitAutoCleanWorktreeOnSessionDelete.value = result.data.gitAutoCleanWorktreeOnSessionDelete
+      defaultExpandProcess.value = result.data.defaultExpandProcess
       artifactsPanelOpenBySession.value = [...result.data.artifactsPanelOpenBySession]
     } else actionError.value = result.error
     if (quickSend.ok) quickSendMessages.value = [...quickSend.data.messages]
@@ -177,7 +180,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
         open: entry.open
       })),
       gitAutoCleanWorktreeOnMerge: gitAutoCleanWorktreeOnMerge.value,
-      gitAutoCleanWorktreeOnSessionDelete: gitAutoCleanWorktreeOnSessionDelete.value
+      gitAutoCleanWorktreeOnSessionDelete: gitAutoCleanWorktreeOnSessionDelete.value,
+      defaultExpandProcess: defaultExpandProcess.value
     }
     const pending = (async () => {
       const result = await setUiPreferences(payload)
@@ -199,6 +203,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
       fileExcludePatterns.value = [...result.data.fileExcludePatterns]
       gitAutoCleanWorktreeOnMerge.value = result.data.gitAutoCleanWorktreeOnMerge
       gitAutoCleanWorktreeOnSessionDelete.value = result.data.gitAutoCleanWorktreeOnSessionDelete
+      defaultExpandProcess.value = result.data.defaultExpandProcess
       artifactsPanelOpenBySession.value = [...result.data.artifactsPanelOpenBySession]
     })()
     saving = pending
@@ -294,6 +299,14 @@ export const usePreferencesStore = defineStore('preferences', () => {
     if (showHiddenFiles.value === next) return
 
     showHiddenFiles.value = next
+    await persistUi()
+  }
+
+  /** 切换会话工作过程抽屉是否默认展开。 */
+  async function setDefaultExpandProcess(next: boolean): Promise<void> {
+    if (defaultExpandProcess.value === next) return
+
+    defaultExpandProcess.value = next
     await persistUi()
   }
 
@@ -405,6 +418,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     fileExcludePatterns,
     gitAutoCleanWorktreeOnMerge,
     gitAutoCleanWorktreeOnSessionDelete,
+    defaultExpandProcess,
     artifactsPanelOpenBySession,
     quickSendMessages,
     quickSendView,
@@ -431,6 +445,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     setShowHiddenFiles,
     setGitAutoCleanWorktreeOnMerge,
     setGitAutoCleanWorktreeOnSessionDelete,
+    setDefaultExpandProcess,
     setFileExcludePatterns,
     addFileExcludePattern,
     removeFileExcludePattern,

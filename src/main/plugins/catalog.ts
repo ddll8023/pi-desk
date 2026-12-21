@@ -73,8 +73,8 @@ export const BUILTIN_PLUGINS: readonly BuiltinPlugin[] = [
   },
   {
     id: 'lan-remote',
-    name: '手机访问',
-    summary: '局域网入口、扫码登记设备与手机会话接入。',
+    name: '局域网访问',
+    summary: '局域网入口、连接链接配对与远程浏览器会话接入。',
     dependencies: [],
     register: pageUrl => registerLanRemoteHandlers(pageUrl)
   },

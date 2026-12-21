@@ -1,4 +1,4 @@
-/** 只提供独立手机构建目录中的首页和 assets；真实路径复核阻止目录穿越与符号链接逃逸，不代理开发服务器。 */
+/** 只提供独立局域网网页构建目录中的首页和 assets；真实路径复核阻止目录穿越与符号链接逃逸，不代理开发服务器。 */
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import type { ServerResponse } from 'node:http'
@@ -14,17 +14,17 @@ function inside(root: string, file: string): boolean {
   const path = relative(root, file)
   return path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path)
 }
-export class LanMobileAssets {
+export class LanWebAssets {
   private root: string | null = null
   async prepare(): Promise<void> {
     try {
-      const root = await realpath(resolve(__dirname, '../lan-mobile'))
+      const root = await realpath(resolve(__dirname, '../lan-web'))
       const entry = await realpath(resolve(root, 'index.html'))
-      if (!inside(root, entry) || !(await stat(entry)).isFile()) throw new Error('无效的手机页面入口。')
+      if (!inside(root, entry) || !(await stat(entry)).isFile()) throw new Error('无效的局域网页面入口。')
       this.root = root
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error)
-      throw new Error(`手机网页资源不可用：${detail}。请使用包含 lan-mobile:build 的开发或构建入口生成手机页面。`)
+      throw new Error(`局域网网页资源不可用：${detail}。请使用包含 lan-web:build 的开发或构建入口生成局域网页面。`)
     }
   }
   /** 返回 false 表示不是静态路由，调用方继续走设备认证；静态资源不包含凭据或会话数据。 */
@@ -42,7 +42,7 @@ export class LanMobileAssets {
     const type = TYPES[extname(resource)]
     if (!type || (!entry && resource.endsWith('.html'))) { this.notFound(response); return true }
     try {
-      if (this.root === null) throw new Error('手机页面未准备。')
+      if (this.root === null) throw new Error('局域网页面未准备。')
       const file = await realpath(resolve(this.root, resource))
       const info = await stat(file)
       if (!inside(this.root, file) || !info.isFile() || info.size > 32 * 1024 * 1024) throw new Error('资源不在允许范围。')
@@ -56,6 +56,6 @@ export class LanMobileAssets {
   }
   private notFound(response: ServerResponse): void {
     if (response.destroyed || response.writableEnded) return
-    response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); response.end('手机网页资源不可用。')
+    response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); response.end('局域网网页资源不可用。')
   }
 }

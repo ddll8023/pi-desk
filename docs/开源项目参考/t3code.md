@@ -122,7 +122,7 @@
 | 桌面外壳 | Electron 44 | Electron 44 |
 | 前端 | Vue 3 + Pinia + Tailwind 4 | React + TanStack Router + Tailwind 4（`apps/web` 为主；桌面另打包渲染层，复用 `client-runtime` 与契约，组件复用范围未核实） |
 | 执行宿主 | Electron 内 SDK 宿主 utilityProcess + Pi SDK | 独立 server 进程 + 10 个 provider 适配器（子进程驱动原生协议） |
-| 移动端 | 局域网网页（`src/lan-mobile/`） | Expo 原生 App（iOS/Android） |
+| 移动端 | 局域网网页（`src/lan-web/`） | Expo 原生 App（iOS/Android） |
 | 账号体系 | 无 | Clerk + T3 Connect / T3 Chat |
 | 存储 | `desktop-config.json` + 产品 agent 目录 | `<t3-home>/userdata/settings.json` + 数据库 + provider 原生会话 |
 
@@ -165,7 +165,7 @@
 - 内置浏览器与工作区：`docs/modules/workspace-tabs.md`；实现见 `src/main/browser/element-picker.ts`、`src/renderer/src/browser/`
 - Git 与任务工作区：`docs/modules/git.md`；实现见 `src/main/git/worktree-service.ts`、`turn-snapshot-service.ts`
 - 终端：`docs/modules/terminal-commands.md`；实现见 `src/terminal-daemon/`
-- 手机访问：`docs/modules/lan-remote.md`；实现见 `src/main/lan-remote/`、`src/lan-mobile/`
+- 局域网访问：`docs/modules/lan-remote.md`；实现见 `src/main/lan-remote/`、`src/lan-web/`
 - 供应商与认证：`docs/modules/providers-auth.md`；实现见 `src/main/providers/`、`src/auth-helper/`
 - MCP：`docs/modules/resources-mcp.md`；实现见 `src/main/resources/mcp-*.ts`、`src/shared-process/mcp-session-config.ts`
 - 执行模式与偏好：`docs/modules/preferences.md`；实现见 `src/shared/preferences-api.ts`、`src/main/config/desktop-config-store.ts`

@@ -1,4 +1,4 @@
-<!-- 手机消息阅读区：复用安全 Markdown 和聊天映射，工具详情与历史原文显式展开；滚动只在接近底部时跟随新消息。 -->
+<!-- 局域网消息阅读区：复用安全 Markdown 和聊天映射，工具详情与历史原文显式展开；滚动只在接近底部时跟随新消息。 -->
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import type { HistoryChunk, ProjectionMessage, ToolExecution } from '../../../shared/runtime-api'
@@ -68,60 +68,60 @@ onMounted(() => { void nextTick(() => { if (scroller.value) scroller.value.scrol
 </script>
 
 <template>
-  <main ref="scroller" class="mobile-messages scroll-area" aria-label="对话消息" @scroll.passive="onScroll">
-    <div class="mobile-message-column">
-      <div v-if="history.before !== null" class="mobile-history-action">
+  <main ref="scroller" class="lan-messages scroll-area" aria-label="对话消息" @scroll.passive="onScroll">
+    <div class="lan-message-column">
+      <div v-if="history.before !== null" class="lan-history-action">
         <button type="button" class="control-button" :disabled="history.loading || syncing" @click="emit('earlier')">{{ history.loading ? '正在读取历史…' : '加载更早的对话' }}</button>
       </div>
-      <p v-if="history.error" role="alert" class="mobile-error">{{ history.error }}</p>
-      <p v-if="!turns.length" class="mobile-empty">{{ syncing ? '正在读取会话…' : '这个会话暂无消息。' }}</p>
-      <article v-for="turn in turns" :key="turn.key" :data-turn="turn.key" class="mobile-turn">
-        <div v-for="message in shownMessages(turn)" :key="message.id" class="mobile-message" :class="`is-${message.role}`">
-          <p class="mobile-message-label">{{ message.role === 'user' ? '你' : message.role === 'compaction' ? '上下文压缩' : 'Pi' }}</p>
-          <template v-if="message.compaction"><p class="mobile-muted">{{ message.compaction.summary }}</p></template>
+      <p v-if="history.error" role="alert" class="lan-error">{{ history.error }}</p>
+      <p v-if="!turns.length" class="lan-empty">{{ syncing ? '正在读取会话…' : '这个会话暂无消息。' }}</p>
+      <article v-for="turn in turns" :key="turn.key" :data-turn="turn.key" class="lan-turn">
+        <div v-for="message in shownMessages(turn)" :key="message.id" class="lan-message" :class="`is-${message.role}`">
+          <p class="lan-message-label">{{ message.role === 'user' ? '你' : message.role === 'compaction' ? '上下文压缩' : 'Pi' }}</p>
+          <template v-if="message.compaction"><p class="lan-muted">{{ message.compaction.summary }}</p></template>
           <template v-for="block in message.blocks" :key="block.key">
             <template v-if="block.kind === 'text'">
               <ImageAnnotationCanvas v-if="block.image && block.annotations !== undefined" :src="block.image.dataUrl"
                 alt="对话中的标注图片" :document="block.annotations" max-height="20rem" />
-              <img v-else-if="block.image" :src="block.image.dataUrl" alt="对话中的图片附件" class="mobile-message-image" loading="lazy" />
-              <section v-if="block.annotations !== undefined" class="mobile-detail" aria-label="图片标注说明">
-                <p class="mobile-detail-label">图片标注说明</p>
+              <img v-else-if="block.image" :src="block.image.dataUrl" alt="对话中的图片附件" class="lan-message-image" loading="lazy" />
+              <section v-if="block.annotations !== undefined" class="lan-detail" aria-label="图片标注说明">
+                <p class="lan-detail-label">图片标注说明</p>
                 <p v-if="block.annotations.overview" style="white-space: pre-wrap; overflow-wrap: anywhere">整图：{{ block.annotations.overview }}</p>
                 <ol style="list-style: none; padding: 0"><li v-for="annotation in block.annotations.annotations" :key="annotation.id" style="white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px"><strong>{{ annotation.id }} · </strong>{{ annotation.text }}</li></ol>
               </section>
-              <details v-if="block.skill" class="mobile-detail"><summary>技能 · {{ block.skill.name }}</summary><pre class="scroll-area">{{ block.skill.content }}</pre></details>
+              <details v-if="block.skill" class="lan-detail"><summary>技能 · {{ block.skill.name }}</summary><pre class="scroll-area">{{ block.skill.content }}</pre></details>
               <MarkdownContent v-if="block.text" :text="block.text" />
-              <p v-if="block.truncated" class="mobile-muted">此段正文已截断，可展开这一轮原文。</p>
+              <p v-if="block.truncated" class="lan-muted">此段正文已截断，可展开这一轮原文。</p>
             </template>
-            <details v-else-if="block.kind === 'thinking'" class="mobile-detail"><summary>思考过程</summary><MarkdownContent :text="block.text" /><p v-if="block.truncated" class="mobile-muted">思考正文已截断。</p></details>
-            <details v-else class="mobile-detail mobile-tool">
-              <summary><span class="mobile-tool-name">{{ block.toolName }}</span><span class="mobile-muted">{{ block.execution ? phases[block.execution.phase] : '等待执行记录' }}</span></summary>
+            <details v-else-if="block.kind === 'thinking'" class="lan-detail"><summary>思考过程</summary><MarkdownContent :text="block.text" /><p v-if="block.truncated" class="lan-muted">思考正文已截断。</p></details>
+            <details v-else class="lan-detail lan-tool">
+              <summary><span class="lan-tool-name">{{ block.toolName }}</span><span class="lan-muted">{{ block.execution ? phases[block.execution.phase] : '等待执行记录' }}</span></summary>
               <template v-if="block.execution">
-                <div v-if="block.execution.argsText"><p class="mobile-detail-label">参数</p><pre class="scroll-area">{{ block.execution.argsText }}</pre></div>
-                <div v-if="block.execution.diff?.lines.length"><p class="mobile-detail-label">变更 · {{ block.execution.diff.source === 'args' ? '根据参数推断' : '执行结果' }}</p><pre class="scroll-area">{{ block.execution.diff.lines.map(line => `${line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : ' '} ${line.text}`).join('\n') }}</pre></div>
-                <div v-if="block.execution.text"><p class="mobile-detail-label">结果</p><pre class="scroll-area">{{ block.execution.text }}</pre></div>
-                <p v-if="block.execution.argsTruncated || block.execution.textTruncated" class="mobile-muted">内容已截断，可从这一轮原文继续读取。</p>
+                <div v-if="block.execution.argsText"><p class="lan-detail-label">参数</p><pre class="scroll-area">{{ block.execution.argsText }}</pre></div>
+                <div v-if="block.execution.diff?.lines.length"><p class="lan-detail-label">变更 · {{ block.execution.diff.source === 'args' ? '根据参数推断' : '执行结果' }}</p><pre class="scroll-area">{{ block.execution.diff.lines.map(line => `${line.kind === 'add' ? '+' : line.kind === 'remove' ? '-' : ' '} ${line.text}`).join('\n') }}</pre></div>
+                <div v-if="block.execution.text"><p class="lan-detail-label">结果</p><pre class="scroll-area">{{ block.execution.text }}</pre></div>
+                <p v-if="block.execution.argsTruncated || block.execution.textTruncated" class="lan-muted">内容已截断，可从这一轮原文继续读取。</p>
               </template>
             </details>
           </template>
-          <p v-if="message.failure" role="status" class="mobile-error">{{ message.failure }}</p>
+          <p v-if="message.failure" role="status" class="lan-error">{{ message.failure }}</p>
         </div>
-        <div v-if="turn.historyId" class="mobile-turn-history">
-          <button type="button" class="mobile-link-button" :aria-expanded="openTurns.has(turn.historyId)" @click="toggle(turn.historyId)">{{ openTurns.has(turn.historyId) ? '收起这一轮原文' : '查看这一轮原文' }}</button>
+        <div v-if="turn.historyId" class="lan-turn-history">
+          <button type="button" class="lan-link-button" :aria-expanded="openTurns.has(turn.historyId)" @click="toggle(turn.historyId)">{{ openTurns.has(turn.historyId) ? '收起这一轮原文' : '查看这一轮原文' }}</button>
           <div v-if="openTurns.has(turn.historyId)">
-            <p v-if="history.turns[turn.historyId]?.loading" role="status" class="mobile-muted">正在读取原文…</p>
-            <p v-if="history.turns[turn.historyId]?.error" role="alert" class="mobile-error">{{ history.turns[turn.historyId]?.error }}<button type="button" class="mobile-link-button" @click="emit('turn', turn.historyId, false)">重试</button></p>
-            <p v-if="turn.user?.turn != null && history.turns[turn.historyId]?.loaded" class="mobile-muted">正在查看这一轮的原文快照；收起后回到实时内容。</p>
+            <p v-if="history.turns[turn.historyId]?.loading" role="status" class="lan-muted">正在读取原文…</p>
+            <p v-if="history.turns[turn.historyId]?.error" role="alert" class="lan-error">{{ history.turns[turn.historyId]?.error }}<button type="button" class="lan-link-button" @click="emit('turn', turn.historyId, false)">重试</button></p>
+            <p v-if="turn.user?.turn != null && history.turns[turn.historyId]?.loaded" class="lan-muted">正在查看这一轮的原文快照；收起后回到实时内容。</p>
             <button v-if="history.turns[turn.historyId]?.next" type="button" class="control-button" :disabled="history.turns[turn.historyId]?.loading" @click="emit('turn', turn.historyId, true)">继续加载这一轮</button>
-            <div v-for="chunk in history.turns[turn.historyId]?.chunks ?? []" :key="historyChunkKey(chunk)" class="mobile-chunk-action">
-              <button type="button" class="mobile-link-button" :disabled="history.turns[turn.historyId]?.loading" @click="emit('chunk', turn.historyId, chunk)">继续读取{{ chunkLabels[chunk.field] }}</button>
-              <p v-if="history.turns[turn.historyId]?.chunkStates[historyChunkKey(chunk)]?.error" role="alert" class="mobile-error">{{ history.turns[turn.historyId]?.chunkStates[historyChunkKey(chunk)]?.error }}</p>
+            <div v-for="chunk in history.turns[turn.historyId]?.chunks ?? []" :key="historyChunkKey(chunk)" class="lan-chunk-action">
+              <button type="button" class="lan-link-button" :disabled="history.turns[turn.historyId]?.loading" @click="emit('chunk', turn.historyId, chunk)">继续读取{{ chunkLabels[chunk.field] }}</button>
+              <p v-if="history.turns[turn.historyId]?.chunkStates[historyChunkKey(chunk)]?.error" role="alert" class="lan-error">{{ history.turns[turn.historyId]?.chunkStates[historyChunkKey(chunk)]?.error }}</p>
             </div>
           </div>
         </div>
       </article>
-      <p v-if="truncated" class="mobile-muted mobile-history-action">当前展示经过裁剪；可加载更早对话或展开原文，完整记录保留在电脑。</p>
+      <p v-if="truncated" class="lan-muted lan-history-action">当前展示经过裁剪；可加载更早对话或展开原文，完整记录保留在宿主电脑。</p>
     </div>
-    <button v-if="!follow" type="button" class="mobile-follow control-button" @click="follow = true; scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' })">回到最新消息</button>
+    <button v-if="!follow" type="button" class="lan-follow control-button" @click="follow = true; scroller?.scrollTo({ top: scroller.scrollHeight, behavior: 'auto' })">回到最新消息</button>
   </main>
 </template>

@@ -1,4 +1,4 @@
-/** 单个手机连接的 SSE 同步：先观察增量再读取基准；独立背压和断流，不向 SDK 转发手机确认水位。 */
+/** 单个局域网连接的 SSE 同步：先观察增量再读取基准；独立背压和断流，不向 SDK 转发远端确认水位。 */
 import type { ServerResponse } from 'node:http'
 import type { LanSessionTarget } from '../../shared/lan-remote-api'
 import type { ProjectionBatch, RuntimeStatus } from '../../shared/runtime-api'
@@ -79,7 +79,7 @@ export class LanEventStream {
     if (this.closed) return
     const bytes = Buffer.byteLength(JSON.stringify(event))
     if (this.queue.length >= MAX_QUEUE_EVENTS || this.queuedBytes + bytes > MAX_QUEUE_BYTES) {
-      this.fail(new LanAccessError('RESYNC_REQUIRED', '手机连接积压，请重新连接并获取会话快照。', 409))
+      this.fail(new LanAccessError('RESYNC_REQUIRED', '局域网连接积压，请重新连接并获取会话快照。', 409))
       return
     }
     this.queue.push({ event, bytes }); this.queuedBytes += bytes
@@ -119,7 +119,7 @@ export class LanEventStream {
   private async send(type: string, data: unknown): Promise<void> {
     if (this.closed || this.response.destroyed) return
     const payload = `id: ${++this.sequence}\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`
-    if (Buffer.byteLength(payload) > MAX_QUEUE_BYTES) throw new LanAccessError('PAYLOAD_TOO_LARGE', '会话快照超出手机传输上限，请在桌面查看。', 413)
+    if (Buffer.byteLength(payload) > MAX_QUEUE_BYTES) throw new LanAccessError('PAYLOAD_TOO_LARGE', '会话快照超出局域网传输上限，请在宿主电脑桌面查看。', 413)
     if (this.response.write(payload)) return
     await new Promise<void>((resolve, reject) => {
       const finish = (error?: Error): void => {
@@ -128,8 +128,8 @@ export class LanEventStream {
         if (error) reject(error); else resolve()
       }
       const drain = (): void => finish()
-      const close = (): void => finish(new Error('手机连接已关闭。'))
-      const timer = setTimeout(() => finish(new LanAccessError('SLOW_CLIENT', '手机连接持续阻塞，请重新连接。', 409)), 5_000)
+      const close = (): void => finish(new Error('局域网连接已关闭。'))
+      const timer = setTimeout(() => finish(new LanAccessError('SLOW_CLIENT', '局域网连接持续阻塞，请重新连接。', 409)), 5_000)
       this.response.once('drain', drain); this.response.once('close', close)
     })
   }
@@ -148,7 +148,7 @@ export class LanEventStream {
     for (const detach of this.detach.splice(0)) detach()
     this.queue.length = 0; this.queuedBytes = 0
     if (endResponse && !this.response.destroyed) {
-      // 已阻塞的大缓冲不能等手机继续读取，否则超时断流仍会占住内存和 socket。
+      // 已阻塞的大缓冲不能等客户端继续读取，否则超时断流仍会占住内存和 socket。
       if (this.response.writableLength > 64 * 1024) this.response.destroy()
       else this.response.end()
     }

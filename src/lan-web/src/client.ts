@@ -1,4 +1,4 @@
-/** 手机网络入口：同源访问局域网 HTTP 服务，扫码自动登记与 Cookie 认证；写请求保留原身份且不自动重发。 */
+/** 局域网浏览器网络入口：同源访问局域网 HTTP 服务，链接配对登记与 Cookie 认证；写请求保留原身份且不自动重发。 */
 import {
   isLanConnectionInfo, isLanEnvelope, isLanOrigin, isLanPairResult, isLanRequest, isLanSessionTarget, LAN_REMOTE_PROTOCOL_VERSION
 } from '../../shared/lan-remote-api'
@@ -17,14 +17,14 @@ export function isUncertainWriteFailure(error: unknown): error is LanClientError
     || ['DEVICE_CHANGED', 'SERVER_CHANGED', 'INVALID_RESPONSE', 'PAYLOAD_TOO_LARGE', 'RUNTIME_TIMEOUT', 'RUNTIME_EXITED', 'RUNTIME_PROTOCOL_ERROR'].includes(error.code))
 }
 function checkVersion(version: number): void {
-  if (version !== LAN_REMOTE_PROTOCOL_VERSION) throw new LanClientError('PROTOCOL_MISMATCH', '手机页面与桌面协议不一致，请刷新页面；仍不一致时更新桌面应用。')
+  if (version !== LAN_REMOTE_PROTOCOL_VERSION) throw new LanClientError('PROTOCOL_MISMATCH', '网页端与桌面协议不一致，请刷新页面；仍不一致时更新桌面应用。')
 }
 export function isWrite(command: LanOperation): boolean {
   return command.operation === 'open' || command.operation === 'create' || command.operation === 'prompt'
     || command.operation === 'abort' || command.operation === 'respond' || command.operation === 'compact'
 }
 
-export class MobileClient {
+export class LanClient {
   private serverId = ''
   private deviceId = ''
   async connect(signal?: AbortSignal): Promise<LanConnectionInfo> {
@@ -42,7 +42,7 @@ export class MobileClient {
     return result
   }
   prepare(command: LanOperation): LanRequest {
-    if (!this.serverId) throw new LanClientError('NOT_CONNECTED', '尚未连接电脑，请先重新连接。')
+    if (!this.serverId) throw new LanClientError('NOT_CONNECTED', '尚未连接宿主电脑，请先重新连接。')
     // 网络载荷也从当前编辑状态分离，之后修改草稿不能改变待重试请求的正文。
     // getRandomValues 可用于局域网 HTTP 页面，不依赖仅安全上下文可用的 randomUUID。
     const requestId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -70,7 +70,7 @@ export class MobileClient {
   }
 
   private async fetchJson<T>(path: string, body: unknown, accepts: (data: unknown) => data is T, signal?: AbortSignal): Promise<T> {
-    if (!isLanOrigin(location.origin)) throw new LanClientError('LAN_ADDRESS_REQUIRED', '请使用电脑二维码中的局域网地址连接。')
+    if (!isLanOrigin(location.origin)) throw new LanClientError('LAN_ADDRESS_REQUIRED', '请使用宿主电脑提供的局域网链接访问。')
     const controller = new AbortController()
     const abort = (): void => controller.abort()
     signal?.addEventListener('abort', abort, { once: true })
@@ -81,17 +81,17 @@ export class MobileClient {
         credentials: 'same-origin', mode: 'same-origin', referrerPolicy: 'same-origin', cache: 'no-store', redirect: 'error', signal: controller.signal,
         ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }) })
       const text = await response.text()
-      if (text.length > 16 * 1024 * 1024) throw new LanClientError('PAYLOAD_TOO_LARGE', '响应过大，请在桌面查看。', response.status)
+      if (text.length > 16 * 1024 * 1024) throw new LanClientError('PAYLOAD_TOO_LARGE', '响应过大，请在宿主电脑桌面查看。', response.status)
       let value: unknown
-      try { value = JSON.parse(text) } catch { throw new LanClientError('INVALID_RESPONSE', '电脑返回了无法识别的响应，请重新连接。', response.status) }
-      if (!isLanEnvelope(value, accepts)) throw new LanClientError('INVALID_RESPONSE', '电脑响应不符合当前协议，请刷新页面。', response.status)
+      try { value = JSON.parse(text) } catch { throw new LanClientError('INVALID_RESPONSE', '宿主电脑返回了无法识别的响应，请重新连接。', response.status) }
+      if (!isLanEnvelope(value, accepts)) throw new LanClientError('INVALID_RESPONSE', '宿主电脑响应不符合当前协议，请刷新页面。', response.status)
       if (!value.ok) throw new LanClientError(value.error.code, value.error.message, response.status)
-      if (!response.ok) throw new LanClientError('HTTP_ERROR', `电脑请求失败（${response.status}）。`, response.status)
+      if (!response.ok) throw new LanClientError('HTTP_ERROR', `宿主电脑请求失败（${response.status}）。`, response.status)
       return value.data
     } catch (error) {
       if (error instanceof LanClientError) throw error
-      if (controller.signal.aborted) throw new LanClientError('INTERRUPTED', signal?.aborted ? '页面操作已取消。' : '连接超时，请确认电脑上的手机访问已开启，手机和电脑连接同一网络。')
-      throw new LanClientError('NETWORK_ERROR', `无法连接电脑：${errorMessage(error)}`)
+      if (controller.signal.aborted) throw new LanClientError('INTERRUPTED', signal?.aborted ? '页面操作已取消。' : '连接超时，请确认宿主电脑已开启局域网访问，且当前设备处于同一局域网。')
+      throw new LanClientError('NETWORK_ERROR', `无法连接宿主电脑：${errorMessage(error)}`)
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort) }
   }
 }

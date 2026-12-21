@@ -143,6 +143,8 @@ export interface UiPreferences {
   readonly gitAutoCleanWorktreeOnMerge: boolean
   /** 删除会话时是否清理该会话关联且无未提交改动的工作树；默认开。 */
   readonly gitAutoCleanWorktreeOnSessionDelete: boolean
+  /** 会话中的工作过程抽屉是否默认展开；默认 false（收起以突出最终回答）。 */
+  readonly defaultExpandProcess: boolean
 }
 
 /** 右侧面板宽度是否在存储边界内；非整数与越界值一律拒绝。 */
@@ -161,6 +163,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
       || key === 'markdownDefaultView' || key === 'terminalLinkOpenMode'
       || key === 'showHiddenFiles' || key === 'fileExcludePatterns'
       || key === 'gitAutoCleanWorktreeOnMerge' || key === 'gitAutoCleanWorktreeOnSessionDelete'
+      || key === 'defaultExpandProcess'
       || key === 'artifactsPanelOpenBySession'
   ))) return false
   if (typeof value.sidebarCollapsed !== 'boolean' || !isUiTheme(value.theme)) return false
@@ -168,6 +171,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
   if (typeof value.showHiddenFiles !== 'boolean') return false
   if (typeof value.gitAutoCleanWorktreeOnMerge !== 'boolean') return false
   if (typeof value.gitAutoCleanWorktreeOnSessionDelete !== 'boolean') return false
+  if (typeof value.defaultExpandProcess !== 'boolean') return false
   if (typeof value.rightPanelOpen !== 'boolean' || !isRightPanelWidth(value.rightPanelWidth)) return false
   if (!isRightPanelTab(value.rightPanelTab)) return false
   if (!isMarkdownDefaultView(value.markdownDefaultView)) return false

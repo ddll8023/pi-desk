@@ -11,7 +11,7 @@
 | `src/main/window.ts` | 唯一窗口的创建、主题与标题栏配色、导航与权限限制、单实例聚焦 |
 | `src/main/window-channel.ts` | 窗口引用、向页面投递事件与全部业务广播、系统目录选择；不持有业务实例，终端状态来源由组合根注册 |
 | `src/main/asset-protocol.ts` | 应用与 HTML 预览协议注册、应用资产处理、页面地址解析、目录越界判定与生产 CSP；预览资源处理归[文件模块](files-editor.md)的独立会话 |
-| `src/main/services.ts` | 主进程业务实例的唯一装配处（配置、项目、信任、网络代理、会话、任务工作区、终端、供应商、资源、更新、记忆、Git 清理、用量统计、手机访问） |
+| `src/main/services.ts` | 主进程业务实例的唯一装配处（配置、项目、信任、网络代理、会话、任务工作区、终端、供应商、资源、更新、记忆、Git 清理、用量统计、局域网访问） |
 | `src/main/ipc/dispatch.ts` | IPC 注册包装、调用者校验、有界标识与 MCP 服务器名校验 |
 | `src/preload/index.ts` | 只合并各域 Api 并暴露 `window.desktop`，不含 channel 调用与校验 |
 | `src/preload/*.ts`（域文件） | 按业务域各一个文件（`desktop`、`projects`、`sessions`、`runtime`、`terminal`、`git`、`worktree`、`git-cleanup`、`preferences`、`providers`、`updates`、`trust`、`extension-ui`、`memory`、`lan-remote`、`browser`、`plugins`、`usage-stats`、`process-usage`、`agent-home`、`network`），各自承载固定 channel 调用、声明字段载荷重建、响应与事件校验、订阅释放 |
@@ -40,7 +40,7 @@
 | `src/shared/runtime/resources.ts` | 资源、诊断与 MCP 契约，并集中校验 Runtime、消息投影、历史及工具语义摘要载荷 |
 | `src/shared/runtime/background.ts` | 后台任务契约：进程快照（任务标识、用途名、命令、pid、端口、阶段、退出码）、停止与输出读取请求、输出尾部行数上限，以及跨进程校验 |
 | `src/shared/runtime/api.ts` | `RuntimeApi` 桥接接口：聚合会话状态与命令、消息投影、模型能力、资源与 MCP、后台任务方法；具体载荷由对应契约维护 |
-| `src/shared/runtime/projection-reducer.ts` | 桌面与手机共用的纯消息／工具增量合并；活动状态由调用方独立处理，长度或消息身份不符时返回 null 并转快照 |
+| `src/shared/runtime/projection-reducer.ts` | 桌面与局域网网页共用的纯消息／工具增量合并；活动状态由调用方独立处理，长度或消息身份不符时返回 null 并转快照 |
 
 请求目标的运行实例与绑定代际由主进程登记，不等同于标签键或可变的当前项目；按会话读取历史不带这两项，由主进程判定该会话走绑定路径还是日志路径。后台投影留底是页面展示缓存，SDK 会话和历史文件仍是另一层生命周期。`stores/runtime.ts` 只是装配门面：会话运行、历史缓存、模型能力与模型展示偏好分别落在 `runtime-core`、`runtime-history`、`runtime-models`、`runtime-model-display`，门面保留原有公开成员与历史类型再导出，消费者不需要改调用点。
 
@@ -58,7 +58,7 @@
 | 终端与快捷命令 | 全局与项目范围命令列表 |
 | 更新 | 扩展自动更新开关 |
 | 记忆 | 全局记忆开关；只由 `MemoryManager` 写入，宿主与页面都只读同一份结果 |
-| 手机访问 | 手机设备身份与凭证摘要；自动连接地址、监听状态与一次性连接码不落盘 |
+| 局域网访问 | 局域网已配对设备身份与凭证摘要；自动连接地址、监听状态与一次性连接码不落盘 |
 
 文件位于 `userData/desktop-config.json`。全部读写串行进行，保存前比对已加载的磁盘文件标识；读失败可进入只读降级，结构损坏走备份重建。其他服务通过同一个实例访问，不另行直接覆盖此文件。应用单实例锁由 `src/main/app-lifecycle.ts` 的 `acquireSingleInstance` 建立。
 
@@ -135,7 +135,7 @@
 
 界面字号由偏好写入根节点 `--ui-font-size`，`--text-*` 字号令牌据此换算；布局间距与控件尺寸仍按 rem 基准，不随字号变化。
 
-手机网页有独立样式入口 `src/lan-mobile/src/mobile.css`：复用基础令牌与共享组件样式后追加窄屏规则，不重复定义主题。
+局域网网页有独立样式入口 `src/lan-web/src/lan.css`：复用基础令牌与共享组件样式后追加自适应规则，不重复定义主题。
 `src/renderer/src/ui/lancer-light-ui/running-border.css` 由 `TaskRunningBorder.vue` 就近按需加载，不污染主全局样式。
 全局主题与主进程窗口背景／覆盖层颜色存在同步关系，改动不只影响单个组件。
 
@@ -147,12 +147,12 @@
 | `package-lock.json` | npm 解析结果；与依赖声明共同确定安装内容 |
 | `tsconfig.json` | Node 与页面共享的严格类型选项 |
 | `tsconfig.node.json` | 主进程、preload、宿主、终端守护进程、跨进程设施、一次性入口、共享契约与现有 TS 测试的检查范围 |
-| `tsconfig.web.json` | Vue 页面、共享契约与手机网页的浏览器检查范围 |
+| `tsconfig.web.json` | Vue 页面、共享契约与局域网网页的浏览器检查范围 |
 | `electron.vite.config.ts` | `src/main/index.ts` → `out/main/index.cjs`；`src/preload/index.ts` → `out/preload/index.cjs`；`src/renderer/index.html` → 页面产物 |
 | `vite.auth-helper.config.ts` | `src/auth-helper/index.ts` → `out/auth-helper/index.mjs` |
 | `vite.sdk-host.config.ts` | SDK 宿主（`index`）、CLI（`pi-cli`）、版本检查（`update-check`）、扩展更新（`package-update`）、扩展安装（`package-install`）、运行时安装（`runtime-install`）、子代理写入守卫（`sub-agent-write-guard`）七入口 → `out/sdk-host/` 下各自 ESM 产物 |
 | `vite.terminal-daemon.config.ts` | `src/terminal-daemon/index.ts` → `out/terminal-daemon/index.cjs`；原生 PTY 与终端依赖保留外部引用 |
-| `vite.lan-mobile.config.ts` | `src/lan-mobile/index.html` → `out/lan-mobile/`；手机网页产物，供手机访问的局域网 HTTP 服务读取 |
+| `vite.lan-web.config.ts` | `src/lan-web/index.html` → `out/lan-web/`；局域网网页产物，供局域网 HTTP 服务读取 |
 | `electron-builder.yml` | 随包文件、图标、平台发行目标、随包 MCP 二进制与第三方许可映射、输出目录；生产依赖随应用分发 |
 | `scripts/start-dev.cmd` | 对应平台的开发启动包装 |
 | `scripts/start-dev.command` | macOS 开发启动包装，可在 Finder 双击运行 |

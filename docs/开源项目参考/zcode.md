@@ -185,7 +185,7 @@
 - 记忆：`docs/modules/memory.md`；实现见 `src/main/memory/memory-manager.ts`、`src/sdk-host/memory/`；使用规范由全局技能 `memory-store` 维护
 - 技能与 MCP：`docs/modules/skill-guard.md`、`docs/modules/resources-mcp.md`；实现见 `resources/agent/extensions/skill-guard/`、`src/main/resources/mcp-config-reader.ts`、`src/shared-process/mcp-session-config.ts`
 - Git 与任务工作区：`docs/modules/git.md`；实现见 `src/main/git/worktree-service.ts`、`turn-snapshot-service.ts`
-- 手机访问：`docs/modules/lan-remote.md`；实现见 `src/main/lan-remote/`、`src/lan-mobile/`
+- 局域网访问：`docs/modules/lan-remote.md`；实现见 `src/main/lan-remote/`、`src/lan-web/`
 - 供应商与认证：`docs/modules/providers-auth.md`；实现见 `src/main/providers/auth-manager.ts`、`src/auth-helper/`
 - 文件与编辑器：`docs/modules/files-editor.md`；实现见 `src/main/projects/project-file-content.ts`、`src/renderer/src/editor/`
 - 终端：`docs/modules/terminal-commands.md`；实现见 `src/main/terminal/terminal-manager.ts`、`src/terminal-daemon/`

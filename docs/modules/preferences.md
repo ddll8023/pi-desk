@@ -4,7 +4,7 @@
 
 ## 职责与入口
 
-负责界面主题与界面字号、侧栏与右侧面板、Markdown 默认视图、文件排除规则与显隐模式、终端链接打开模式、Git 清理策略、快捷输入短语，以及统一偏好服务对模型展示、快捷命令和功能开关的适配。入口为设置页常规分组下的「外观」（主题与界面字号）与相应布局、终端控件；文件、终端、快捷命令、Git 清理策略与快捷输入的设置项已随各自能力移入设置页「插件」分节。
+负责界面主题与界面字号、执行过程默认展开状态、侧栏与右侧面板、Markdown 默认视图、文件排除规则与显隐模式、终端链接打开模式、Git 清理策略、快捷输入短语，以及统一偏好服务对模型展示、快捷命令和功能开关的适配。入口为设置页常规分组下的「外观」（主题、界面字号与对话展示）与相应布局、终端控件；文件、终端、快捷命令、Git 清理策略与快捷输入的设置项已随各自能力移入设置页「插件」分节。
 
 设置页导航不是设置值存储；窗口位置、项目列表、认证秘密和 Pi 自己的默认模型不归此模块独立写入。业务开关由本模块提供配置入口，实际运行行为由对应模块持有。
 
@@ -13,7 +13,7 @@
 | 文件 | 用途 |
 | --- | --- |
 | `src/main/preferences/preferences-manager.ts` | 通过共享配置实例读取／保存偏好，返回页面结果 |
-| `src/shared/preferences-api.ts` | 主题、界面字号、布局、终端链接模式、文件排除与显隐、Git 清理策略、模型显示、自动更新与快捷发送短语的契约及校验，以及短语共享规范化 |
+| `src/shared/preferences-api.ts` | 主题、界面字号、执行过程默认展开状态、布局、终端链接模式、文件排除与显隐、Git 清理策略、模型显示、自动更新与快捷发送短语的契约及校验，以及短语共享规范化 |
 | `src/renderer/src/preferences/stores/preferences.ts` | 偏好展示与动作状态、布局修改的保存状态 |
 | `src/renderer/src/preferences/services/preferences.ts` | 固定偏好桥接与普通载荷重建 |
 | `src/renderer/src/preferences/ui-font.ts` | 把界面字号写入根节点 `--ui-font-size`；文字阶梯据此换算，布局尺寸不变 |
@@ -25,7 +25,7 @@
 
 - [F-config](shared.md#f-configdesktop-配置混合)：`src/main/config/desktop-config-store.ts` 才是 `desktop-config.json` 的唯一持久化所有者；PreferencesManager 不另建第二份文件写入。
 - [F-assembly](shared.md#f-assembly进程与页面组装混合)：`registerPreferencesHandlers` 校验完整偏好请求并应用原生主题；preload 提供固定接口，布局值由 `src/renderer/src/shell/components/AppShell.vue` 消费。
-- [应用外壳](app-shell.md)：`SettingsView.vue` 的外观分节（主题与界面字号）、`RightPanel.vue` 的宽度／页签、标题栏的布局开关。
+- [应用外壳](app-shell.md)：`SettingsView.vue` 的外观分节（主题、界面字号与对话展示）、`RightPanel.vue` 的宽度／页签、标题栏的布局开关。
 - [供应商](providers-auth.md)：隐藏模型列表的读写通过本模块服务，交互状态当前位于综合 Runtime Store。
 - [终端](terminal-commands.md)：快捷命令有独立业务契约与 Store，配置适配复用 PreferencesManager；终端链接打开模式随 UI 偏好保存，由终端设置节与终端视图消费。
 - [更新](updates-runtime.md)：启动扩展自动更新消费自动更新开关。

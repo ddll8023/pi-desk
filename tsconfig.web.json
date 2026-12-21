@@ -10,8 +10,8 @@
     "src/renderer/src/**/*.ts",
     "src/renderer/src/**/*.vue",
     "src/shared/**/*.ts",
-    "src/lan-mobile/src/**/*.ts",
-    "src/lan-mobile/src/**/*.vue"
+    "src/lan-web/src/**/*.ts",
+    "src/lan-web/src/**/*.vue"
   ],
   "exclude": [
     "src/renderer/src/**/*.test.ts"

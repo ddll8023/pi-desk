@@ -1,4 +1,4 @@
-/** 手机访问编排：自动发现局域网地址并分配端口，显式开启后提供扫码连接，关闭和退出均收敛连接。 */
+/** 局域网访问编排：自动发现局域网地址并分配端口，显式开启后提供链接配对，关闭和退出均收敛连接。 */
 import { randomUUID } from 'node:crypto'
 import { networkInterfaces } from 'node:os'
 import type { DesktopConfigStore } from '../config/desktop-config-store'
@@ -75,9 +75,9 @@ export class LanRemoteManager {
         case 'pair': {
           const origin = this.origin
           const serverId = this.serverId
-          if (this.phase !== 'running' || !origin || !serverId) throw new LanAccessError('SERVICE_STOPPED', '请先在桌面开启手机访问。', 409)
+          if (this.phase !== 'running' || !origin || !serverId) throw new LanAccessError('SERVICE_STOPPED', '请先在桌面开启局域网访问。', 409)
           const pairing = await this.devices.createPairing()
-          if (this.shuttingDown || this.serverId !== serverId) throw new LanAccessError('SERVICE_STOPPED', '手机访问已关闭。', 409)
+          if (this.shuttingDown || this.serverId !== serverId) throw new LanAccessError('SERVICE_STOPPED', '局域网访问已关闭。', 409)
           return { kind: 'pairing', url: `${origin}/pair#code=${pairing.code}`, expiresAt: pairing.expiresAt, serverId }
         }
         case 'revoke': await this.devices.revoke(request.deviceId); break
@@ -93,19 +93,19 @@ export class LanRemoteManager {
     await this.stopCurrent()
     this.phase = 'starting'; this.lastError = null; this.publish()
     try {
-      if (this.shuttingDown) throw new Error('应用正在退出，已取消手机访问监听。')
+      if (this.shuttingDown) throw new Error('应用正在退出，已取消局域网访问监听。')
       const addresses = localAddresses()
       if (!addresses.length) throw new Error('未找到局域网连接，请先让电脑连接 Wi-Fi 或有线网络，再重新开启。')
       const serverId = randomUUID()
       const service = new LanSessionService(serverId, this.store, this.devices, this.sessions, this.runtime, this.trust)
       const server: LanServer = new LanServer(addresses, this.devices, service, error => {
         if (this.server !== server) return
-        this.lastError = `手机访问监听失败：${error.message}`
+        this.lastError = `局域网访问监听失败：${error.message}`
         void this.control({ action: 'stop' }).catch(failure => console.error('[lan-remote] 故障状态收敛失败：', failure))
       })
       this.server = server
       const endpoint = await server.start()
-      if (this.shuttingDown) throw new Error('应用正在退出，已取消手机访问监听。')
+      if (this.shuttingDown) throw new Error('应用正在退出，已取消局域网访问监听。')
       this.origin = endpoint.origin; this.serverId = serverId
       this.origins = endpoint.origins; this.phase = 'running'
     } catch (error) {
@@ -121,7 +121,7 @@ export class LanRemoteManager {
     this.origin = null; this.origins = []; this.serverId = null
     try { if (server) await server.stop() } finally { this.phase = 'stopped'; this.publish() }
   }
-  /** 同步阻止新请求，再等待已排队的启停收尾；不要求用户先关闭手机页面。 */
+  /** 同步阻止新请求，再等待已排队的启停收尾；不要求用户先关闭远程网页。 */
   async shutdown(): Promise<void> {
     this.shuttingDown = true
     this.devices.clearPairing(); this.detachDevices()

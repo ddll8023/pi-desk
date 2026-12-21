@@ -1,7 +1,6 @@
-<!-- 手机访问设置：一键开启局域网入口并自动展示二维码，手机扫码即进入；连接码仅存内存，不落盘。 -->
+<!-- 局域网访问设置：一键开启局域网入口并生成连接链接，同一局域网下的其他电脑在浏览器打开即可；连接码仅存内存，不落盘。 -->
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
-import qrcode from 'qrcode-generator'
 import type { LanControlData, LanControlRequest, LanDevice, LanRemoteState } from '../../../../shared/lan-remote-api'
 import { copyText } from '../../ui/clipboard'
 import AppButton from '../../ui/AppButton.vue'
@@ -44,13 +43,6 @@ const pairingLink = computed(() => {
   const url = new URL(validPairing.value.url)
   return `${activeOrigin.value}${url.pathname}${url.hash}`
 })
-const qrImage = computed(() => {
-  if (!pairingLink.value) return ''
-  const code = qrcode(0, 'M')
-  code.addData(pairingLink.value)
-  code.make()
-  return code.createDataURL(5, 20)
-})
 const phaseLabel = computed(() => {
   if (action.value === 'start') return '正在开启'
   if (action.value === 'stop') return '正在关闭'
@@ -72,7 +64,7 @@ function applyState(value: LanRemoteState): void {
     pairError.value = ''
     nextPairAttempt = 0
   }
-  if (paired) feedback.value = '手机已连接，可以在手机上继续对话。'
+  if (paired) feedback.value = '设备已连接，可在浏览器中继续对话。'
   if (running.value) void createPairing()
 }
 
@@ -132,7 +124,7 @@ function retryPairing(): void {
 async function copyLink(): Promise<void> {
   if (!pairingLink.value) return
   const copied = await copyText(pairingLink.value)
-  if (alive) feedback.value = copied ? '连接链接已复制，在手机浏览器打开即可。' : '复制失败，请直接扫描二维码。'
+  if (alive) feedback.value = copied ? '连接链接已复制，在局域网内其他电脑的浏览器打开即可。' : '复制失败，请手动复制上方连接链接。'
 }
 
 function revoke(): void {
@@ -171,25 +163,23 @@ onBeforeUnmount(() => {
           :disabled="busy || loading || transitioning || !state"
           :aria-pressed="running"
           @click="run({ action: running ? 'stop' : 'start' })"
-        >{{ action === 'start' ? '正在开启…' : action === 'stop' ? '正在关闭…' : running ? '关闭手机访问' : '开启手机访问' }}</AppButton>
+        >{{ action === 'start' ? '正在开启…' : action === 'stop' ? '正在关闭…' : running ? '关闭局域网访问' : '开启局域网访问' }}</AppButton>
       </div>
 
-      <p class="mt-3 text-xs text-desk-muted">手机与电脑需连接同一 Wi-Fi。</p>
+      <p class="mt-3 text-xs text-desk-muted">同一局域网下的其他电脑可通过浏览器打开链接访问。</p>
       <div v-if="serviceError" class="mt-3 status-notice status-notice-error" role="alert">
         <p>{{ serviceError }}</p>
         <AppButton v-if="!state" variant="compact" class="mt-2" :disabled="loading" @click="refresh">重新读取状态</AppButton>
       </div>
 
       <div v-if="running" class="lan-connect" :aria-busy="pairBusy">
-        <div class="lan-code-frame">
-          <img v-if="qrImage" :src="qrImage" alt="手机连接二维码，扫码自动进入项目页面" width="224" height="224" />
-          <div v-else class="lan-code-placeholder" role="status">{{ pairError ? '二维码暂不可用' : '正在准备二维码…' }}</div>
-        </div>
         <div class="lan-connect-detail">
-          <h4 class="text-base font-semibold">用手机相机扫一扫</h4>
-          <code class="lan-address">{{ activeOrigin }}</code>
-          <AppButton variant="compact" :disabled="!pairingLink" @click="copyLink">复制连接链接</AppButton>
-          <p class="mt-3 text-xs text-desk-muted">二维码自动更新；电脑和应用需保持运行。</p>
+          <h4 class="text-base font-semibold">在浏览器打开以下连接链接</h4>
+          <code class="lan-address">{{ pairingLink || activeOrigin }}</code>
+          <div class="lan-link-actions">
+            <AppButton variant="compact" :disabled="!pairingLink" @click="copyLink">复制连接链接</AppButton>
+          </div>
+          <p class="mt-3 text-xs text-desk-muted">连接码使用后或过期会自动更新；本机与应用需保持运行。</p>
           <div v-if="pairError" class="mt-3" role="alert">
             <p class="text-sm text-desk-danger">{{ pairError }}</p>
             <AppButton variant="compact" class="mt-2" :disabled="pairBusy" @click="retryPairing">重试</AppButton>
@@ -208,7 +198,7 @@ onBeforeUnmount(() => {
           </details>
         </div>
       </div>
-      <p v-else class="mt-3 text-sm text-desk-muted">{{ loading ? '正在读取连接状态…' : '开启后显示二维码，手机扫码即可使用。' }}</p>
+      <p v-else class="mt-3 text-sm text-desk-muted">{{ loading ? '正在读取连接状态…' : '开启后生成连接链接，在其他电脑浏览器打开即可使用。' }}</p>
       <p class="lan-footnote">每次启动应用默认关闭。关闭访问不会停止电脑上正在运行的任务。</p>
     </section>
 
@@ -228,19 +218,17 @@ onBeforeUnmount(() => {
       </div>
     </details>
 
-    <AlertDialog :open="revokeDevice !== null" title="撤销设备连接" description="该设备会立即断开，重新扫码即可再次连接。" detail="电脑上的会话与正在执行的任务不会被删除或停止。" confirm-label="撤销连接" @confirm="revoke" @cancel="revokeDevice = null" />
+    <AlertDialog :open="revokeDevice !== null" title="撤销设备连接" description="该设备会立即断开，重新打开连接链接即可再次连接。" detail="本机上的会话与正在执行的任务不会被删除或停止。" confirm-label="撤销连接" @confirm="revoke" @cancel="revokeDevice = null" />
   </div>
 </template>
 
 <style scoped>
 .lan-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .lan-state[data-running="true"] { color: var(--color-desk-success); background: var(--color-desk-success-soft); }
-.lan-connect { display: grid; grid-template-columns: 224px minmax(0, 1fr); align-items: center; gap: 32px; margin-top: 24px; }
-.lan-code-frame { width: 224px; max-width: 100%; overflow: hidden; border: 1px solid var(--color-desk-line); border-radius: var(--radius-desk-md); background: white; }
-.lan-code-frame img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
-.lan-code-placeholder { display: grid; min-height: 222px; place-items: center; padding: 16px; background: var(--color-desk-surface-subtle); color: var(--color-desk-muted); font-size: var(--text-md); }
+.lan-connect { margin-top: 20px; }
 .lan-connect-detail { min-width: 0; }
-.lan-address { display: block; margin: 16px 0 12px; overflow-wrap: anywhere; color: var(--color-desk-muted); font-size: var(--text-md); }
+.lan-address { display: block; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--color-desk-line); border-radius: var(--radius-desk-md); background: var(--color-desk-surface-subtle); overflow-wrap: anywhere; color: var(--color-desk-ink); font-size: var(--text-sm); user-select: all; }
+.lan-link-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .lan-network { margin-top: 16px; color: var(--color-desk-muted); font-size: var(--text-xs); }
 .lan-network summary { cursor: pointer; }
 .lan-footnote { margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--color-desk-line); color: var(--color-desk-muted); font-size: var(--text-xs); line-height: 1.7; }
@@ -249,10 +237,4 @@ onBeforeUnmount(() => {
 .lan-device-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--color-desk-line); }
 .lan-device-row > button { flex: none; }
 .lan-network summary:focus-visible, .lan-devices-summary:focus-visible { outline: 2px solid var(--color-desk-accent); outline-offset: 4px; border-radius: var(--radius-desk-sm); }
-@media (max-width: 640px) {
-  .lan-connect { grid-template-columns: minmax(0, 1fr); gap: 24px; }
-  .lan-code-frame { justify-self: center; }
-  .lan-connect-detail { text-align: center; }
-  .lan-network { text-align: left; }
-}
 </style>

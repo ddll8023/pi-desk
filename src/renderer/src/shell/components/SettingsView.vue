@@ -30,7 +30,7 @@ import ProcessUsageSection from '../../process-usage/components/ProcessUsageSect
 
 const preferencesStore = usePreferencesStore()
 const settingsStore = useSettingsStore()
-const { theme, fontSize } = storeToRefs(preferencesStore)
+const { theme, fontSize, defaultExpandProcess } = storeToRefs(preferencesStore)
 const { activeSection, activePluginId } = storeToRefs(settingsStore)
 
 const projectStore = useProjectStore()
@@ -46,6 +46,11 @@ const themeOptions = [
   { value: 'system', label: '跟随系统' },
   { value: 'light', label: '浅色' },
   { value: 'dark', label: '深色' }
+] as const
+
+const processExpandOptions = [
+  { value: false, label: '默认收起' },
+  { value: true, label: '默认展开' }
 ] as const
 
 const fontSizeGroups: readonly SelectGroup[] = [{
@@ -299,6 +304,32 @@ watch(
               </div>
             </div>
             <p class="mt-3 text-xs text-desk-muted">编辑器、终端与 Markdown 预览使用独立字号。</p>
+          </section>
+
+          <section class="settings-section" aria-labelledby="settings-process-title">
+            <div class="settings-section-heading">
+              <div>
+                <h2 id="settings-process-title" class="settings-section-title">对话展示</h2>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span class="text-sm font-medium">执行过程默认状态</span>
+              <div class="segment w-full sm:w-56" role="group" aria-label="执行过程默认状态">
+                <AppButton
+                  v-for="option in processExpandOptions"
+                  :key="String(option.value)"
+                  variant="unstyled"
+                  class="segment-option"
+                  :class="defaultExpandProcess === option.value ? 'is-selected' : ''"
+                  :aria-pressed="defaultExpandProcess === option.value"
+                  :disabled="!preferencesStore.ready"
+                  @click="preferencesStore.setDefaultExpandProcess(option.value)"
+                >
+                  {{ option.label }}
+                </AppButton>
+              </div>
+            </div>
+            <p class="mt-3 text-xs text-desk-muted">控制会话中工作过程（思考与工具调用）在未手动切换时的默认展开状态。</p>
           </section>
         </template>
 

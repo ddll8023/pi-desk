@@ -30,10 +30,10 @@ function unwrap<T>(result: LanResult<T>): T {
   return result.data
 }
 
-/** 旧手机页面不能把界面命令当作模型输入；压缩必须走固定目标的受限操作。 */
+/** 旧网页端不能把界面命令当作模型输入；压缩必须走固定目标的受限操作。 */
 function rejectBuiltinPrompt(message: string): void {
   if (/^\/(?:new|compact)(?:\s|$)/.test(message.trim())) {
-    throw new LanAccessError('INVALID_REQUEST', '请刷新手机页面，通过命令入口执行 /new 或 /compact；命令未作为普通消息发送。', 400)
+    throw new LanAccessError('INVALID_REQUEST', '请刷新网页，通过命令入口执行 /new 或 /compact；命令未作为普通消息发送。', 400)
   }
 }
 
@@ -222,7 +222,7 @@ export class LanSessionService {
       if (sessionId === null) throw new LanAccessError('INVALID_RESPONSE', '新建会话未返回实际会话身份，请先核对电脑上的结果。', 409)
       const status = this.runtime.getStatusOfRun(opened.runId)
       const target = { runId: opened.runId, runtimeId: status?.sessionId === sessionId ? status.runtimeId : null }
-      // 会话已经创建：首条消息失败也返回原身份，手机后续只能重试发送，不再重新新建。
+      // 会话已经创建：首条消息失败也返回原身份，远端后续只能重试发送，不再重新新建。
       const created: LanCreatedSession = { projectId: command.projectId, sessionId, target,
         prompt: target.runtimeId === null
           ? { ok: false, error: { code: 'RUNTIME_NOT_READY', message: '会话已创建但运行目标尚未就绪，请重新连接后发送。' } }

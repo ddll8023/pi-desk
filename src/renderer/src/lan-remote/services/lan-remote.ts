@@ -1,4 +1,4 @@
-/** 手机访问设置的受限桌面调用：重建无配置控制请求，桥接失败保留原始原因，不持有设备凭证。 */
+/** 局域网访问设置的受限桌面调用：重建无配置控制请求，桥接失败保留原始原因，不持有设备凭证。 */
 import type { LanControlData, LanControlRequest, LanRemoteState, LanResult } from '../../../../shared/lan-remote-api'
 
 function plain(request: LanControlRequest): LanControlRequest {

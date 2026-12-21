@@ -13,6 +13,7 @@ import { formatDuration, useTickingNow } from '../clock'
 import { summarizeThinkingIntent, useSessionLiveStatus } from '../live-status'
 import { formatTokens } from '../usage-format'
 import ChatMessageItem from './ChatMessageItem.vue'
+import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { useSessionBranchStore } from '../stores/session-branch'
 import TurnBranchSwitcher from './TurnBranchSwitcher.vue'
 
@@ -42,6 +43,7 @@ const emit = defineEmits<{
   userExpand: []
 }>()
 
+const preferencesStore = usePreferencesStore()
 const sessionBranchStore = useSessionBranchStore()
 const liveStatus = useSessionLiveStatus()
 const branchState = computed(() => {
@@ -191,13 +193,13 @@ const responseGroups = computed<readonly ResponseGroup[]>(() => {
   return groups
 })
 
-/** 开合是局部阅读状态；运行和新增工具均不代替用户展开过程。 */
+/** 开合优先保留局部手动操作，未手动切换时遵循外观设置中的「默认展开执行过程」。 */
 const processOverrides = reactive(new Map<string, boolean>())
 
 function isProcessGroupOpen(key: string): boolean {
   const manual = processOverrides.get(key)
   if (manual !== undefined) return manual
-  return false
+  return preferencesStore.defaultExpandProcess
 }
 
 function toggleProcessGroup(key: string): void {

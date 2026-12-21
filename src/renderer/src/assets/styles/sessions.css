@@ -2843,15 +2843,28 @@
     border-radius: var(--radius-desk-sm);
   }
 .turn-process-body .chat-thinking-body {
-    margin: 4px 0 8px 6px;
-    padding: 12px 14px;
-    border: 1px solid color-mix(in srgb, var(--color-desk-line) 74%, transparent);
-    border-radius: var(--radius-desk-md);
-    background: var(--color-desk-surface);
-    box-shadow: var(--shadow-desk-paper);
+    margin: 4px 0 8px 4px;
+    padding: 6px 12px 6px 14px;
+    border: 0;
+    border-left: 2px solid color-mix(in srgb, var(--color-desk-line-strong) 80%, transparent);
+    border-radius: 0 var(--radius-desk-sm) var(--radius-desk-sm) 0;
+    background: transparent;
+    box-shadow: none;
   }
 .turn-process-body .chat-thinking-body.is-live {
-    border-color: color-mix(in srgb, var(--color-desk-accent) 45%, var(--color-desk-line));
+    border-left-color: color-mix(in srgb, var(--color-desk-accent) 60%, transparent);
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-desk-accent-soft) 45%, transparent) 0%,
+      transparent 90%
+    );
+  }
+.turn-process-body .chat-thinking-body .markdown-content {
+    --markdown-flow: 0.5rem;
+    --markdown-section-gap: 0.875rem;
+    font-size: var(--text-xs);
+    line-height: 1.65;
+    color: color-mix(in srgb, var(--color-desk-ink) 78%, var(--color-desk-muted));
   }
 
 /* 用户偏好减少动效：＋ 菜单的进场、错峰、行反馈与开合旋转全部关闭；

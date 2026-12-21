@@ -23,7 +23,7 @@
 | `src/renderer/src/shell/components/AppDialogHost.vue` | 应用级弹层宿主：把各 Store 的待确认目标渲染成对话框，并按来源分派确认结果 |
 | `src/renderer/src/shell/use-app-startup.ts` | 展示 Store 的初始化与释放顺序、项目切换与会话落盘后的补读 |
 | `src/renderer/src/shell/components/AppTitleBar.vue` | 自绘标题栏、项目与会话信息、对话导航弹窗、分阶段 Runtime 状态与计时胶囊、布局切换入口 |
-| `src/renderer/src/shell/components/SettingsView.vue` | 设置导航与分节内容分发；MCP 服务器分节按需挂载，切换分节保留位置，切换项目重置；外观分节（主题与界面字号）设置入口、网络与占用分节导航入口；插件分节的列表与配置面板宿主 |
+| `src/renderer/src/shell/components/SettingsView.vue` | 设置导航与分节内容分发；MCP 服务器分节按需挂载，切换分节保留位置，切换项目重置；外观分节（主题、界面字号与对话展示中的执行过程默认状态）设置入口、网络与占用分节导航入口；插件分节的列表与配置面板宿主 |
 | `src/renderer/src/shell/components/PluginListPane.vue` | 插件分节左栏：搜索、条目选中与启停开关，只派发意图，不直接调用桌面桥接 |
 | `src/renderer/src/shell/components/PluginConfigPane.vue` | 插件分节右栏：按 `PLUGIN_SETTINGS` 渲染选中插件的设置组件与紧凑档位，处理读取中、读取失败、尚未选择与清单里无此项 |
 | `src/renderer/src/shell/components/PluginIcon.vue` | 插件清单的图标：按插件标识渲染内联 SVG，列表行与配置面板身份头共用 |
@@ -56,6 +56,6 @@
 2. Vue 页面经固定 bridge 查询应用信息；主进程只接受可信主 frame 的固定请求。
 3. 页面挂载时初始化展示 Store（顺序见 `src/renderer/src/shell/use-app-startup.ts`）；具体功能视图自行维护局部生命周期，例如模型页订阅认证，右侧面板订阅目录和 Git。
 4. 设置页导航状态只在页面内保留。窗口位置和大小通过唯一配置实例保存；右侧页签、宽度与开合沿用偏好保存链路。
-5. 窗口关闭时先检测终端任务并提供终止/后台常驻选择，无活跃任务时自动收尾守护进程；选择后台常驻时退出链断开连接并由守护进程继续持有。退出链先停止手机访问的本地入口并断开手机，再阻止 SDK 恢复、关闭宿主与认证辅助进程、收敛窗口状态。
+5. 窗口关闭时先检测终端任务并提供终止/后台常驻选择，无活跃任务时自动收尾守护进程；选择后台常驻时退出链断开连接并由守护进程继续持有。退出链先停止局域网访问的本地入口并断开远程连接，再阻止 SDK 恢复、关闭宿主与认证辅助进程、收敛窗口状态。
 
 应用保持单实例、单业务窗口。便携目录是运行数据，不属于可清除编译产物。Electron 集成细节在主进程；renderer 不直接调用 Electron。

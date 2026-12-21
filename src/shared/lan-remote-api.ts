@@ -1,4 +1,4 @@
-/** 局域网手机访问契约：扫码、后台会话、无路径命令候选与受限压缩；设备凭证摘要不进入响应。 */
+/** 局域网远程访问契约：链接配对、后台会话、无路径命令候选与受限压缩；设备凭证摘要不进入响应。 */
 import { COMPACT_INSTRUCTIONS_MAX_CHARS, isHistoryData, isHistoryQuery, isProjectionResult, isPromptResult, isRuntimeStatus, isRuntimeTarget } from './runtime-api'
 import type { HistoryData, HistoryQuery, PiResourceEntry, ProjectionSnapshot, PromptResult, RuntimeStatus, RuntimeTarget } from './runtime-api'
 import { isExtensionDialogResponseInput, isExtensionUiSnapshot } from './extension-ui-api'

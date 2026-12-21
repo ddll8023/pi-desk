@@ -5,7 +5,7 @@
  * 内容由 SettingsView 按 id 分发，因此新增一个内核分节要在两处落下：这里加一条数据，再在 SettingsView 里接上内容组件。
  *
  * 能力自己的设置项不占主导航：它们收在「插件」分节里，由插件清单逐条列出，选中条目即在右侧渲染该插件的设置。
- * 原「文件、快捷命令、终端、Git、手机访问、记忆、用量」分节以及「快捷输入」
+ * 原「文件、快捷命令、终端、Git、局域网访问、记忆、用量」分节以及「快捷输入」
  * 因此降为插件选中项别名，旧 id 仍可深链（`resolveSettingsSection`），落到对应插件选中项而不是消失。
  */
 
@@ -37,7 +37,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     id: 'general',
     label: '常规',
     items: [
-      { id: 'appearance', label: '外观', icon: 'palette', keywords: ['主题', '浅色', '深色', 'theme', '字号', '字体', '文字大小', 'font'] },
+      { id: 'appearance', label: '外观', icon: 'palette', keywords: ['主题', '浅色', '深色', 'theme', '字号', '字体', '文字大小', 'font', '执行过程', '工作过程', '展开'] },
       { id: 'model', label: '模型', icon: 'bot', keywords: ['供应商', '凭据', 'models.json', 'provider'] },
       { id: 'mcp', label: 'MCP 服务器', icon: 'server', keywords: ['MCP', '服务器', '连接', 'mcp.json'] },
       { id: 'resources', label: '资源', icon: 'blocks', keywords: ['技能', '提示词模板', '扩展', 'skills'] },
@@ -53,7 +53,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
         id: 'plugins',
         label: '插件',
         icon: 'plugin',
-        keywords: ['插件', '能力', '启用', '停用', 'plugin', '文件', '快捷命令', '终端', 'git', '手机访问', '记忆', '用量', '快捷输入', '短语', '常用消息']
+        keywords: ['插件', '能力', '启用', '停用', 'plugin', '文件', '快捷命令', '终端', 'git', '局域网访问', 'lan', '记忆', '用量', '快捷输入', '短语', '常用消息']
       }
     ]
   },

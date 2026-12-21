@@ -141,7 +141,8 @@ export const preferencesApi = {
         open: entry.open
       })),
       gitAutoCleanWorktreeOnMerge: ui.gitAutoCleanWorktreeOnMerge,
-      gitAutoCleanWorktreeOnSessionDelete: ui.gitAutoCleanWorktreeOnSessionDelete
+      gitAutoCleanWorktreeOnSessionDelete: ui.gitAutoCleanWorktreeOnSessionDelete,
+      defaultExpandProcess: ui.defaultExpandProcess
     }
     const response: unknown = await ipcRenderer.invoke(PREFERENCES_SET_UI_CHANNEL, request)
     return isPreferencesResult(response) ? response : invalidPreferencesResponse()

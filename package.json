@@ -8,9 +8,9 @@
   "main": "out/main/index.cjs",
   "packageManager": "npm@11.16.0",
   "scripts": {
-    "dev": "node scripts/ensure-environment.mjs && npm run fix:pty-permissions && npm run auth-helper:build && npm run sdk-host:build && npm run terminal-daemon:build && npm run lan-mobile:build && electron-vite dev",
-    "build": "node scripts/ensure-environment.mjs && npm run auth-helper:build && npm run sdk-host:build && npm run terminal-daemon:build && npm run lan-mobile:build && electron-vite build",
-    "start": "node scripts/ensure-environment.mjs && npm run fix:pty-permissions && npm run terminal-daemon:build && npm run lan-mobile:build && electron-vite preview",
+    "dev": "node scripts/ensure-environment.mjs && npm run fix:pty-permissions && npm run auth-helper:build && npm run sdk-host:build && npm run terminal-daemon:build && npm run lan-web:build && electron-vite dev",
+    "build": "node scripts/ensure-environment.mjs && npm run auth-helper:build && npm run sdk-host:build && npm run terminal-daemon:build && npm run lan-web:build && electron-vite build",
+    "start": "node scripts/ensure-environment.mjs && npm run fix:pty-permissions && npm run terminal-daemon:build && npm run lan-web:build && electron-vite preview",
     "setup": "node scripts/ensure-environment.mjs",
     "fix:pty-permissions": "node scripts/fix-node-pty-permissions.mjs",
     "auth-helper:build": "vite build --config vite.auth-helper.config.ts",
@@ -23,7 +23,7 @@
     "package:win": "npm run build && node scripts/package-portable.mjs --win",
     "package:mac": "npm run build && node scripts/package-portable.mjs --mac",
     "terminal-daemon:build": "vite build --config vite.terminal-daemon.config.ts",
-    "lan-mobile:build": "vite build --config vite.lan-mobile.config.ts",
+    "lan-web:build": "vite build --config vite.lan-web.config.ts",
     "skill-setup:sync": "node scripts/sync-skill-setup.mjs"
   },
   "dependencies": {
@@ -74,7 +74,6 @@
     "node-pty": "1.1.0",
     "pdfjs-dist": "^6.5.438",
     "pinia": "4.0.3",
-    "qrcode-generator": "2.0.4",
     "undici": "7.30.0",
     "vue": "3.5.43",
     "word-extractor": "^1.0.4",

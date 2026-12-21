@@ -1,4 +1,4 @@
-/** 可信桌面的手机访问控制入口：校验调用者与无配置控制请求，只分派固定操作。 */
+/** 可信桌面的局域网访问控制入口：校验调用者与无配置控制请求，只分派固定操作。 */
 import { LAN_REMOTE_CONTROL_CHANNEL, isLanControlRequest } from '../../shared/lan-remote-api'
 import type { LanControlData, LanResult } from '../../shared/lan-remote-api'
 import { handle, isTrustedCaller } from '../ipc/dispatch'

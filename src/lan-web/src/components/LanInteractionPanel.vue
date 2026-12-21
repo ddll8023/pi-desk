@@ -1,4 +1,4 @@
-<!-- 手机待回应面板：以内联可折叠区域呈现问题，保留原始选项值；确认正文缺失时不允许批准。 -->
+<!-- 局域网待回应面板：以内联可折叠区域呈现问题，保留原始选项值；确认正文缺失时不允许批准。 -->
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import type { ExtensionDialogRequest, ExtensionDialogResponseInput } from '../../../shared/extension-ui-api'
@@ -22,38 +22,38 @@ function respond(response: ExtensionDialogResponseInput): void {
 </script>
 
 <template>
-  <details class="mobile-question scroll-area" open :aria-labelledby="titleId">
-    <summary :id="titleId">电脑正在等待你的回应</summary>
-    <div class="mobile-question-body">
-      <p v-if="content.header" class="mobile-eyebrow">{{ content.header }}</p>
+  <details class="lan-question scroll-area" open :aria-labelledby="titleId">
+    <summary :id="titleId">宿主电脑正在等待你的回应</summary>
+    <div class="lan-question-body">
+      <p v-if="content.header" class="lan-eyebrow">{{ content.header }}</p>
       <h2>{{ content.question }}</h2>
-      <p v-if="dialog.message" class="mobile-question-text">{{ dialog.message }}</p>
+      <p v-if="dialog.message" class="lan-question-text">{{ dialog.message }}</p>
       <template v-if="dialog.method === 'select'">
-        <button v-for="option in options" :key="option.raw" type="button" class="mobile-option" :disabled="disabled" @click="respond({ kind: 'value', value: option.raw })">
+        <button v-for="option in options" :key="option.raw" type="button" class="lan-option" :disabled="disabled" @click="respond({ kind: 'value', value: option.raw })">
           <span>{{ option.label }}</span><small v-if="option.description">{{ option.description }}</small>
         </button>
       </template>
       <template v-else-if="dialog.method === 'confirm'">
-        <p v-if="!dialog.message?.trim()" class="mobile-error">缺少确认正文，请回到桌面查看；手机不会代为批准。</p>
-        <div class="mobile-actions"><button type="button" class="control-button-primary" :disabled="disabled || !dialog.message?.trim()" @click="respond({ kind: 'confirm', confirmed: true })">确认</button><button type="button" class="control-button" :disabled="disabled" @click="respond({ kind: 'confirm', confirmed: false })">拒绝</button></div>
+        <p v-if="!dialog.message?.trim()" class="lan-error">缺少确认正文，请回到宿主电脑查看；远程网页不会代为批准。</p>
+        <div class="lan-actions"><button type="button" class="control-button-primary" :disabled="disabled || !dialog.message?.trim()" @click="respond({ kind: 'confirm', confirmed: true })">确认</button><button type="button" class="control-button" :disabled="disabled" @click="respond({ kind: 'confirm', confirmed: false })">拒绝</button></div>
       </template>
       <template v-else>
-        <div v-if="content.list" class="mobile-reference-options">
+        <div v-if="content.list" class="lan-reference-options">
           <template v-for="(option, index) in content.list" :key="index">
-            <button v-if="toggleable" type="button" class="mobile-option" :aria-pressed="selected.has(String(index + 1))" :disabled="disabled" @click="draft = toggleSelection(draft, index + 1)"><span>{{ index + 1 }}. {{ option.label }}</span><small v-if="option.description">{{ option.description }}</small></button>
-            <p v-else class="mobile-question-text">{{ index + 1 }}. {{ option.label }}<small v-if="option.description" class="block mobile-muted">{{ option.description }}</small></p>
+            <button v-if="toggleable" type="button" class="lan-option" :aria-pressed="selected.has(String(index + 1))" :disabled="disabled" @click="draft = toggleSelection(draft, index + 1)"><span>{{ index + 1 }}. {{ option.label }}</span><small v-if="option.description">{{ option.description }}</small></button>
+            <p v-else class="lan-question-text">{{ index + 1 }}. {{ option.label }}<small v-if="option.description" class="block lan-muted">{{ option.description }}</small></p>
           </template>
         </div>
-        <p v-if="content.hint" class="mobile-muted">{{ content.hint }}</p>
+        <p v-if="content.hint" class="lan-muted">{{ content.hint }}</p>
         <form @submit.prevent="respond({ kind: 'value', value: draft })">
           <label :for="inputId" class="field-label">你的回答</label>
           <textarea :id="inputId" v-model="draft" class="text-control scroll-area" :rows="dialog.method === 'editor' ? 5 : 2" :placeholder="dialog.placeholder ?? ''" :disabled="disabled" maxlength="4000" />
           <button type="submit" class="control-button-primary" :disabled="disabled || !draft.trim()">发送回答</button>
         </form>
       </template>
-      <details v-for="preview in content.previews" :key="preview.index" class="mobile-detail"><summary>{{ preview.label || '选项预览' }}</summary><pre class="scroll-area">{{ preview.text }}</pre></details>
-      <button type="button" class="mobile-link-button" :disabled="disabled" @click="respond({ kind: 'cancelled' })">取消本次回应</button>
-      <p v-if="blocked" role="status" class="mobile-muted">当前连接未同步或有结果未知的操作，暂不能回应。</p>
+      <details v-for="preview in content.previews" :key="preview.index" class="lan-detail"><summary>{{ preview.label || '选项预览' }}</summary><pre class="scroll-area">{{ preview.text }}</pre></details>
+      <button type="button" class="lan-link-button" :disabled="disabled" @click="respond({ kind: 'cancelled' })">取消本次回应</button>
+      <p v-if="blocked" role="status" class="lan-muted">当前连接未同步或有结果未知的操作，暂不能回应。</p>
     </div>
   </details>
 </template>

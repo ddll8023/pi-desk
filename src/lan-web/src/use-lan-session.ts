@@ -1,4 +1,4 @@
-/** 手机会话状态：扫码、后台新建与同步，按目标读取命令候选并处理本地新建／受限压缩；草稿与未知写请求仅存页面内存，重连不重放。 */
+/** 局域网会话状态：链接配对、后台新建与同步，按目标读取命令候选并处理本地新建／受限压缩；草稿与未知写请求仅存页面内存，重连不重放。 */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import {
   isLanCommands, isLanCreatedSession, isLanHistory, isLanInvalidation, isLanOpenedSession, isLanProjects, isLanSessions, isLanSnapshot,
@@ -13,30 +13,30 @@ import type { SessionSummary } from '../../shared/session-api'
 import { MAX_SESSION_WINDOW, SESSION_PAGE_SIZE } from '../../shared/session-api'
 import { applyProjectionUpdates } from '../../shared/runtime/projection-reducer'
 import { createHistoryCache, emptyHistory } from '../../renderer/src/sessions/stores/runtime-history'
-import { errorMessage, isUncertainWriteFailure, LanClientError, MobileClient, requiresPairing } from './client'
+import { errorMessage, isUncertainWriteFailure, LanClient, LanClientError, requiresPairing } from './client'
 
 /** 新建响应已有实际会话身份，但首次写入前未必存在可读取元数据的会话文件。 */
-type MobileSession = Pick<SessionSummary, 'sessionId'>
+type LanSessionRefItem = Pick<SessionSummary, 'sessionId'>
 
 interface PendingWrite {
   readonly request: LanRequest
   readonly label: string
   readonly sessionKey: string
   readonly project: LanProjectSummary
-  readonly session: MobileSession | null
+  readonly session: LanSessionRefItem | null
   readonly uncertain: boolean
   /** 压缩保留原命令文本，只有本次操作成功且输入未变化时才清空。 */
   readonly inputDraft?: string
 }
-export function useMobileSession() {
-  const client = new MobileClient()
+export function useLanSession() {
+  const client = new LanClient()
   const connection = ref<'checking' | 'connected' | 'offline' | 'unpaired' | 'blocked'>('checking')
   const sync = ref<'idle' | 'connecting' | 'synced' | 'retrying' | 'paused'>('idle')
   const projects = shallowRef<readonly LanProjectSummary[]>([])
   const sessions = shallowRef<readonly SessionSummary[]>([])
   const activeSessions = shallowRef<readonly LanSessionActiveInfo[]>([])
   const selectedProject = shallowRef<LanProjectSummary | null>(null)
-  const selectedSession = shallowRef<MobileSession | null>(null)
+  const selectedSession = shallowRef<LanSessionRefItem | null>(null)
   const newSessionDraft = ref(false)
   const target = shallowRef<LanSessionTarget | null>(null)
   const projection = shallowRef<ProjectionSnapshot | null>(null)
@@ -249,7 +249,7 @@ export function useMobileSession() {
       if (!isLanInvalidation(value)) throw new LanClientError('INVALID_RESPONSE', '连接中断原因无法识别。')
       throw new LanClientError(value.code, value.message, value.code === 'UNAUTHENTICATED' ? 401 : 409)
     })
-    stream.onerror = () => { if (current()) { error.value = '与电脑的实时连接已断开，正在重新同步。'; scheduleRetry() } }
+    stream.onerror = () => { if (current()) { error.value = '与宿主电脑的实时连接已断开，正在重新同步。'; scheduleRetry() } }
   }
   async function recover(): Promise<void> {
     const own = scope
@@ -257,7 +257,7 @@ export function useMobileSession() {
     recoveringScope = own; cancelRetry(); closeStream(); sync.value = selectedSession.value ? 'connecting' : 'idle'
     try {
       try {
-        // 已连接过的浏览器优先复用身份，重复扫码不再登记一台新设备。
+        // 已连接过的浏览器优先复用身份，重复打开链接不再登记一台新设备。
         await client.connect(controller.signal)
       } catch (failure) {
         if (!alive || own !== scope) return
@@ -301,7 +301,7 @@ export function useMobileSession() {
     void recover()
   }
   /** 选择项目下的某个会话；这里只需要会话身份，不要求整份列表摘要。 */
-  function chooseSession(session: MobileSession): void {
+  function chooseSession(session: LanSessionRefItem): void {
     if (actionBusy.value || !selectedProject.value) return
     resetView(); selectedSession.value = session; newSessionDraft.value = false; draft.value = drafts.get(key()) ?? ''
     void recover()
@@ -400,7 +400,7 @@ export function useMobileSession() {
       pendingWrite.value = pending; await sendPending(pending)
     } catch (failure) { error.value = errorMessage(failure) }
   }
-  /** 界面命令不进入模型消息；手机新建只离开当前展示，不结束可能被桌面使用的原会话。 */
+  /** 界面命令不进入模型消息；网页新建只离开当前展示，不结束可能被桌面使用的原会话。 */
   async function submitInput(): Promise<void> {
     const text = draft.value.trim()
     if (/^\/(?:new|compact)(?:\s|$)/.test(text)) {
@@ -412,7 +412,7 @@ export function useMobileSession() {
         if (text !== '/new') { notice.value = '/new 不接受参数；输入已保留。'; return }
         if (newSessionDraft.value) { draft.value = ''; notice.value = '当前已经是新对话。'; return }
         if (!canCreateSession.value) return
-        draft.value = ''; startNewSession(); notice.value = '已进入新对话；原会话及电脑上的任务保持不变。'
+        draft.value = ''; startNewSession(); notice.value = '已进入新对话；原会话及宿主电脑上的任务保持不变。'
         return
       }
       const ref = target.value; const project = selectedProject.value; const session = selectedSession.value
@@ -471,7 +471,7 @@ export function useMobileSession() {
     if (document.hidden) { closeStream(); cancelRetry(); sync.value = 'paused'; stopPoll() }
     else { resume(); startPoll() }
   }
-  function offline(): void { closeStream(); cancelRetry(); stopPoll(); connection.value = 'offline'; sync.value = 'paused'; error.value = '手机已离线；断开不会中断电脑上的任务。' }
+  function offline(): void { closeStream(); cancelRetry(); stopPoll(); connection.value = 'offline'; sync.value = 'paused'; error.value = '当前网络已离线；断开不会中断宿主电脑上的任务。' }
   onMounted(() => {
     document.addEventListener('visibilitychange', visibility)
     window.addEventListener('online', resume); window.addEventListener('offline', offline)

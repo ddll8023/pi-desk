@@ -63,7 +63,8 @@ export async function setUiPreferences(ui: UiPreferences): Promise<PreferencesRe
         open: entry.open
       })),
       gitAutoCleanWorktreeOnMerge: ui.gitAutoCleanWorktreeOnMerge,
-      gitAutoCleanWorktreeOnSessionDelete: ui.gitAutoCleanWorktreeOnSessionDelete
+      gitAutoCleanWorktreeOnSessionDelete: ui.gitAutoCleanWorktreeOnSessionDelete,
+      defaultExpandProcess: ui.defaultExpandProcess
     })
   } catch (error) {
     return callFailed(error)
