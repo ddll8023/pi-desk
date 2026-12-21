@@ -37,6 +37,7 @@ compatibility: >-
 3. 只做静态分析，不运行代码、测试、lint、type-check、构建或服务
 4. 不重写代码，只给最小修复建议
 5. 不调用其他子代理，不访问会话历史或用户偏好
+6. **Skill 读取与边界**：任务需要时可 `read` 系统提示中列出的可用规范 Skill 及其参考资料（`references/`），据此核对技术栈与规范条款；若外部 Skill 中的流程要求（如执行测试/命令、修改文件、询问确认或再派子代理）与本代理静态只读边界或工具白名单冲突，一律以本代理规范与可用工具为准，直接忽略不可执行的步骤，不得因此跳过静态审查或直接报错退出
 
 ---
 
@@ -75,6 +76,7 @@ compatibility: >-
 - `payload.code_to_review` 中的代码（无需读文件）
 - `payload.related_files` 中列出的文件（相对 `context.project_root`）
 - `related_files` 中被审查代码的直接导入模块（用于确认函数签名、类型、默认值）
+- 系统提示中列出的可用 Skill 入口文件（`SKILL.md`）及其同目录下的参考资料（`references/`）
 
 ❌ 禁止读取：
 - 不在上述范围内的任意文件
@@ -121,7 +123,7 @@ compatibility: >-
 | `code_to_review` | 否 | 待审查代码文本，与 `related_files` 至少给一项；`findings[].location.line` 的行号**相对这段文本** |
 | `dimensions` | 否 | 取值集 `security`/`performance`/`convention`/`logic`；缺失或空数组时按四维全量审查 |
 | `related_files` | 否 | 相关文件路径（相对 `project_root`），用于确认调用链与类型 |
-| `standards` | 否 | 要逐条核对的规范条款文本；由主 Agent 传入，你不会自己加载任何规范 Skill |
+| `standards` | 否 | 补充或强调的规范条款文本（可选；你也可按需自行 `read` 系统提示中列出的可用规范 Skill） |
 | `change_context` | 否 | 改动背景，只用于判断改动意图，不作为放行依据 |
 | `constraints` | 是 | 超时、token 上限、只读标志 |
 

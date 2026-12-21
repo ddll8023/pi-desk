@@ -15,7 +15,7 @@
 每次委派为独立子进程：`out/sdk-host/pi-cli.mjs --mode json`，经 `ELECTRON_RUN_AS_NODE` 让 Electron 二进制以 Node 模式启动。能力边界由进程参数强制，不是提示词劝阻：
 
 - `--tools` 白名单：只读任务为 `read/grep/find/ls`，调研任务另加 `web_search/fetch_content/get_search_content/source_check`，文档任务另加 `edit/write`；
-- `--no-extensions --no-skills --no-prompt-templates --no-context-files --no-mcp`：关闭自动装载的扩展、技能、提示模板、上下文文件和 MCP；子代理会话不写入产品会话记录，而是落在任务级临时目录（`--session-dir`/`--session-id`），任务结束即删除；文档任务在该组合之外以 `-e` 显式加载写入守卫；调研任务同样以 `-e` 显式加载用户安装的 `pi-web-access`，入口缺失时直接返回 `web_unavailable`，不降级成只读本地的调研；
+- `--no-extensions --no-skills --no-prompt-templates --no-context-files --no-mcp`：关闭自动装载的扩展、技能、提示模板、上下文文件和 MCP；技能目录通过 `collectSkillSources` 与主会话同源以 `--skill` 显式挂载（未受信项目不挂载项目技能，`subAgentOnly` 规范仍不入技能列表）；子代理会话不写入产品会话记录，而是落在任务级临时目录（`--session-dir`/`--session-id`），任务结束即删除；文档任务在该组合之外以 `-e` 显式加载写入守卫；调研任务同样以 `-e` 显式加载用户安装的 `pi-web-access`，入口缺失时直接返回 `web_unavailable`，不降级成只读本地的调研；
 - 子进程没有委派工具，因此不能递归委派；不下发 `bash`。
 
 模型和思考程度分别继承，不按任务类型区分。模型取子代理默认模型，未设置时用发起委派时的当前会话模型。思考程度取子代理默认档位，包括显式关闭。存在明确档位时通过 `--thinking` 传入，Pi 按实际模型能力适配。未设置默认档位时，子进程由 Pi 的设置决定档位。批内并发上限同样在设置页配置，随会话授权下发，在宿主侧收敛到批内任务数上限。配置入口见[供应商与认证](providers-auth.md#调用链与数据所有者)。
@@ -53,7 +53,7 @@
 
 拆分的代价：`code_to_review` 按任务重复传输，用量按任务分别计入，跨维度重复的问题会在各任务里各报一次，任务数受批内上限约束。
 
-规范核对不单列维度：`payload.standards` 给出条款时，由 `convention` 维度逐条对照，`finding.reference` 记条款出处；条款不符按 `warning`/`info` 记，不改变 `pass` 判定（仍只看有无 `critical`）。子代理不会自行加载规范 Skill，条款必须由主 Agent 自包含传入。
+规范核对不单列维度：`convention` 维度可按需读取子代理挂载的规范 Skill；`payload.standards` 给出额外或特定条款时同样逐条对照，`finding.reference` 记条款出处；条款不符按 `warning`/`info` 记，不改变 `pass` 判定（仍只看有无 `critical`）。
 
 ## 文档写入边界
 

@@ -1146,6 +1146,8 @@ export class SdkSessionRuntime {
               skillsDir: resolve(this.options.productResourcesDir, 'skills'),
               guardPath: resolve(this.options.productResourcesDir, '../sub-agent-write-guard.mjs'),
               agentDir: this.options.agentDir,
+              sharedAgentDir: this.options.sharedAgentDir,
+              projectTrusted: target.trusted,
               modelPreference: target.subAgentModelPreference
             }, this.subAgentControl) },
           { name: 'mcp', factory: this.sdk.createMcpExtension({

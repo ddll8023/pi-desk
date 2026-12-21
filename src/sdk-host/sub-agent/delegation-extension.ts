@@ -1,7 +1,7 @@
 /**
  * 子代理委派工具：把一次调查／调研／审查／文档修改交给独立 Pi 子进程执行，返回结构化结果。
  *
- * 隔离方式：独立进程 + `--tools` 白名单 + 不携带父会话历史；子进程只看得到传入的任务说明与项目文件。
+ * 隔离方式：独立进程 + `--tools` 白名单 + 不携带父会话历史；子进程只看得到传入的任务说明、项目文件与宿主按信任边界同源挂载的 Skill 目录。
  * 模型取子代理默认模型，未设置时用当前会话模型。思考程度独立取子代理默认档位；有明确档位时通过 `--thinking` 传给子进程。
  * 文档任务额外受限：写入范围由宿主注入的守卫扩展按绝对路径强制执行，越界写入被阻断。
  * 不下发 bash，子进程没有本工具因而不能再委派。
@@ -23,6 +23,7 @@ import { dirname, join, resolve } from 'node:path'
 import { Type } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { SUB_AGENT_WRITE_POLICY } from '../../shared/sub-agent-types'
+import { collectSkillSources } from '../../shared-process/skill-sources'
 import { DEFAULT_SUB_AGENT_CONCURRENCY, MAX_SUB_AGENT_CONCURRENCY, MIN_SUB_AGENT_CONCURRENCY } from '../../shared/preferences-api'
 import type { SubAgentModelPreference } from '../../shared/preferences-api'
 import { SUB_AGENT_VIEW_LIMITS } from '../../shared/sub-agent-view'
@@ -37,8 +38,12 @@ export interface SubAgentWorkerConfig {
   readonly skillsDir: string
   /** 写入守卫扩展绝对路径；文档任务以 `-e` 显式加载，其余任务不加载。 */
   readonly guardPath: string
-  /** 产品自己的 Pi agent 目录；调研任务据此定位首启导入的 pi-web-access 扩展入口。 */
+  /** 产品自己的 Pi agent 目录；调研任务据此定位首启导入的 pi-web-access 扩展入口，并与 sharedAgentDir 共同作为子代理技能来源。 */
   readonly agentDir: string
+  /** 只读共享 agent 目录（缺省 `~/.agents`）；与 agentDir、受信项目目录共同作为子代理技能来源。 */
+  readonly sharedAgentDir: string
+  /** 当前工作区是否已受信；未受信项目不向子代理挂载项目级技能目录。 */
+  readonly projectTrusted: boolean
   /** 会话授权时固定的子代理模型与思考程度策略；子进程启动时按任务类型解析。 */
   readonly modelPreference: SubAgentModelPreference
 }
@@ -84,7 +89,7 @@ const PAYLOAD_SCHEMA = Type.Object({
     { description: 'review：审查维度' })),
   related_files: Type.Optional(Type.Array(Type.String({ maxLength: 1_024 }), { description: 'review：相关文件（相对项目根）' })),
   standards: Type.Optional(Type.Array(Type.String({ maxLength: 400 }), { maxItems: 40,
-    description: 'review：要逐条核对的规范条款（自包含文本，子代理不会自行加载规范 skill）' })),
+    description: 'review：补充或强调的规范条款（可选；子代理可自行加载可用规范 Skill）' })),
   change_context: Type.Optional(Type.String({ maxLength: 2_000, description: 'review：改动背景' })),
   action: Type.Optional(Type.Union(['create', 'update', 'append'].map(item => Type.Literal(item)),
     { description: 'document：写入方式' })),
@@ -164,8 +169,9 @@ const SUMMARY_LIMIT = 800
 /** 技能正文上限；产品规范文件远小于该值。 */
 const SKILL_BODY_LIMIT_BYTES = 65_536
 /**
- * 子进程固定参数：关闭扩展、技能、提示词模板、上下文文件与 MCP。
- * 子代理只依据传入的规范与请求工作，不继承用户级/项目级配置与 AGENTS 约束。
+ * 子进程固定参数：关闭默认扩展、技能自动发现、提示词模板、上下文文件与 MCP。
+ * 技能目录不走 CLI 默认扫描，而是与主会话同源由宿主通过 `--skill` 显式挂载（未受信项目不挂项目技能），
+ * 子代理仍不继承用户级/项目级配置与 AGENTS 约束。
  * 会话不随进程退出丢失：每个任务用独立临时会话目录（`--session-dir`/`--session-id`），
  * 只在输出校验失败时于同一会话续跑一轮；任务结束即删除，不写入产品会话记录。
  * 文档任务例外：在该组合之外以 `-e` 显式加载写入守卫扩展，否则写入范围无人执行。
@@ -1040,7 +1046,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
     promptGuidelines: [
       'query：一次要查 3 个以上符号的定义、引用或调用链时才派；单点定位、单文件小改直接用 read/ffgrep，不要委派。必须给检索语句，可用 file_filter 与 context_lines 收窄。',
       'research：需要外部资料（官方文档、开源仓库、论文）作依据、做多方案对比或核查来源时派；仓库内符号定位用 query，不要用 research。必须给 question，可用 background 与 decision_criteria 说明背景与评估标准。',
-      'review：需要按安全、性能、规范、逻辑多维度静态审查时才派；要跑测试、要改代码或要边讨论边改的不要派。必须给 code_to_review 或 related_files，并声明 dimensions 与可选的 change_context；项目有适用规范 skill 时，把要核对的条款写进 payload.standards，子代理不会自己加载规范。',
+      'review：需要按安全、性能、规范、逻辑多维度静态审查时才派；要跑测试、要改代码或要边讨论边改的不要派。必须给 code_to_review 或 related_files，并声明 dimensions 与可选的 change_context；子代理可自行加载可用规范 Skill，需要额外强调特定条款时再传 payload.standards。',
       'document：需要创建或按小节更新 2 个以上文档时才派；改业务代码与配置文件不在此能力内。必须给 action、target_file、content 与 write_scope。',
       '文档写入范围只能是 docs/ 下的路径或根 README.md；模型只能收窄范围，不能扩大。',
       '委派说明必须自包含：给出目标、范围、必要背景与产出要求，不要假设子代理读过本会话的任何内容。',
@@ -1180,11 +1186,19 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'web_unavailable', errorMessage: message }
           return failure(spec.type, spec.taskId, 'web_unavailable', message, Date.now() - taskStart)
         }
+        const skillSources = collectSkillSources({
+          agentDir: config.agentDir,
+          sharedAgentDir: config.sharedAgentDir,
+          cwd: ctx.cwd,
+          projectTrusted: config.projectTrusted
+        })
+        const skillPaths = [...skillSources.global, ...skillSources.project]
         /** 任务固定参数；重试只更换提示词，工具白名单、守卫与隔离参数保持一致。 */
         const workerArgs = (prompt: string, sessionDir: string, sessionId: string): string[] => {
           const args = ['--mode', 'json', prompt, '--tools', profile.tools.join(','),
             '--provider', selectedModel.provider, '--model', selectedModel.modelId, ...ISOLATION_ARGS,
             '--session-dir', sessionDir, '--session-id', sessionId]
+          for (const skillPath of skillPaths) args.push('--skill', skillPath)
           if (thinkingLevel !== null) args.push('--thinking', thinkingLevel)
           if (webAccessPath !== null) args.push('-e', webAccessPath)
           // 写入范围由守卫扩展执行：`--tools` 只决定有没有写入工具，守卫决定能写到哪。
