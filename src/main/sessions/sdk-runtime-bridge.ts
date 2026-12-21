@@ -368,6 +368,14 @@ export class SdkRuntimeBridge {
   private readonly statusListeners = new Set<(status: RuntimeStatus) => void>()
   private readonly runStatusListeners = new Set<(status: RuntimeStatus) => void>()
   private readonly publishedRunStatuses = new Map<number, RuntimeStatus>()
+  private readonly turnListeners = new Set<(run: SessionRunState, failed: boolean, preview: string) => void>()
+
+  /** 以事件发生时的注册表快照定位会话，不跟随后续前台切换。 */
+  onTurnNotice(listener: (run: SessionRunState, failed: boolean, preview: string) => void): () => void {
+    this.turnListeners.add(listener)
+    return () => this.turnListeners.delete(listener)
+  }
+
   private readonly projectionListeners = new Set<(batch: ProjectionBatch) => void>()
   private readonly uiListeners = new Set<(snapshot: ExtensionUiSnapshot) => void>()
   private readonly backgroundListeners = new Set<(snapshot: BackgroundTasksSnapshot) => void>()
@@ -487,11 +495,18 @@ export class SdkRuntimeBridge {
       this.publishState()
       this.scheduleReclaim(runId)
     })
+    const offTurn = host.onTurnNotice((failed, preview) => {
+      const target = this.listRunStates().find(item => item.runId === runId)
+      if (!target) return
+      for (const listener of this.turnListeners) {
+        try { listener(target, failed, preview) } catch { /* 通知失败不阻断宿主事件。 */ }
+      }
+    })
     const offProjection = host.onProjectionBatch(batch => this.forwardBatch(runId, batch))
     const offUi = host.onExtensionUi(snapshot => this.forwardUi(runId, snapshot))
     const offBackground = host.onBackgroundTasks(snapshot => this.forwardBackground(runId, snapshot))
     this.detachers.set(runId, () => {
-      offStatus(); offSession(); offProjection(); offUi(); offBackground()
+      offStatus(); offSession(); offTurn(); offProjection(); offUi(); offBackground()
       this.cancelReclaim(runId)
     })
     this.publishState()

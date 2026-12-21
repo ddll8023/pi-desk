@@ -100,6 +100,7 @@ interface RuntimeOptions {
   readonly onState: (status: SdkSessionStatus) => void
   readonly onUiRequest: (bindingId: number, payload: Record<string, unknown>) => void
   readonly onUiCancel: (bindingId: number, dialogId: string) => void
+  readonly onTurnNotice: (bindingId: number, failed: boolean, preview: string) => void
   readonly onProjectionBatch: (bindingId: number, batch: ProjectionBatch) => void
   readonly onEntryMap: (bindingId: number, messageId: string, entryId: string) => void
   /** 后台任务快照：只在启动、停止与退出时推送，不随输出行变化。 */
@@ -350,6 +351,8 @@ export class SdkSessionRuntime {
   private pendingEntryLookup: { readonly messageId: string; readonly message: unknown } | null = null
   /** 本条事件对应的消息对象；只在单次事件处理内有效。 */
   private lastEndedMessage: unknown = null
+  /** 只缓存当前绑定最后一条助手消息的短文本，不采集工具参数或思考。 */
+  private noticeTurn: { bindingId: number; failed: boolean; cancelled: boolean; preview: string } | null = null
   private bindingId: number | null = null
   private activityVersion = 0
   private lastBusy = false
@@ -399,6 +402,7 @@ export class SdkSessionRuntime {
       isCompacting: session?.isCompacting ?? false,
       isBashRunning: session?.isBashRunning ?? false, waitingDialogs: this.bridge?.waitingCount ?? 0,
       needsHostRebuild: this.needsHostRebuild, lastError: this.lastError, lastErrorDetail: this.lastErrorDetail,
+      sessionName: session?.sessionName?.trim().slice(0, 96) || undefined,
       modelProvider: model.provider, modelId: model.id, messageCount: this.projectedMessageCount,
       usage: this.usage, rate: this.rateSnapshot, resourceIssues: this.resourceIssues.map(issue => ({ ...issue })),
       projectionSeq: this.projection?.emittedSeq ?? 0
@@ -1505,6 +1509,21 @@ export class SdkSessionRuntime {
   /** 只维护真实执行状态，不从低层事件拼造 Agent 队列或自动恢复语义。 */
   private onSdkEvent(session: AgentSession, bindingId: number, event: AgentSessionEvent): void {
     if (this.session !== session || this.bindingId !== bindingId) return
+    if (event.type === 'agent_start') {
+      this.noticeTurn = { bindingId, failed: false, cancelled: false, preview: '' }
+    } else if (event.type === 'message_end' && event.message.role === 'assistant' && this.noticeTurn?.bindingId === bindingId) {
+      const message = event.message
+      this.noticeTurn.failed = message.stopReason === 'error'
+      this.noticeTurn.cancelled = message.stopReason === 'aborted'
+      const part = message.content.find(block => block.type === 'text')
+      this.noticeTurn.preview = part?.type === 'text' ? part.text.trim().slice(0, 100) : ''
+    } else if (event.type === 'agent_settled') {
+      const turn = this.noticeTurn
+      this.noticeTurn = null
+      if (turn?.bindingId === bindingId && !event.aborted && !turn.cancelled) {
+        this.options.onTurnNotice(bindingId, turn.failed, turn.failed ? '' : turn.preview)
+      }
+    }
     // 结束事件在投影消费前记录对象身份，供条目落盘后按同一性定位。
     this.lastEndedMessage = event.type === 'message_end' ? event.message : null
     const projected = toProjectionEvent(event)

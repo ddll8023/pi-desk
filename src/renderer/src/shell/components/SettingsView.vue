@@ -17,6 +17,7 @@ import { usePreferencesStore } from '../../preferences/stores/preferences'
 import { useSettingsStore } from '../stores/settings'
 import { SETTINGS_NAV_GROUPS } from '../settings-navigation'
 import AppButton from '../../ui/AppButton.vue'
+import NotificationSettingsSection from '../../preferences/components/NotificationSettingsSection.vue'
 import ModelSettingsView from '../../providers/components/ModelSettingsView.vue'
 import { useProjectStore } from '../../projects/stores/project'
 import McpServersSection from '../../resources/components/McpServersSection.vue'
@@ -333,6 +334,7 @@ watch(
           </section>
         </template>
 
+        <NotificationSettingsSection v-else-if="activeSection === 'notifications'" />
         <ModelSettingsView v-else-if="activeSection === 'model'" />
         <ResourceView v-else-if="activeSection === 'resources'" />
         <NetworkProxySection v-else-if="activeSection === 'network'" />

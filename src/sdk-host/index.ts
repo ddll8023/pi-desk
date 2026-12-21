@@ -126,6 +126,8 @@ async function initialize(request: Extract<SdkHostRequest, { type: 'initialize' 
         hostId: request.hostId, type: 'ui-request', seq: ++seq, bindingId, payload }),
       onUiCancel: (bindingId, dialogId) => send({ version: SDK_HOST_PROTOCOL_VERSION,
         hostId: request.hostId, type: 'ui-cancel', seq: ++seq, bindingId, dialogId }),
+      onTurnNotice: (bindingId, failed, preview) => send({ version: SDK_HOST_PROTOCOL_VERSION,
+        hostId: request.hostId, type: 'turn-notice', seq: ++seq, bindingId, failed, preview }),
       onProjectionBatch: (bindingId, batch) => send({ version: SDK_HOST_PROTOCOL_VERSION,
         hostId: request.hostId, type: 'projection-batch', seq: ++seq, bindingId, batch }),
       onEntryMap: (bindingId, messageId, entryId) => send({ version: SDK_HOST_PROTOCOL_VERSION,

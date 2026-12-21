@@ -1,4 +1,4 @@
-/** 封装界面偏好、模型展示与子代理模型策略、快捷发送短语与扩展自动更新开关的读写。 */
+/** 封装界面偏好（含通知设置）、模型展示与子代理模型策略、快捷发送短语与扩展自动更新开关的读写。 */
 import type {
   AutoUpdatePreference,
   AutoUpdateResult,
@@ -63,6 +63,7 @@ export async function setUiPreferences(ui: UiPreferences): Promise<PreferencesRe
         open: entry.open
       })),
       gitAutoCleanWorktreeOnMerge: ui.gitAutoCleanWorktreeOnMerge,
+      notifications: { ...ui.notifications },
       gitAutoCleanWorktreeOnSessionDelete: ui.gitAutoCleanWorktreeOnSessionDelete,
       defaultExpandProcess: ui.defaultExpandProcess
     })

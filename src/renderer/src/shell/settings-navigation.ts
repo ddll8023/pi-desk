@@ -1,7 +1,7 @@
 /**
- * 设置页左侧导航的数据定义：分组、分节、图标名与搜索关键词。
+ * 设置页左侧导航的数据定义：分组、分节与图标名。
  *
- * 这里只描述「有哪些分节、怎么分组、按什么词能被搜到」，不承载分节内容，也不判断分节是否可用；
+ * 这里只描述「有哪些分节、怎么分组、用什么图标」，不承载分节内容，也不判断分节是否可用；
  * 内容由 SettingsView 按 id 分发，因此新增一个内核分节要在两处落下：这里加一条数据，再在 SettingsView 里接上内容组件。
  *
  * 能力自己的设置项不占主导航：它们收在「插件」分节里，由插件清单逐条列出，选中条目即在右侧渲染该插件的设置。
@@ -10,18 +10,17 @@
  */
 
 /** 设置页的分节标识；也是内容分发与深链跳转的唯一键。 */
-export type SettingsSectionId = 'appearance' | 'model' | 'mcp' | 'resources' | 'network' | 'process-usage' | 'plugins' | 'version'
+export type SettingsSectionId = 'notifications' | 'appearance' | 'model' | 'mcp' | 'resources' | 'network' | 'process-usage' | 'plugins' | 'version'
 
 /** 导航条目可用的图标名；每个名字对应 SettingsNavIcon 里的一段内联 Lucide 路径。
  * 只保留导航实际使用的名字：模块分节迁入插件后不再需要各自的图标，残留名字只会让图标表越来越乱。 */
-export type SettingsIconName = 'palette' | 'bot' | 'server' | 'blocks' | 'globe' | 'gauge' | 'plugin' | 'refresh-cw'
+export type SettingsIconName = 'bell' | 'palette' | 'bot' | 'server' | 'blocks' | 'globe' | 'gauge' | 'plugin' | 'refresh-cw'
 
-/** 一个分节条目：标签是导航上显示的名字，关键词除标签本身外补上用户可能输入的别名。 */
+/** 一个分节条目：标签是导航上显示的名字。 */
 export interface SettingsNavItem {
   readonly id: SettingsSectionId
   readonly label: string
   readonly icon: SettingsIconName
-  readonly keywords: readonly string[]
 }
 
 /** 一组分节；分组标签是导航上的小标题，本身不可点击。 */
@@ -37,12 +36,13 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     id: 'general',
     label: '常规',
     items: [
-      { id: 'appearance', label: '外观', icon: 'palette', keywords: ['主题', '浅色', '深色', 'theme', '字号', '字体', '文字大小', 'font', '执行过程', '工作过程', '展开'] },
-      { id: 'model', label: '模型', icon: 'bot', keywords: ['供应商', '凭据', 'models.json', 'provider'] },
-      { id: 'mcp', label: 'MCP 服务器', icon: 'server', keywords: ['MCP', '服务器', '连接', 'mcp.json'] },
-      { id: 'resources', label: '资源', icon: 'blocks', keywords: ['技能', '提示词模板', '扩展', 'skills'] },
-      { id: 'network', label: '网络', icon: 'globe', keywords: ['代理', '网络', 'proxy', '系统代理', 'TUN'] },
-      { id: 'process-usage', label: '占用', icon: 'gauge', keywords: ['内存', 'CPU', '进程', '资源', '占用', 'performance'] }
+      { id: 'appearance', label: '外观', icon: 'palette' },
+      { id: 'notifications', label: '通知', icon: 'bell' },
+      { id: 'model', label: '模型', icon: 'bot' },
+      { id: 'mcp', label: 'MCP 服务器', icon: 'server' },
+      { id: 'resources', label: '资源', icon: 'blocks' },
+      { id: 'network', label: '网络', icon: 'globe' },
+      { id: 'process-usage', label: '占用', icon: 'gauge' }
     ]
   },
   {
@@ -52,8 +52,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
       {
         id: 'plugins',
         label: '插件',
-        icon: 'plugin',
-        keywords: ['插件', '能力', '启用', '停用', 'plugin', '文件', '快捷命令', '终端', 'git', '局域网访问', 'lan', '记忆', '用量', '快捷输入', '短语', '常用消息']
+        icon: 'plugin'
       }
     ]
   },
@@ -61,7 +60,7 @@ export const SETTINGS_NAV_GROUPS: readonly SettingsNavGroup[] = [
     id: 'about',
     label: '关于',
     items: [
-      { id: 'version', label: '版本与更新', icon: 'refresh-cw', keywords: ['更新', '版本', 'update'] }
+      { id: 'version', label: '版本与更新', icon: 'refresh-cw' }
     ]
   }
 ]

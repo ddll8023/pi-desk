@@ -53,6 +53,9 @@ defineProps<{ readonly name: SettingsIconName }>()
       <path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z" />
     </template>
 
+    <template v-else-if="name === 'bell'">
+      <path d="M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8ZM10 20a2.5 2.5 0 0 0 4 0" />
+    </template>
     <template v-else-if="name === 'refresh-cw'">
       <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
       <path d="M21 3v5h-5" />

@@ -57,6 +57,7 @@ import { registerRuntimeHandlers } from './sessions/runtime-ipc'
 import { shutdownAgySessions } from './providers/antigravity/session-ipc'
 import { registerResourceHandlers } from './resources/ipc'
 import { registerTrustHandlers } from './trust/ipc'
+import { registerNotificationHandlers } from './notifications/ipc'
 import { registerPreferencesHandlers } from './preferences/ipc'
 import {
   registerAuthHandlers,
@@ -126,7 +127,10 @@ async function runStartupAutoUpdate(): Promise<void> {
 }
 
 /** 必须在 ready 前调用：注册应用协议并固定会话权限。 */
+let disposeNotifications: (() => void) | undefined
+
 export function prepareApplication(): void {
+  if (process.platform === 'win32') app.setAppUserModelId('io.pidesk.desktop')
   registerAssetScheme()
   applyPortableDataDirectory()
   // 产品自己的 agent 目录跟随应用数据目录：便携版随之落在程序旁，开发态留在系统默认位置。
@@ -170,6 +174,7 @@ export function registerLifecycle(): void {
       console.error('[lan-remote] 退出清理失败：', error)
     })
     // 退出意图立即阻止恢复，不等其他关闭链结束后才停止重建。
+    disposeNotifications?.()
     sdkRuntime.beginShutdown()
     const agyShutdown = shutdownAgySessions()
     // 全部宿主关闭与其他关闭链并行开始，不因其它链的失败而遗留仍受管的 SDK 进程。
@@ -212,6 +217,7 @@ export async function startApplication(): Promise<void> {
   registerSessionRunHandlers(pageUrl)
   registerTrustHandlers(pageUrl)
   registerPreferencesHandlers(pageUrl)
+  disposeNotifications = registerNotificationHandlers(pageUrl)
   registerPiSettingsHandlers(pageUrl)
   registerModelsConfigHandlers(pageUrl)
   registerAuthHandlers(pageUrl)

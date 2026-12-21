@@ -2,6 +2,7 @@
  * 沙箱桥接的唯一暴露点：把各域 Api 合并成一个扁平对象挂到 `window.desktop`。
  *
  * 只做合并与暴露，不含任何 channel 调用、载荷重建或响应校验——这些都在同目录的域文件里：
+ * `notifications`（平台能力、通知状态与授权操作、可见会话上报和点击导航）、
  * `desktop`（应用信息与外链）、`drop`（外部拖入文件的本地路径）、`projects`（项目与项目文件）、`sessions`（会话与运行状态）、
  * `runtime`（Runtime、模型能力、资源与 MCP）、`terminal`（终端与守护进程）、`git`（源代码管理）、
  * `worktree`（任务工作树隔离）、`git-cleanup`（仓库清理）、
@@ -26,6 +27,7 @@ import type { SessionApi } from '../shared/session-api'
 import type { SessionRunApi } from '../shared/session-run-api'
 import type { RuntimeApi } from '../shared/runtime-api'
 import type { TerminalApi } from '../shared/terminal-api'
+import type { NotificationApi } from '../shared/notification-api'
 import type { PreferencesApi } from '../shared/preferences-api'
 import type { QuickCommandsApi } from '../shared/quick-commands-api'
 import type { PiSettingsApi } from '../shared/pi-settings-api'
@@ -50,6 +52,7 @@ import { extensionUiApi } from './extension-ui'
 import { gitApi } from './git'
 import { worktreeApi } from './worktree'
 import { gitCleanupApi } from './git-cleanup'
+import { notificationsApi } from './notifications'
 import { preferencesApi } from './preferences'
 import { projectsApi } from './projects'
 import { providersApi } from './providers'
@@ -67,7 +70,7 @@ import { networkApi } from './network'
 import { pluginsApi } from './plugins'
 
 /** 合并后的桥接对象：各域键互不重叠，平铺后仍是页面看到的同一份 `DesktopApi` 契约。 */
-const desktop: BrowserCaptureApi & DesktopApi & DropApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & ProcessUsageApi & AgentHomeApi & NetworkApi & PluginApi & AgySessionApi = {
+const desktop: BrowserCaptureApi & DesktopApi & DropApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & NotificationApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & ProcessUsageApi & AgentHomeApi & NetworkApi & PluginApi & AgySessionApi = {
   ...desktopApi,
   ...dropApi,
   ...browserApi,
@@ -78,6 +81,7 @@ const desktop: BrowserCaptureApi & DesktopApi & DropApi & RuntimeApi & ProjectAp
   ...gitApi,
   ...worktreeApi,
   ...gitCleanupApi,
+  ...notificationsApi,
   ...preferencesApi,
   ...providersApi,
   ...updatesApi,

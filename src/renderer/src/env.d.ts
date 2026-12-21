@@ -11,6 +11,7 @@ import type { WorktreeApi } from '../../shared/worktree-api'
 import type { GitCleanupApi } from '../../shared/git-cleanup-api'
 import type { ModelsConfigApi } from '../../shared/models-config-api'
 import type { PiSettingsApi } from '../../shared/pi-settings-api'
+import type { NotificationApi } from '../../shared/notification-api'
 import type { PreferencesApi } from '../../shared/preferences-api'
 import type { ProjectApi } from '../../shared/project-api'
 import type { ProjectFileApi } from '../../shared/project-file-api'
@@ -32,7 +33,7 @@ import type { BrowserCaptureApi } from '../../shared/browser-api'
 
 declare global {
   interface Window {
-    readonly desktop?: BrowserCaptureApi & DesktopApi & DropApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & ProcessUsageApi & AgentHomeApi & NetworkApi & PluginApi & AgySessionApi
+    readonly desktop?: BrowserCaptureApi & DesktopApi & DropApi & RuntimeApi & ProjectApi & ProjectFileApi & SessionApi & SessionRunApi & TerminalApi & NotificationApi & PreferencesApi & QuickCommandsApi & PiSettingsApi & TrustApi & ExtensionUiApi & AuthApi & ModelsConfigApi & UpdatesApi & GitApi & WorktreeApi & GitCleanupApi & LanRemoteApi & MemoryApi & UsageStatsApi & ProcessUsageApi & AgentHomeApi & NetworkApi & PluginApi & AgySessionApi
   }
 }
 

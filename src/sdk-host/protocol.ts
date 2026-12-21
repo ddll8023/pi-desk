@@ -124,6 +124,7 @@ export interface SdkSessionStatus {
   readonly modelProvider: string | null
   readonly modelId: string | null
   /** 投影中当前展示的消息条数；未绑定时为 0。 */
+  readonly sessionName?: string
   readonly messageCount: number
   /** 绑定失败时的原始异常摘要；只用于诊断，不参与状态判定。 */
   readonly lastErrorDetail?: string | null
@@ -260,6 +261,8 @@ export type SdkHostEvent =
   | (HostEnvelope & { readonly type: 'session-state'; readonly seq: number; readonly status: SdkSessionStatus })
   | (HostEnvelope & { readonly type: 'ui-request'; readonly seq: number; readonly bindingId: number;
       readonly payload: Record<string, unknown> })
+  | (HostEnvelope & { readonly type: 'turn-notice'; readonly seq: number; readonly bindingId: number;
+      readonly failed: boolean; readonly preview: string })
   | (HostEnvelope & { readonly type: 'projection-batch'; readonly seq: number; readonly bindingId: number;
       readonly batch: ProjectionBatch })
   /** 后台任务快照只在启动、停止与退出时推送，不随输出行变化。 */
@@ -378,6 +381,7 @@ export function isSdkSessionStatus(value: unknown): value is SdkSessionStatus {
     && (value.lastError === null || isSdkHostFailureCode(value.lastError))
     && (value.modelProvider === null || isIdentifier(value.modelProvider))
     && (value.modelId === null || isIdentifier(value.modelId))
+    && (value.sessionName === undefined || (typeof value.sessionName === 'string' && value.sessionName.length <= 96))
     && isCount(value.messageCount)
     && (value.usage === null || isSessionUsage(value.usage))
     && isOutputRate(value.rate)
@@ -391,7 +395,7 @@ export function isSdkSessionStatus(value: unknown): value is SdkSessionStatus {
     && isCount(value.projectionSeq)
     && hasKeys(value, ['phase', 'bindingId', 'activityVersion', 'operationId', 'projectPath',
       'sessionId', 'sessionFile', 'isIdle', 'isCompacting', 'pendingMessages', 'isBashRunning', 'waitingDialogs',
-      'needsHostRebuild', 'lastError', 'modelProvider', 'modelId', 'messageCount', 'usage', 'rate',
+      'needsHostRebuild', 'lastError', 'modelProvider', 'modelId', 'sessionName', 'messageCount', 'usage', 'rate',
       'lastErrorDetail', 'resourceIssues', 'projectionSeq'])
 }
 /** 中断确认只属于一个具体绑定及执行版本。 */
@@ -524,6 +528,11 @@ export function isSdkHostEvent(value: unknown): value is SdkHostEvent {
   if (value.type === 'entry-map') {
     return isIdentity(value.bindingId) && isIdentifier(value.messageId) && isIdentifier(value.entryId)
       && eventKeys(value, ['bindingId', 'messageId', 'entryId'])
+  }
+  if (value.type === 'turn-notice') {
+    return isIdentity(value.bindingId) && typeof value.failed === 'boolean'
+      && typeof value.preview === 'string' && value.preview.length <= 100
+      && eventKeys(value, ['bindingId', 'failed', 'preview'])
   }
   if (value.type === 'projection-batch') {
     return isIdentity(value.bindingId) && isProjectionBatch(value.batch)

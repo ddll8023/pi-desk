@@ -1,4 +1,4 @@
-/** 界面偏好、模型展示与子代理模型策略、快捷输入与快捷命令：preload preferences 域只经固定 channel 通信并重建校验载荷。 */
+/** 界面偏好（含通知设置）、模型展示与子代理模型策略、快捷输入与快捷命令：preload preferences 域只经固定 channel 通信并重建校验载荷。 */
 
 import { ipcRenderer } from 'electron'
 import { PREFERENCES_GET_CHANNEL, PREFERENCES_SET_UI_CHANNEL, PREFERENCES_GET_MODEL_DISPLAY_CHANNEL, PREFERENCES_SET_MODEL_DISPLAY_CHANNEL, PREFERENCES_GET_SUB_AGENT_MODEL_CHANNEL, PREFERENCES_SET_SUB_AGENT_MODEL_CHANNEL, PREFERENCES_GET_QUICK_SEND_CHANNEL, PREFERENCES_SET_QUICK_SEND_CHANNEL, PREFERENCES_GET_AUTO_UPDATE_CHANNEL, PREFERENCES_SET_AUTO_UPDATE_CHANNEL, isPreferencesResult, isModelDisplayResult, isSubAgentModelResult, isQuickSendResult, isAutoUpdateResult } from '../shared/preferences-api'
@@ -141,6 +141,7 @@ export const preferencesApi = {
         open: entry.open
       })),
       gitAutoCleanWorktreeOnMerge: ui.gitAutoCleanWorktreeOnMerge,
+      notifications: { ...ui.notifications },
       gitAutoCleanWorktreeOnSessionDelete: ui.gitAutoCleanWorktreeOnSessionDelete,
       defaultExpandProcess: ui.defaultExpandProcess
     }

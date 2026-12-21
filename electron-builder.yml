@@ -27,6 +27,7 @@ files:
   # 不将旧工作区残留的隔离启动器产物及按平台 extraResources 分发的随包二进制重复打入 app 目录。
   - '!out/antigravity-windows/**'
   - '!out/mcp-bin/**'
+  - '!out/notification-island/**'
   # 原版 Light UI 随前端分发，版权与许可文本必须一并保留。
   - licenses/lancer-light-ui-MIT.txt
   - licenses/lancer-light-ui-NOTICE.txt
@@ -50,6 +51,8 @@ win:
     - from: licenses/github-mcp-server-third-party-windows.md
       to: bin/third-party-licenses.md
 mac:
+  extendInfo:
+    NSFocusStatusUsageDescription: 仅在允许时读取专注状态，避免灵动岛在专注期间展开。
   icon: build/icon.svg
   target:
     - zip
@@ -63,5 +66,9 @@ mac:
       to: bin
       filter:
         - github-mcp-server
+    - from: out/notification-island/permissions.node
+      to: bin/permissions.node
+    - from: out/notification-island/pi-island
+      to: bin/pi-island
     - from: licenses/github-mcp-server-third-party-darwin.md
       to: bin/third-party-licenses.md

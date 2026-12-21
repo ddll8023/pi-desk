@@ -1,5 +1,5 @@
 /**
- * 本地 Desktop 配置的唯一读写者：最近项目的添加/移除、当前项目、界面偏好、窗口状态、各项目信任决定（Project Trust）
+ * 本地 Desktop 配置的唯一读写者：最近项目的添加/移除、当前项目、界面偏好（含通知设置与保存后分发）、窗口状态、各项目信任决定（Project Trust）
  * 与安装级 UUID、对话页模型展示偏好、子代理模型策略、快捷发送短语、扩展自动更新开关、
  * 记忆开关、快捷命令、手机设备授权、能力插件启停与网络代理偏好的加载、保存与降级处理。
  *
@@ -22,7 +22,7 @@ import { basename, dirname, isAbsolute, join } from 'node:path'
 import { app } from 'electron'
 import { readMemoryToken, writeMemoryToken } from '../../shared-process/memory-token'
 import { projectIdForName } from './project-identity'
-import { DEFAULT_SUB_AGENT_CONCURRENCY, DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode, isUiFontSize } from '../../shared/preferences-api'
+import { DEFAULT_NOTIFICATIONS, normalizeNotifications, DEFAULT_SUB_AGENT_CONCURRENCY, DEFAULT_SUB_AGENT_MODEL_PREFERENCE, isMarkdownDefaultView, isRightPanelTab, isSubAgentModelPreference, isTerminalLinkOpenMode, isUiFontSize } from '../../shared/preferences-api'
 import type { AutoUpdatePreference, ModelDisplayPreference, QuickSendPreference, SubAgentModelPreference, UiPreferences, UiTheme } from '../../shared/preferences-api'
 import {
   DEFAULT_FILE_EXCLUDE_PATTERNS,
@@ -91,6 +91,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   // 删除会话时只清理无未提交改动的关联工作树，默认开启以免残留堆积。
   gitAutoCleanWorktreeOnSessionDelete: true,
   // 工作过程默认收起以突出最终回答，可在设置中改为默认展开。
+  notifications: DEFAULT_NOTIFICATIONS,
   defaultExpandProcess: false,
   // 会话快照面板的开合记录：空数组即所有会话都按默认收起。
   artifactsPanelOpenBySession: []
@@ -285,6 +286,7 @@ function sanitizeUiPreferences(value: unknown): UiPreferences {
     gitAutoCleanWorktreeOnSessionDelete: typeof value.gitAutoCleanWorktreeOnSessionDelete === 'boolean'
       ? value.gitAutoCleanWorktreeOnSessionDelete
       : DEFAULT_UI_PREFERENCES.gitAutoCleanWorktreeOnSessionDelete,
+    notifications: normalizeNotifications(value.notifications),
     defaultExpandProcess: typeof value.defaultExpandProcess === 'boolean'
       ? value.defaultExpandProcess
       : DEFAULT_UI_PREFERENCES.defaultExpandProcess,
@@ -663,6 +665,14 @@ export class DesktopConfigStore {
     })
   }
 
+  private readonly notificationListeners = new Set<(prefs: UiPreferences['notifications']) => void>()
+
+  /** 在偏好落地后通知系统展示层，失败的写入不触发。 */
+  onNotificationPreferences(listener: (prefs: UiPreferences['notifications']) => void): () => void {
+    this.notificationListeners.add(listener)
+    return () => this.notificationListeners.delete(listener)
+  }
+
   /** 保存界面偏好；只读降级时只更新内存状态，不写文件。 */
   saveUiPreferences(ui: UiPreferences): Promise<UiPreferences> {
     return this.enqueue(async () => {
@@ -677,7 +687,13 @@ export class DesktopConfigStore {
           authDeviceId: this.deviceIdForPersist()
         })
       }
+      const changed = JSON.stringify(this.ui.notifications) !== JSON.stringify(ui.notifications)
       this.ui = ui
+      if (changed) {
+        for (const listener of this.notificationListeners) {
+          try { listener(ui.notifications) } catch { console.warn('无法刷新通知偏好') }
+        }
+      }
       return this.ui
     })
   }

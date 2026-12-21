@@ -112,7 +112,25 @@ function closeMobileSidebar(): void {
   if (isNarrowWindow.value) mobileSidebarOpen.value = false
 }
 
+/** 只有正在显示对话正文的标签才算已查看，窗口焦点由主进程判断。 */
+watch(() => {
+  const projectPath = projectStore.currentProject?.path
+  const sessionId = workspaceTabsStore.activeSessionId
+  return !settingsOpen.value && workspaceTabsStore.isChatActive && projectPath && sessionId
+    ? { projectPath, sessionId } : null
+}, target => {
+  void window.desktop?.reportViewedSession(target).catch(() => {
+    console.warn('无法同步当前会话的通知状态')
+  })
+}, { immediate: true })
+
+let offNotice: (() => void) | undefined
 onMounted(() => {
+  offNotice = window.desktop?.onNotificationOpen(({ sessionId, projectPath }) => {
+    settingsStore.closeSettings()
+    closeMobileSidebar()
+    void sessionStore.open(sessionId, false, projectPath)
+  })
   narrowWindowQuery = window.matchMedia('(max-width: 799px)')
   isNarrowWindow.value = narrowWindowQuery.matches
   narrowWindowQuery.addEventListener('change', onNarrowWindowChange)
@@ -121,6 +139,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  offNotice?.()
   narrowWindowQuery?.removeEventListener('change', onNarrowWindowChange)
   layoutObserver?.disconnect()
 })

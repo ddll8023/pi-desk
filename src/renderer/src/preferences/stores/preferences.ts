@@ -4,7 +4,7 @@
  *
  * 界面偏好是一份整体载荷：折叠状态、主题、界面字号、展开的项目路径、右侧面板开合/宽度/页签、Markdown 默认视图、
  * 终端链接打开模式、文件树排除规则与两个 Git 清理策略一起写入，任一变化都保存当前完整值，避免分字段保存互相覆盖；
- * 保存单飞，保存期间的新变化在收敛后补写一次。
+ * 通知偏好随完整载荷保存；保存期间的新变化排队补写，末次保存失败时通知项回滚到已确认值。
  * 两个 Git 清理策略只是合入弹窗与删除会话时的默认勾选，不代替这两处的确认。
  * 展开的项目路径只记录哪些项目展开过，顺序不参与展示；右侧面板宽度对同一窗口只有一个值，不按项目区分。
  * 自动更新开关默认关，只有用户显式打开后主进程才会在启动检查后自动更新扩展。
@@ -22,6 +22,7 @@ import {
   MAX_RIGHT_PANEL_WIDTH,
   MIN_RIGHT_PANEL_WIDTH
 } from '../../../../shared/preferences-api'
+import { DEFAULT_NOTIFICATIONS, type NotificationPreferences } from '../../../../shared/preferences-api'
 import type { PreferencesError, MarkdownDefaultView, RightPanelTab, TerminalLinkOpenMode, UiPreferences, UiTheme } from '../../../../shared/preferences-api'
 import { applyUiFontSize } from '../ui-font'
 import { getAutoUpdate, getPreferences, getQuickSend, setAutoUpdate, setQuickSend, setUiPreferences } from '../services/preferences'
@@ -75,6 +76,15 @@ export const usePreferencesStore = defineStore('preferences', () => {
   const autoUpdateView = ref<AutoUpdateView>({ phase: 'idle' })
   /** 首次读取是否已结束；用于侧栏挂载与设置控件启用，读取失败也结束等待。 */
   const ready = ref(false)
+  const notifications = ref<NotificationPreferences>(DEFAULT_NOTIFICATIONS)
+  let savedNotifications = DEFAULT_NOTIFICATIONS
+
+  /** 使用完整快照，保存期间的后续编辑由原有队列补写。 */
+  async function updateNotifications(change: Partial<NotificationPreferences>): Promise<void> {
+    if (!ready.value) return
+    notifications.value = { ...notifications.value, ...change }
+    await persistUi()
+  }
   const actionError = ref<PreferencesError | null>(null)
   /** 界面偏好保存单飞；同一时刻只有一个写请求，期间的新变化在收敛后补写一次。 */
   let saving: Promise<void> | null = null
@@ -103,6 +113,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
       showHiddenFiles.value = result.data.showHiddenFiles
       fileExcludePatterns.value = [...result.data.fileExcludePatterns]
       gitAutoCleanWorktreeOnMerge.value = result.data.gitAutoCleanWorktreeOnMerge
+      savedNotifications = result.data.notifications
+      notifications.value = savedNotifications
       gitAutoCleanWorktreeOnSessionDelete.value = result.data.gitAutoCleanWorktreeOnSessionDelete
       defaultExpandProcess.value = result.data.defaultExpandProcess
       artifactsPanelOpenBySession.value = [...result.data.artifactsPanelOpenBySession]
@@ -157,13 +169,15 @@ export const usePreferencesStore = defineStore('preferences', () => {
   /**
    * 保存当前完整界面偏好；保存期间再次变化只排队一次补写。
    * 主进程返回的是规范化后的值，保存成功才用它覆盖本地状态。
-   */  async function persistUi(): Promise<void> {
+   */
+  async function persistUi(): Promise<void> {
     if (saving !== null) {
       saveQueued = true
       return
     }
     actionError.value = null
     const payload: UiPreferences = {
+      notifications: { ...notifications.value },
       sidebarCollapsed: sidebarCollapsed.value,
       theme: theme.value,
       fontSize: fontSize.value,
@@ -186,6 +200,7 @@ export const usePreferencesStore = defineStore('preferences', () => {
     const pending = (async () => {
       const result = await setUiPreferences(payload)
       if (!result.ok) {
+        if (!saveQueued) notifications.value = savedNotifications
         actionError.value = result.error
         return
       }
@@ -202,6 +217,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
       showHiddenFiles.value = result.data.showHiddenFiles
       fileExcludePatterns.value = [...result.data.fileExcludePatterns]
       gitAutoCleanWorktreeOnMerge.value = result.data.gitAutoCleanWorktreeOnMerge
+      savedNotifications = result.data.notifications
+      if (!saveQueued) notifications.value = savedNotifications
       gitAutoCleanWorktreeOnSessionDelete.value = result.data.gitAutoCleanWorktreeOnSessionDelete
       defaultExpandProcess.value = result.data.defaultExpandProcess
       artifactsPanelOpenBySession.value = [...result.data.artifactsPanelOpenBySession]
@@ -417,6 +434,8 @@ export const usePreferencesStore = defineStore('preferences', () => {
     showHiddenFiles,
     fileExcludePatterns,
     gitAutoCleanWorktreeOnMerge,
+    notifications,
+    updateNotifications,
     gitAutoCleanWorktreeOnSessionDelete,
     defaultExpandProcess,
     artifactsPanelOpenBySession,

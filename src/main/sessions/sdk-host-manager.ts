@@ -330,6 +330,14 @@ export class SdkHostManager {
   /** 历史读取从首次等待前登记；自动回收不能在宿主启动或返回历史期间关闭进程。 */
   private historyReads = 0
   private readonly sessionListeners = new Set<(status: SdkSessionStatus) => void>()
+  private readonly turnListeners = new Set<(failed: boolean, preview: string) => void>()
+
+  /** 仅分发经过宿主身份、序号和绑定校验的终态。 */
+  onTurnNotice(listener: (failed: boolean, preview: string) => void): () => void {
+    this.turnListeners.add(listener)
+    return () => this.turnListeners.delete(listener)
+  }
+
   private readonly projectionListeners = new Set<(batch: ProjectionBatch) => void>()
   private readonly backgroundListeners = new Set<(snapshot: BackgroundTasksSnapshot) => void>()
   /** 当前绑定登记的后台任务；绑定失效或换代时清空，不跨会话保留。 */
@@ -1164,6 +1172,10 @@ export class SdkHostManager {
     if (event.type === 'background-tasks') {
       this.backgroundTasks = event.tasks.map(task => ({ ...task }))
       this.publishBackgroundTasks()
+      return
+    }
+    if (event.type === 'turn-notice') {
+      for (const listener of this.turnListeners) listener(event.failed, event.preview)
       return
     }
     if (event.type === 'ui-request') this.ui.applyRequest(event.payload)

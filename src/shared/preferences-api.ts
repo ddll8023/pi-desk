@@ -1,4 +1,4 @@
-/** 定义界面偏好（含文件排除规则、显隐模式与 Git 清理策略）、模型展示与子代理模型策略、快捷发送短语与扩展自动更新开关的受限 IPC，以及快捷发送短语的共享规范化；窗口状态由主进程独占，不经过 IPC。 */
+/** 定义界面偏好（含通知策略、文件排除规则、显隐模式与 Git 清理策略）、模型展示与子代理模型策略、快捷发送短语与扩展自动更新开关的受限 IPC，以及快捷发送短语的共享规范化；窗口状态由主进程独占，不经过 IPC。 */
 import type { DesktopErrorCode } from './desktop-api'
 import type { ModelIdentity, ThinkingLevel } from './runtime-api'
 import { isModelIdentity, isThinkingLevel } from './runtime-api'
@@ -112,8 +112,44 @@ function isAbsolutePathLike(value: string): boolean {
   return value.startsWith('/') || /^[A-Za-z]:[\\/]/u.test(value)
 }
 
+/** 通知偏好由桌面统一保存，不写入项目或模型配置。 */
+export type NotificationTiming = 'unseen' | 'background' | 'always'
+
+const notificationFlags = {
+  enabled: true, sound: true, preview: false,
+  completed: true, confirmation: true, question: true, failed: true,
+  system: true, island: true, running: true, count: true, hover: true
+}
+
+export type NotificationPreferences = Readonly<typeof notificationFlags & { timing: NotificationTiming }>
+
+export const DEFAULT_NOTIFICATIONS: NotificationPreferences = Object.freeze({
+  ...notificationFlags, timing: 'unseen'
+})
+
+/** 配置文件逐项容错，避免单个损坏字段重置其他隐私选项。 */
+export function normalizeNotifications(value: unknown): NotificationPreferences {
+  if (!isRecord(value)) return DEFAULT_NOTIFICATIONS
+  const flags = { ...notificationFlags }
+  for (const key of Object.keys(flags) as Array<keyof typeof flags>) {
+    const flag = value[key]
+    if (typeof flag === 'boolean') flags[key] = flag
+  }
+  const timing = value.timing
+  return { ...flags, timing: timing === 'background' || timing === 'always' ? timing : DEFAULT_NOTIFICATIONS.timing }
+}
+
+/** IPC 只接受完整且不含额外字段的偏好。 */
+function isNotificationPreferences(value: unknown): value is NotificationPreferences {
+  if (!isRecord(value)) return false
+  const normalized = normalizeNotifications(value)
+  return Object.keys(value).length === Object.keys(normalized).length
+    && Object.entries(normalized).every(([key, expected]) => value[key] === expected)
+}
+
 /** Desktop 自己的界面偏好；不复制 Pi settings，也不保存单个消息块的临时开合状态。 */
 export interface UiPreferences {
+  readonly notifications: NotificationPreferences
   readonly sidebarCollapsed: boolean
   readonly theme: UiTheme
   /** 界面正文字号（12–20px）；编辑器、终端与 Markdown 预览各有独立字号。 */
@@ -163,7 +199,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
       || key === 'markdownDefaultView' || key === 'terminalLinkOpenMode'
       || key === 'showHiddenFiles' || key === 'fileExcludePatterns'
       || key === 'gitAutoCleanWorktreeOnMerge' || key === 'gitAutoCleanWorktreeOnSessionDelete'
-      || key === 'defaultExpandProcess'
+      || key === 'notifications' || key === 'defaultExpandProcess'
       || key === 'artifactsPanelOpenBySession'
   ))) return false
   if (typeof value.sidebarCollapsed !== 'boolean' || !isUiTheme(value.theme)) return false
@@ -171,6 +207,7 @@ export function isUiPreferences(value: unknown): value is UiPreferences {
   if (typeof value.showHiddenFiles !== 'boolean') return false
   if (typeof value.gitAutoCleanWorktreeOnMerge !== 'boolean') return false
   if (typeof value.gitAutoCleanWorktreeOnSessionDelete !== 'boolean') return false
+  if (!isNotificationPreferences(value.notifications)) return false
   if (typeof value.defaultExpandProcess !== 'boolean') return false
   if (typeof value.rightPanelOpen !== 'boolean' || !isRightPanelWidth(value.rightPanelWidth)) return false
   if (!isRightPanelTab(value.rightPanelTab)) return false
