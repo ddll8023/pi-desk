@@ -63,7 +63,10 @@ export function clearResourcePreviewCache(): void {
   previewCache.clear()
 }
 
-/** 两种范围共用同一份缓存与并发合并；只有全部命令成功的结果才进缓存。 */
+/**
+ * 两种范围共用同一份缓存与并发合并；分项错误（entriesError、modelsError、defaultModelError）
+ * 也随快照一起缓存，避免失败态每次进入都重新拉起预读进程；需要重试时由显式刷新（`force`）绕过。
+ */
 function runCachedPreview(
   key: string,
   probe: () => Promise<PreviewSnapshot>,
@@ -79,8 +82,7 @@ function runCachedPreview(
   if (pending !== undefined && !force) return pending
 
   const promise: Promise<PreviewSnapshot> = probe().then((snapshot) => {
-    if (inFlight.get(key) === promise
-      && snapshot.entriesError === null && snapshot.modelsError === null && snapshot.defaultModelError === null) {
+    if (inFlight.get(key) === promise) {
       if (previewCache.size >= PREVIEW_CACHE_LIMIT) previewCache.clear()
       previewCache.set(key, snapshot)
     }
@@ -92,7 +94,7 @@ function runCachedPreview(
   return promise
 }
 
-/** 同一项目与信任决定共用一次读取；只缓存全部成功的结果，强制刷新不能被旧探测覆盖。 */
+/** 同一项目与信任决定共用一次读取；快照含分项错误也缓存，强制刷新不能被旧探测覆盖。 */
 export async function previewProjectResources(
   projectPath: string,
   trustDecision: 'trusted' | 'untrusted' | null,

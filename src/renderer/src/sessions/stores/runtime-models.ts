@@ -214,7 +214,11 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     if (canPreviewModels() && modelPreviewScope(path) !== modelPreviewAttemptedScope) void refreshModelPreview()
   }
 
-  /** 资源与模型共用主进程的一次性预读；项目或 Runtime 改变后丢弃结果。未选项目时读全局模型目录。 */
+  /**
+   * 资源与模型共用主进程的一次性预读；项目或 Runtime 改变后丢弃结果。未选项目时读全局模型目录。
+   * 缓存优先：同一范围已有就绪快照时直接沿用，不置读取中、也不重复探测；
+   * 只有首次读取、失败后重试与显式刷新（`force`）才发起请求。
+   */
   async function refreshModelPreview(force = false): Promise<void> {
     if (!canPreviewModels()) return
     const { projectPath, projectListLoading } = deps.previewContext()
@@ -222,6 +226,9 @@ export function createRuntimeModels(deps: RuntimeModelsDeps): RuntimeModels {
     if (projectPath === null && projectListLoading) return
     const scope = modelPreviewScope(projectPath)
     if (!force && modelPreviewAttemptedScope === scope && modelPreviewView.value.phase === 'loading') return
+    // 同范围的就绪快照直接沿用：重新进入设置页不再闪一次读取中，需要新数据时由「重新读取」强制刷新。
+    if (!force && modelPreviewAttemptedScope === scope && modelPreviewView.value.phase === 'ready'
+      && modelPreviewView.value.data.projectPath === projectPath) return
     const request = ++modelPreviewRequest
     modelPreviewAttemptedScope = scope
     modelPreviewView.value = { phase: 'loading' }

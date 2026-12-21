@@ -7,6 +7,7 @@ import { computed, watch } from 'vue'
 import { createChatViewCache } from '../chat-view'
 import type { WatchStopHandle } from 'vue'
 import { useAuthStore } from '../../providers/stores/auth'
+import type { AuthProviderStatus } from '../../../../shared/auth-api'
 import { useProjectStore } from '../../projects/stores/project'
 import { useSessionRunsStore } from './session-runs'
 import { createRuntimeCore } from './runtime-core'
@@ -16,6 +17,17 @@ import { createRuntimeModels } from './runtime-models'
 
 export { historyChunkKey } from './runtime-history'
 export type { HistoryChunkLoadState, HistoryTurnState } from './runtime-history'
+
+/**
+ * 认证状态指纹：只取影响可用模型清单的内容，忽略每次重读生成的新数组引用。
+ * 进入模型设置页会重读一次认证状态，内容未变时不应触发强制模型预读。
+ */
+function authFingerprint(providers: readonly AuthProviderStatus[]): string {
+  return providers
+    .map(provider => [provider.providerId, provider.configured, provider.source ?? '',
+      provider.storedType ?? '', provider.modelCount, provider.authTypes.join('+')].join('\u0001'))
+    .join('\u0002')
+}
 
 export const useRuntimeStore = defineStore('runtime', () => {
   /** 页面每次释放都递增；切片据此丢弃在途结果，避免迟到的读取写回新页面。 */
@@ -67,7 +79,7 @@ export const useRuntimeStore = defineStore('runtime', () => {
     }
     if (stopAuthWatch === null) {
       const auth = useAuthStore()
-      stopAuthWatch = watch(() => [auth.providers, auth.flow?.phase] as const,
+      stopAuthWatch = watch(() => [authFingerprint(auth.providers), auth.flow?.phase] as const,
         ([providers, phase], [previousProviders, previousPhase]) => {
           if (providers !== previousProviders || (phase === 'completed' && previousPhase !== phase)) {
             void modelSlice.refreshModelPreview(true)
