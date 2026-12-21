@@ -533,7 +533,7 @@ input.text-control {
     opacity: 0;
     transform: translateY(4px) scale(0.97);
   }
-/* 弹出层与通知条：6px 位移属于小距离，用快档，进快退更快。 */
+/* 弹出层：6px 位移属于小距离，用快档，进快退更快。 */
 .pop-motion-enter-active {
     transition:
       opacity var(--motion-duration-fast) var(--motion-ease-entrance),

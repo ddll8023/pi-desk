@@ -525,7 +525,7 @@
     background: var(--color-desk-surface-subtle);
     color: var(--color-desk-accent);
   }
-/* 消息列、输入坞、扩展通知条与 widget 文本块共用同一列宽，保证窗口变宽时纵向对齐。 */
+/* 消息列、输入坞与 widget 文本块共用同一列宽，保证窗口变宽时纵向对齐。 */
 .chat-column {
     width: 100%;
     /* 上限取设计宽度与可用宽度中的较小者，下限 62rem 保证中等窗口不被压缩。 */
@@ -541,6 +541,7 @@
     background: var(--color-desk-canvas-sunken);
   }
 .session-canvas-main {
+    position: relative;
     display: flex;
     min-width: 0;
     flex: 1;
@@ -2488,6 +2489,106 @@
 @keyframes hudStatusPulse {
     0%, 100% { transform: scale(1); opacity: 1; }
     50% { transform: scale(1.35); opacity: 0.45; }
+  }
+
+/* 会话扩展通知栈：右上角浮层，不参与列布局；语义色只落在图标上。
+    锚点是加 relative 的 .session-canvas-main；容器不拦指针，只有条目本体可交互。
+    浮层会覆盖消息右上角（浮动的固有代价），靠组件侧同屏最多 3 条限制遮挡范围。 */
+.session-notice-stack {
+    position: absolute;
+    top: 1.5rem;
+    right: 1.5rem;
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.75rem;
+    width: 21.25rem;
+    max-width: calc(100% - 3rem);
+    pointer-events: none;
+  }
+.session-notice {
+    pointer-events: auto;
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    padding: 0.6875rem 0.625rem 0.6875rem 0.875rem;
+    border: 1px solid var(--color-desk-line);
+    border-radius: var(--radius-desk-lg);
+    background: var(--color-desk-surface);
+    box-shadow: var(--shadow-desk-pop);
+    color: var(--color-desk-ink);
+    font-size: var(--text-xs);
+    line-height: 1.55;
+  }
+.session-notice-icon {
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin-top: 0.125rem;
+  }
+.session-notice-icon svg {
+    width: 100%;
+    height: 100%;
+  }
+.session-notice-info .session-notice-icon {
+    color: var(--color-desk-accent);
+  }
+.session-notice-warn .session-notice-icon {
+    color: var(--color-desk-warning);
+  }
+.session-notice-error .session-notice-icon {
+    color: var(--color-desk-danger);
+  }
+.session-notice-text {
+    flex: 1;
+    min-width: 0;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+  }
+/* 提升一级选择器权重：sessions.css 先于 ui.css 加载，鬼魂按钮的 px/py 会盖掉同权重的下行内边距。 */
+.session-notice .session-notice-close {
+    flex: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    padding: 0;
+  }
+.session-notice-close svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+/* 浮层进出与同屏补位：位移仅 6px 走快档；离场条目脱离文档流，其余条目用 move 平滑补位。 */
+.session-notice-enter-active {
+    transition:
+      opacity var(--motion-duration-fast) var(--motion-ease-entrance),
+      transform var(--motion-duration-fast) var(--motion-ease-entrance);
+  }
+.session-notice-leave-active {
+    position: absolute;
+    transition:
+      opacity var(--motion-duration-fast) var(--motion-ease-exit),
+      transform var(--motion-duration-fast) var(--motion-ease-exit);
+  }
+.session-notice-move {
+    transition: transform var(--motion-duration-fast) var(--motion-ease-entrance);
+  }
+.session-notice-enter-from,
+  .session-notice-leave-to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+@media (prefers-reduced-motion: reduce) {
+    .session-notice-enter-active,
+    .session-notice-leave-active,
+    .session-notice-move {
+      transition: none;
+    }
+    .session-notice-enter-from,
+    .session-notice-leave-to {
+      transform: none;
+    }
   }
 
 @keyframes tool-spin {
