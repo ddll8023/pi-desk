@@ -76,7 +76,7 @@ export interface SubAgentView {
   /** 真实时间线条目总数；历史记录缺失时为 0。 */
   readonly transcriptTotal: number
   readonly usage: SubAgentUsage
-  /** 结论摘要；失败时为 null，结论正文仍在工具结果文本里。 */
+  /** 结论摘要可为空，超时也可能保留输出片段；以阶段判断完成情况，正文见工具结果。 */
   readonly summary: string | null
   readonly errorCode: string | null
   readonly errorMessage: string | null

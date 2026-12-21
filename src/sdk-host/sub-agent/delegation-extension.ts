@@ -45,7 +45,7 @@ export interface SubAgentWorkerConfig {
   readonly sharedAgentDir: string
   /** 当前工作区是否已受信；未受信项目不向子代理挂载项目级技能目录。 */
   readonly projectTrusted: boolean
-  /** 会话授权时固定的子代理模型与思考程度策略；子进程启动时按任务类型解析。 */
+  /** 会话授权时固定的子代理模型与思考程度策略；各类任务共用，未指定的项分别继承主会话。 */
   readonly modelPreference: SubAgentModelPreference
 }
 
@@ -58,7 +58,7 @@ type TaskType = typeof TASK_TYPES[number]
 /**
  * 每类任务的工具白名单与预算。
  * 子进程是官方 Pi CLI：只读任务用内置工具 `read/grep/find/ls` 与通用运行守卫提供的 `batch_read`（守卫缺失时自动剔除），文档任务另加 `edit/write`；
- * 产品里的 ffgrep/ffind 不会随子进程加载；调研任务的联网只读工具由产品 agent 目录中的 pi-web-access 扩展经 `-e` 提供（首启从共享目录导入），与主会话的调研链路一致。
+ * 产品里的 ffgrep/ffind 不会随子进程加载；调研任务与显式联网的动态角色所用的联网只读工具由产品 agent 目录中的 pi-web-access 扩展经 `-e` 提供（首启从共享目录导入），与主会话的调研链路一致。
  * 预算按实测取值：不按无事件误杀长思考，同时通过运行守卫的 `softRatio`（软截止）与 `softToolLimit`（探索步数软上限）引导在硬超时前收敛输出 JSON；
  * 手动中止时，排队任务跳过派发，运行中的任务只请求停止对应子进程。预算同时写进请求的 constraints，子代理不再按更短的时间自我规划。
  */
@@ -1039,7 +1039,7 @@ function normalizeResponse(type: TaskType, taskId: string, parsed: unknown): { v
   return { value }
 }
 
-/** 失败也返回结构化结果，不抛未捕获异常打断父会话；`partial` 用于写入已发生但结论未知的情况。 */
+/** 失败也返回结构化结果，不抛未捕获异常打断父会话；此处仅在超时且已有写入时返回 partial，子代理自报的部分成果走正常响应解析。 */
 function failure(type: TaskType, taskId: string, code: string, message: string, elapsedMs: number,
   status: 'error' | 'partial' = 'error', tokensUsed: number | null = null): Record<string, unknown> {
   return {

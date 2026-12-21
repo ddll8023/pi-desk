@@ -166,7 +166,7 @@
 | `scripts/fix-node-pty-permissions.mjs` | 修正 PTY 预编译助手执行权限，供开发与发行准备使用 |
 | `scripts/test-register.mjs` | 测试进程入口，注册 TypeScript 无扩展名相对导入解析钩子 |
 | `scripts/test-ts-resolve.mjs` | Node 测试加载器解析钩子，把无扩展名相对导入解析到 `.ts` / `.tsx` / `/index.ts` |
-| `resources/agent/` | 子代理委派扩展、子代理规范文件的唯一维护源，构建时原样暂存进宿主产物（记忆是宿主内联实现，见 `src/sdk-host/memory/`） |
+| `resources/agent/` | 随包清单与子代理规范文件的维护源（委派扩展由 `src/sdk-host/sub-agent/delegation-extension.ts` 注册），构建时原样暂存进宿主产物（记忆是宿主内联实现，见 `src/sdk-host/memory/`） |
 | `build/icon.svg` | 应用图标源 |
 | `build/icon.ico` | 预生成的发行图标资源 |
 | `licenses/emojibase-MIT.txt` | 对应第三方许可声明 |
