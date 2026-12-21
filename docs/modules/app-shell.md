@@ -18,12 +18,12 @@
 | `src/renderer/index.html` | 页面文档与应用挂载点 |
 | `src/renderer/src/main.ts` | 创建 Vue、Pinia 并加载全局样式 |
 | `src/renderer/src/App.vue` | 页面组合根：装配外壳骨架、弹层宿主与启动编排，不含业务逻辑 |
-| `src/renderer/src/shell/components/AppShell.vue` | 布局骨架：顶部栏、侧栏与窄窗遮罩、工作区槽、右侧面板，持有窄窗与侧栏开合状态 |
+| `src/renderer/src/shell/components/AppShell.vue` | 布局骨架：顶部栏、侧栏与窄窗遮罩、工作区槽、右侧面板，持有窄窗与侧栏开合状态；上报实际查看的会话，接收通知导航意图并沿用会话切换保护 |
 | `src/renderer/src/shell/components/WorkspaceView.vue` | 工作区：标签条、操作失败提示条、对话／终端／文件／浏览器面板层与空态 |
 | `src/renderer/src/shell/components/AppDialogHost.vue` | 应用级弹层宿主：把各 Store 的待确认目标渲染成对话框，并按来源分派确认结果 |
 | `src/renderer/src/shell/use-app-startup.ts` | 展示 Store 的初始化与释放顺序、项目切换与会话落盘后的补读 |
 | `src/renderer/src/shell/components/AppTitleBar.vue` | 自绘标题栏、项目与会话信息、对话导航弹窗、分阶段 Runtime 状态与计时胶囊、布局切换入口 |
-| `src/renderer/src/shell/components/SettingsView.vue` | 设置导航与分节内容分发；MCP 服务器分节按需挂载，切换分节保留位置，切换项目重置；外观分节（主题、界面字号与对话展示中的执行过程默认状态）设置入口、网络与占用分节导航入口；插件分节的列表与配置面板宿主 |
+| `src/renderer/src/shell/components/SettingsView.vue` | 设置导航与分节内容分发；MCP 服务器分节按需挂载，切换分节保留位置，切换项目重置；外观分节（主题、界面字号与对话展示中的执行过程默认状态）、通知分节与网络／占用分节导航入口；插件分节的列表与配置面板宿主 |
 | `src/renderer/src/shell/components/PluginListPane.vue` | 插件分节左栏：搜索、条目选中与启停开关，只派发意图，不直接调用桌面桥接 |
 | `src/renderer/src/shell/components/PluginConfigPane.vue` | 插件分节右栏：按 `PLUGIN_SETTINGS` 渲染选中插件的设置组件与紧凑档位，处理读取中、读取失败、尚未选择与清单里无此项 |
 | `src/renderer/src/shell/components/PluginIcon.vue` | 插件清单的图标：按插件标识渲染内联 SVG，列表行与配置面板身份头共用 |
@@ -47,6 +47,7 @@
 - [F-platform](shared.md#f-platform文件锁外链与基础错误共享)：`src/shared/desktop-api.ts` 定义应用信息和外链接口；受控外链不暴露任意系统协议。
 - [F-style](shared.md#f-style全局主题与业务样式混合)：`src/renderer/src/assets/styles/base.css` 的全局主题令牌与 `src/renderer/src/assets/styles/shell.css` 的外壳样式；由 `src/renderer/src/assets/main.css` 统一加载。
 - [偏好](preferences.md)：主题、面板宽度、折叠和页签值；主进程 `nativeTheme` 驱动页面亮暗色。
+- [通知与偏好](preferences.md)：`src/main/notifications/notification-manager.ts` 在投递时读取通知偏好并筛选系统提醒，短时多个完成合并为一条汇总提醒；汇总提醒点击只唤醒窗口，不携带单条会话定位目标，单条通知才另发会话导航意图。`src/main/notifications/notification-island.ts` 是 macOS 灵动岛适配层，订阅通知偏好变更，展示运行状态、提醒标记与会话数量，并在主进程将辅助程序回传的点击编号解析为会话目标。`src/shared/notification-api.ts` 定义固定通知动作、状态、可见性上报与导航目标校验；`src/preload/notifications.ts` 只转发可信通知动作和校验后的目标。设置页通知分节管理偏好并提供授权与测试入口，系统通知在投递时重新读取，灵动岛随偏好变更刷新。
 - [项目](projects-trust.md)、[会话](sessions-chat.md)、[标签](workspace-tabs.md)：提供标题栏和主区上下文。
 - [文件](files-editor.md)、[Git](git.md)：`RightPanel.vue` 启动各自的跟踪，切页签不等于结束业务跟踪。
 

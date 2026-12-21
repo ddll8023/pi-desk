@@ -7,16 +7,16 @@
 | 文件 | 真实职责与模块使用范围 |
 | --- | --- |
 | `src/main/index.ts` | 只准备入口步骤：准备协议与应用目录、取单实例锁、注册生命周期，随后把启动编排交给 `app-lifecycle.ts`。不含业务逻辑 |
-| `src/main/app-lifecycle.ts` | 便携数据目录、产品 agent 目录固定、网络代理偏好初始化、首启导入、登录 shell PATH、单实例锁、窗口就绪后按固定顺序调用各能力 `ipc.ts` 注册器、窗口全部关闭与退出链、启动时的扩展自动更新 |
+| `src/main/app-lifecycle.ts` | 便携数据目录、产品 agent 目录固定、网络代理偏好初始化、首启导入、登录 shell PATH、单实例锁、窗口就绪后按固定顺序调用各能力 `ipc.ts` 注册器（含通知 IPC 注册与释放）、窗口全部关闭与退出链、启动时的扩展自动更新 |
 | `src/main/window.ts` | 唯一窗口的创建、主题与标题栏配色、导航与权限限制、单实例聚焦 |
 | `src/main/window-channel.ts` | 窗口引用、向页面投递事件与全部业务广播、系统目录选择；不持有业务实例，终端状态来源由组合根注册 |
 | `src/main/asset-protocol.ts` | 应用与 HTML 预览协议注册、应用资产处理、页面地址解析、目录越界判定与生产 CSP；预览资源处理归[文件模块](files-editor.md)的独立会话 |
 | `src/main/services.ts` | 主进程业务实例的唯一装配处（配置、项目、信任、网络代理、会话、任务工作区、终端、供应商、资源、更新、记忆、Git 清理、用量统计、局域网访问） |
 | `src/main/ipc/dispatch.ts` | IPC 注册包装、调用者校验、有界标识与 MCP 服务器名校验 |
 | `src/preload/index.ts` | 只合并各域 Api 并暴露 `window.desktop`，不含 channel 调用与校验 |
-| `src/preload/*.ts`（域文件） | 按业务域各一个文件（`desktop`、`projects`、`sessions`、`runtime`、`terminal`、`git`、`worktree`、`git-cleanup`、`preferences`、`providers`、`updates`、`trust`、`extension-ui`、`memory`、`lan-remote`、`browser`、`plugins`、`usage-stats`、`process-usage`、`agent-home`、`network`），各自承载固定 channel 调用、声明字段载荷重建、响应与事件校验、订阅释放 |
+| `src/preload/*.ts`（域文件） | 按业务域各一个文件（`desktop`、`projects`、`sessions`、`runtime`、`terminal`、`git`、`worktree`、`git-cleanup`、`preferences`、`providers`、`updates`、`trust`、`extension-ui`、`memory`、`lan-remote`、`browser`、`plugins`、`usage-stats`、`process-usage`、`agent-home`、`network`、`drop`、`antigravity-session`、`notifications`），作为固定平台能力承载 channel 调用、声明字段载荷重建、响应与事件校验、订阅释放；通知域只转发可信动作与校验后的导航目标，订阅在释放时移除 |
 | `src/renderer/src/App.vue` | 页面组合根：只装配外壳骨架、弹层宿主与启动编排 |
-| `src/renderer/src/shell/components/AppShell.vue` | 布局骨架：顶部栏、侧栏与窄窗遮罩、工作区槽、右侧面板；持有窄窗与侧栏开合状态 |
+| `src/renderer/src/shell/components/AppShell.vue` | 布局骨架：顶部栏、侧栏与窄窗遮罩、工作区槽、右侧面板；持有窄窗与侧栏开合状态，上报通知查看并接收通知导航 |
 | `src/renderer/src/shell/components/WorkspaceView.vue` | 工作区：标签条、操作失败提示、对话／终端／文件／浏览器面板层与空态 |
 | `src/renderer/src/shell/components/AppDialogHost.vue` | 弹层宿主：会话中断、信任、项目移除、会话删除、脏文件／未交付浏览器批注的丢弃关闭、快捷命令编辑与删除、Extension、更新提示 |
 | `src/renderer/src/shell/use-app-startup.ts` | Store 初始化与释放顺序、打开意图的补提交、标签侧会话状态视图的注册、项目切换与会话落盘的补读 |
@@ -52,7 +52,7 @@
 | --- | --- |
 | 项目与信任 | 项目列表、当前项目（id 由名称派生，跨机器与 userData 一致）、`projectTrust`、按项目清除快捷命令 |
 | 应用外壳 | 窗口位置、尺寸、最大化状态 |
-| 偏好 | 界面主题、侧栏、右侧面板、Markdown 默认视图、快捷输入、Git 自动清理策略 |
+| 偏好 | 界面主题、侧栏、右侧面板、Markdown 默认视图、快捷输入、Git 自动清理策略、系统通知与 Mac 灵动岛策略（只记是否启用与展示偏好；系统授权由系统侧读取或申请，权限不等于偏好） |
 | 供应商与认证 | 安装级设备标识、隐藏模型列表 |
 | 网络代理 | 模式、手动代理地址与不走代理列表 |
 | 终端与快捷命令 | 全局与项目范围命令列表 |
@@ -155,7 +155,7 @@
 | `vite.sdk-host.config.ts` | SDK 宿主（`index`）、CLI（`pi-cli`）、版本检查（`update-check`）、扩展更新（`package-update`）、扩展安装（`package-install`）、运行时安装（`runtime-install`）、子代理写入守卫（`sub-agent-write-guard`）、子代理通用运行守卫（`sub-agent-runtime-guard`）八入口 → `out/sdk-host/` 下各自 ESM 产物 |
 | `vite.terminal-daemon.config.ts` | `src/terminal-daemon/index.ts` → `out/terminal-daemon/index.cjs`；原生 PTY 与终端依赖保留外部引用 |
 | `vite.lan-web.config.ts` | `src/lan-web/index.html` → `out/lan-web/`；局域网网页产物，供局域网 HTTP 服务读取 |
-| `electron-builder.yml` | 随包文件、图标、平台发行目标、随包 MCP 二进制与第三方许可映射、输出目录；生产依赖随应用分发 |
+| `electron-builder.yml` | 随包文件、图标、平台发行目标、随包 MCP 二进制与第三方许可映射、输出目录；生产依赖随应用分发；通用文件排除 `out/notification-island/**` 副本，仅 `mac.extraResources` 分发至 `bin/`，区分独立面板 `pi-island` 与主进程权限模块 `permissions.node` |
 | `scripts/start-dev.cmd` | 对应平台的开发启动包装 |
 | `scripts/start-dev.command` | macOS 开发启动包装，可在 Finder 双击运行 |
 | `scripts/package-win.cmd` | 对应平台的便携出包包装 |
@@ -164,6 +164,7 @@
 | `scripts/ensure-environment.mjs` | 开发启动与出包前的幂等预检：npm 依赖、Electron 二进制与随包 `github-mcp-server` 二进制，缺哪项补哪项，失败即停 |
 | `scripts/ensure-github-mcp.mjs` | 按平台下载、SHA-256 校验并缓存 `github-mcp-server` 二进制到 `build/mcp-binaries/`，同步当前主机二进制至 `out/mcp-bin/` |
 | `scripts/stage-agent-resources.mjs` | 将 `resources/agent/` 原样暂存到宿主产物旁并生成内容指纹清单 |
+| `scripts/build-notification-island.mjs` | `dev`／`build`／`start` 调用；仅 Mac 用 `xcrun swiftc`、`clang++` 与 `node_api.h` 构建 `native/notification-island/main.swift`、`permissions.mm`，分别生成 `out/notification-island/pi-island`、`permissions.node` |
 | `scripts/sync-skill-setup.mjs` | 将维护电脑的全局规则直接同步到 `pi-skill-setup/assets/AGENTS.md`，并清理 `assets/` 中的其他条目及技能根目录的 `.DS_Store`；`--check` 只比对不写 |
 | `scripts/fix-node-pty-permissions.mjs` | 修正 PTY 预编译助手执行权限，供开发与发行准备使用 |
 | `scripts/test-register.mjs` | 测试进程入口，注册 TypeScript 无扩展名相对导入解析钩子 |
