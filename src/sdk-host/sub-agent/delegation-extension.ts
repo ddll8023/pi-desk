@@ -16,7 +16,6 @@
  * 会话是任务级临时目录，任务结束后删除，不写入产品会话记录。
  */
 import { spawn, type ChildProcess } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -38,6 +37,8 @@ export interface SubAgentWorkerConfig {
   readonly skillsDir: string
   /** 写入守卫扩展绝对路径；文档任务以 `-e` 显式加载，其余任务不加载。 */
   readonly guardPath: string
+  /** 通用运行守卫扩展绝对路径；所有子代理以 `-e` 显式加载，提供软收敛、去重与 batch_read。 */
+  readonly runtimeGuardPath?: string
   /** 产品自己的 Pi agent 目录；调研任务据此定位首启导入的 pi-web-access 扩展入口，并与 sharedAgentDir 共同作为子代理技能来源。 */
   readonly agentDir: string
   /** 只读共享 agent 目录（缺省 `~/.agents`）；与 agentDir、受信项目目录共同作为子代理技能来源。 */
@@ -56,24 +57,30 @@ type TaskType = typeof TASK_TYPES[number]
 
 /**
  * 每类任务的工具白名单与预算。
- * 子进程是官方 Pi CLI：只读任务用内置工具 `read/grep/find/ls`，文档任务另加 `edit/write`；
+ * 子进程是官方 Pi CLI：只读任务用内置工具 `read/grep/find/ls` 与通用运行守卫提供的 `batch_read`（守卫缺失时自动剔除），文档任务另加 `edit/write`；
  * 产品里的 ffgrep/ffind 不会随子进程加载；调研任务的联网只读工具由产品 agent 目录中的 pi-web-access 扩展经 `-e` 提供（首启从共享目录导入），与主会话的调研链路一致。
- * 预算按实测取值：单次工具调用约 5.5s，审查任务在 150s 内跑完 27 次调用仍未收敛，
- * 故审查与调研各给 600s（约 110 次调用余量）、文档给 360s（多一次读写往返）、查询给 240s。
- * 放宽预算会让子代理倾向用满，因此不另加无进展截断。手动中止时，排队任务跳过派发，运行中的任务只请求停止对应子进程。
- * 预算同时写进请求的 constraints，子代理不再按更短的时间自我规划。
+ * 预算按实测取值：不按无事件误杀长思考，同时通过运行守卫的 `softRatio`（软截止）与 `softToolLimit`（探索步数软上限）引导在硬超时前收敛输出 JSON；
+ * 手动中止时，排队任务跳过派发，运行中的任务只请求停止对应子进程。预算同时写进请求的 constraints，子代理不再按更短的时间自我规划。
  */
-const TASK_PROFILES: Record<TaskType, { skill: string; tools: readonly string[]; timeoutMs: number }> = {
-  query: { skill: 'sub-agent-query', tools: ['read', 'grep', 'find', 'ls'], timeoutMs: 240_000 },
-  review: { skill: 'sub-agent-review', tools: ['read', 'grep', 'find', 'ls'], timeoutMs: 600_000 },
+const TASK_PROFILES: Record<TaskType, {
+  skill: string
+  tools: readonly string[]
+  timeoutMs: number
+  softRatio: number
+  softToolLimit: number
+}> = {
+  query: { skill: 'sub-agent-query', tools: ['read', 'batch_read', 'grep', 'find', 'ls'], timeoutMs: 240_000, softRatio: 0.72, softToolLimit: 14 },
+  review: { skill: 'sub-agent-review', tools: ['read', 'batch_read', 'grep', 'find', 'ls'], timeoutMs: 600_000, softRatio: 0.75, softToolLimit: 24 },
   // 调研只下放只读检索与联网工具：不给写入、不经 MCP 扩展，联网凭据与代理沿用子进程自身的 Pi 配置。
   research: {
     skill: 'sub-agent-research',
-    tools: ['read', 'grep', 'find', 'ls', 'web_search', 'fetch_content', 'get_search_content', 'source_check'],
-    timeoutMs: 600_000
+    tools: ['read', 'batch_read', 'grep', 'find', 'ls', 'web_search', 'fetch_content', 'get_search_content', 'source_check'],
+    timeoutMs: 600_000,
+    softRatio: 0.75,
+    softToolLimit: 18
   },
   // 文档任务多一次读写往返，预算相应放宽；edit/write 的可达范围由守卫扩展限定。
-  document: { skill: 'sub-agent-document', tools: ['read', 'grep', 'find', 'ls', 'edit', 'write'], timeoutMs: 360_000 }
+  document: { skill: 'sub-agent-document', tools: ['read', 'batch_read', 'grep', 'find', 'ls', 'edit', 'write'], timeoutMs: 360_000, softRatio: 0.72, softToolLimit: 10 }
 }
 
 /** 请求负载字段：单任务与批内单项共用同一份 schema，避免两处漏改。 */
@@ -779,7 +786,7 @@ function insideWritePolicy(entry: string): boolean {
  */
 function targetsConflict(left: string, right: string): boolean {
   if (left === right) return true
-  const covers = (dir: string, target: string): boolean => dir !== '' && target !== '' && target.startsWith(dir)
+  const covers = (dir: string, target: string): boolean => dir.endsWith('/') && target !== '' && target.startsWith(dir)
   return covers(left, right) || covers(right, left)
 }
 
@@ -994,14 +1001,14 @@ function normalizeResponse(type: TaskType, taskId: string, parsed: unknown): { v
 
 /** 失败也返回结构化结果，不抛未捕获异常打断父会话；`partial` 用于写入已发生但结论未知的情况。 */
 function failure(type: TaskType, taskId: string, code: string, message: string, elapsedMs: number,
-  status: 'error' | 'partial' = 'error'): Record<string, unknown> {
+  status: 'error' | 'partial' = 'error', tokensUsed: number | null = null): Record<string, unknown> {
   return {
     subagent_type: type,
     task_id: taskId,
     status,
     result: null,
     error: { code, message },
-    metadata: { elapsed_ms: elapsedMs, tokens_used: null }
+    metadata: { elapsed_ms: elapsedMs, tokens_used: tokensUsed }
   }
 }
 
@@ -1032,8 +1039,21 @@ function missingField(type: TaskType, payload: Record<string, unknown>): string 
 export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
   control: SubAgentControl): ExtensionFactory {
   return pi => {
-  // 会话关闭（关闭标签、切换会话、宿主退出）时收敛在途子进程，不让子进程脱离父会话继续运行。
-  pi.on('session_shutdown', () => { killInFlightChildren(); cleanupSessionDirs() })
+  // 按会话隔离临时会话目录，避免一个会话关闭时误删其他并发会话在途子代理的目录。
+  const sessionDirs = new Set<string>()
+  const registerSessionDir = (dir: string): void => {
+    sessionDirs.add(dir)
+    activeSessionDirs.add(dir)
+  }
+  const disposeSessionDir = (dir: string): void => {
+    sessionDirs.delete(dir)
+    removeSessionDir(dir)
+  }
+  // 会话关闭（关闭标签、切换会话、宿主退出）时收敛在途子进程，只清理本会话创建的临时目录。
+  pi.on('session_shutdown', () => {
+    killInFlightChildren()
+    for (const dir of [...sessionDirs]) disposeSessionDir(dir)
+  })
   if (!exitHookInstalled) {
     exitHookInstalled = true
     process.once('exit', () => { killInFlightChildren(); cleanupSessionDirs() })
@@ -1145,6 +1165,18 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           }).join('；')
         onUpdate?.({ content: [{ type: 'text', text: note.slice(0, 300) }], details: { subAgents: views } })
       }
+      let cachedSkillPaths: readonly string[] | null = null
+      const resolveSkillPaths = (): readonly string[] => {
+        if (cachedSkillPaths !== null) return cachedSkillPaths
+        const sources = collectSkillSources({
+          agentDir: config.agentDir,
+          sharedAgentDir: config.sharedAgentDir,
+          cwd: ctx.cwd,
+          projectTrusted: config.projectTrusted
+        })
+        cachedSkillPaths = [...sources.global, ...sources.project]
+        return cachedSkillPaths
+      }
       /** 单个子任务：任务说明、子进程与结论都在这里收敛，失败也只影响本项。 */
       const runTask = async (state: TaskState): Promise<Record<string, unknown>> => {
         const { spec, trace } = state
@@ -1176,8 +1208,12 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'skill_missing', errorMessage: `未找到规范：${profile.skill}` }
           return failure(spec.type, spec.taskId, 'skill_missing', `未找到规范：${profile.skill}`, Date.now() - taskStart)
         }
-        const thinkingLevel = config.modelPreference.defaultThinkingLevel
+        // 策略选「跟随默认（null）」时继承当前主会话的思考程度，避免落入全局设置黑盒。
+        const thinkingLevel = config.modelPreference.defaultThinkingLevel ?? pi.getThinkingLevel()
         const documentTask = spec.type === 'document'
+        const runtimeGuardPath = config.runtimeGuardPath !== undefined && existsSync(config.runtimeGuardPath)
+          ? config.runtimeGuardPath
+          : null
         // 调研的联网工具由产品 agent 目录中的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
         const webAccessPath = spec.type === 'research' ? resolveWebAccessPath(config.agentDir) : null
         if (webAccessPath !== null && !existsSync(webAccessPath)) {
@@ -1186,28 +1222,31 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'web_unavailable', errorMessage: message }
           return failure(spec.type, spec.taskId, 'web_unavailable', message, Date.now() - taskStart)
         }
-        const skillSources = collectSkillSources({
-          agentDir: config.agentDir,
-          sharedAgentDir: config.sharedAgentDir,
-          cwd: ctx.cwd,
-          projectTrusted: config.projectTrusted
-        })
-        const skillPaths = [...skillSources.global, ...skillSources.project]
-        /** 任务固定参数；重试只更换提示词，工具白名单、守卫与隔离参数保持一致。 */
-        const workerArgs = (prompt: string, sessionDir: string, sessionId: string): string[] => {
-          const args = ['--mode', 'json', prompt, '--tools', profile.tools.join(','),
+        // 仅 review 与 research 按需挂载外部规范 Skill，query/document 不加载无关技能摘要以压低初始上下文。
+        const skillPaths = spec.type === 'review' || spec.type === 'research' ? resolveSkillPaths() : []
+        const allowedTools = runtimeGuardPath === null
+          ? profile.tools.filter(tool => tool !== 'batch_read')
+          : profile.tools
+        /** 任务固定参数；首次启动只传 `--session-dir` 自然建会话（避免 `--session-id` 产生不存在告警），续跑用 `--continue`。 */
+        const workerArgs = (prompt: string, dir: string, continueSession: boolean): string[] => {
+          const args = ['--mode', 'json', prompt, '--tools', allowedTools.join(','),
             '--provider', selectedModel.provider, '--model', selectedModel.modelId, ...ISOLATION_ARGS,
-            '--session-dir', sessionDir, '--session-id', sessionId]
+            '--session-dir', dir]
+          if (continueSession) args.push('--continue')
           for (const skillPath of skillPaths) args.push('--skill', skillPath)
-          if (thinkingLevel !== null) args.push('--thinking', thinkingLevel)
+          args.push('--thinking', thinkingLevel)
+          if (runtimeGuardPath !== null) args.push('-e', runtimeGuardPath)
           if (webAccessPath !== null) args.push('-e', webAccessPath)
           // 写入范围由守卫扩展执行：`--tools` 只决定有没有写入工具，守卫决定能写到哪。
           if (documentTask) args.push('-e', config.guardPath)
           return args
         }
-        const workerEnvExtra = documentTask
-          ? { PI_SUB_AGENT_WRITE_SCOPE: JSON.stringify(toAbsoluteScope(ctx.cwd, spec.writeScope)) }
-          : undefined
+        const softDeadlineMs = Math.floor(taskStart + profile.timeoutMs * profile.softRatio)
+        const workerEnvExtra: Record<string, string> = {
+          PI_SUB_AGENT_SOFT_DEADLINE_MS: String(softDeadlineMs),
+          PI_SUB_AGENT_SOFT_TOOL_LIMIT: String(profile.softToolLimit),
+          ...(documentTask ? { PI_SUB_AGENT_WRITE_SCOPE: JSON.stringify(toAbsoluteScope(ctx.cwd, spec.writeScope)) } : {})
+        }
         // 任务级临时会话：续跑在同一会话上补一轮，任务结束后删除目录，不写入产品会话记录。
         let sessionDir: string
         try { sessionDir = mkdtempSync(join(tmpdir(), 'pi-desk-subagent-')) } catch {
@@ -1216,8 +1255,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'subprocess_error', errorMessage: message }
           return failure(spec.type, spec.taskId, 'subprocess_error', message, Date.now() - taskStart)
         }
-        activeSessionDirs.add(sessionDir)
-        let currentSessionId = randomUUID()
+        registerSessionDir(sessionDir)
         const originalPrompt = buildPrompt(skillBody, request)
         const deadline = taskStart + profile.timeoutMs
         /**
@@ -1234,13 +1272,14 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         }
         try {
           let prompt = originalPrompt
+          let continueSession = false
           let attempt = 1
           let firstFailure: { code: string; message: string } | null = null
           let lastFailure = { code: 'invalid_output', message: '子任务未产出结果' }
           while (true) {
             // 重试没有独立预算：剩余预算驱动子进程超时，预算不足时不会安排下一次尝试。
             const workerTimeout = attempt === 1 ? profile.timeoutMs : Math.max(1, deadline - Date.now())
-            const worker = startWorker(config.entryPath, workerArgs(prompt, sessionDir, currentSessionId),
+            const worker = startWorker(config.entryPath, workerArgs(prompt, sessionDir, continueSession),
               ctx.cwd, workerTimeout, signal,
               note => onUpdate?.({ content: [{ type: 'text', text: note.slice(0, 300) }], details: { subAgents: [] } }),
               event => {
@@ -1286,13 +1325,14 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
               state.phase = 'failed'
               state.extra = { errorCode: 'timeout', errorMessage: message, summary: partial }
               return failure(spec.type, spec.taskId, 'timeout', message, elapsed,
-                written.length === 0 ? 'error' : 'partial')
+                written.length === 0 ? 'error' : 'partial', trace.usageTotals.totalTokens)
             }
             if (outcome.cancelled) {
               const message = '子代理执行被取消'
               state.phase = 'aborted'
               state.extra = { errorCode: 'cancelled', errorMessage: message }
-              return failure(spec.type, spec.taskId, 'cancelled', message, elapsed)
+              return failure(spec.type, spec.taskId, 'cancelled', message, elapsed,
+                'error', trace.usageTotals.totalTokens)
             }
             if (outcome.outputExceeded) {
               // 输出超限是确定性失败：重跑只会再次超过上限，直接结束并保留已发生的活动数。
@@ -1302,7 +1342,8 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
                 : outputNote
               state.phase = 'failed'
               state.extra = { errorCode: 'output_exceeded', errorMessage: message }
-              return failure(spec.type, spec.taskId, 'output_exceeded', message, elapsed)
+              return failure(spec.type, spec.taskId, 'output_exceeded', message, elapsed,
+                'error', trace.usageTotals.totalTokens)
             }
             const text = trace.text
             const parsed = text === null ? null : extractJson(text)
@@ -1362,7 +1403,8 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
               const message = '子代理执行被取消'
               state.phase = 'aborted'
               state.extra = { errorCode: 'cancelled', errorMessage: message }
-              return failure(spec.type, spec.taskId, 'cancelled', message, elapsed)
+              return failure(spec.type, spec.taskId, 'cancelled', message, elapsed,
+                'error', trace.usageTotals.totalTokens)
             }
             // 有写入或预算不足时不再重试；次数上限防止反复重来。
             const canRetry = trace.writtenFiles.length === 0 && attempt <= TASK_RETRY_LIMIT
@@ -1370,10 +1412,16 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
             if (!canRetry) break
             trace.markRetry(lastFailure.message)
             if (retryMode === 'rerun') {
-              // 进程问题从头重跑：换一个干净会话，避免把上一次失败的半截上下文接进来。
-              currentSessionId = randomUUID()
+              // 进程问题从头重跑：更换临时目录，避免把上一次失败的半截上下文接进来。
+              disposeSessionDir(sessionDir)
+              try {
+                sessionDir = mkdtempSync(join(tmpdir(), 'pi-desk-subagent-'))
+                registerSessionDir(sessionDir)
+              } catch { break }
+              continueSession = false
               prompt = originalPrompt
             } else {
+              continueSession = true
               prompt = buildRepairPrompt(lastFailure.message)
             }
             attempt += 1
@@ -1390,10 +1438,11 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
             : `${lastFailure.message}${writtenNote}`
           state.phase = 'failed'
           state.extra = { errorCode: lastFailure.code, errorMessage: message }
-          return failure(spec.type, spec.taskId, lastFailure.code, message, elapsed)
+          return failure(spec.type, spec.taskId, lastFailure.code, message, elapsed,
+            'error', trace.usageTotals.totalTokens)
         } finally {
           // 临时会话只服务本次任务的重试，结束即删除。
-          removeSessionDir(sessionDir)
+          disposeSessionDir(sessionDir)
         }
       }
       // 首次发布前登记，排队时取消的任务不再启动子进程。

@@ -1145,6 +1145,7 @@ export class SdkSessionRuntime {
               entryPath: resolve(this.options.productResourcesDir, '../pi-cli.mjs'),
               skillsDir: resolve(this.options.productResourcesDir, 'skills'),
               guardPath: resolve(this.options.productResourcesDir, '../sub-agent-write-guard.mjs'),
+              runtimeGuardPath: resolve(this.options.productResourcesDir, '../sub-agent-runtime-guard.mjs'),
               agentDir: this.options.agentDir,
               sharedAgentDir: this.options.sharedAgentDir,
               projectTrusted: target.trusted,

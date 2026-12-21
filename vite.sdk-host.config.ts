@@ -30,7 +30,9 @@ export default defineConfig({
         'package-install': resolve('src/entries/package-install/index.ts'),
         'runtime-install': resolve('src/entries/runtime-install/index.ts'),
         // 文档子代理的写入守卫单独产物：由子进程以 `-e` 加载，不进产品资源包，主会话不会加载它。
-        'sub-agent-write-guard': resolve('src/sdk-host/sub-agent/write-guard.ts')
+        'sub-agent-write-guard': resolve('src/sdk-host/sub-agent/write-guard.ts'),
+        // 所有子代理通用的运行守卫（软收敛、去重拦截、batch_read）：由子进程以 `-e` 加载，主会话不会加载它。
+        'sub-agent-runtime-guard': resolve('src/sdk-host/sub-agent/runtime-guard.ts')
       },
       external: ['@earendil-works/pi-coding-agent', /^node:/],
       output: {

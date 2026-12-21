@@ -217,7 +217,7 @@ onMounted(() => { void loadPreference() })
     <div class="subagent-policy__footer">
       <p v-if="saveError !== null" role="alert" class="status-notice status-notice-error">{{ saveError }}</p>
       <p v-else-if="notice !== null" role="status" class="status-notice status-notice-info">{{ notice }}</p>
-      <p v-else class="subagent-policy__hint">仅影响委派的子代理。并发数为单次委派上限，Pi 按模型能力适配思考档位；新会话生效，当前会话可重新加载。</p>
+      <p v-else class="subagent-policy__hint">仅影响委派的子代理。「跟随默认」继承当前会话思考程度，模型需启用推理能力（reasoning），思考档位才生效；新会话生效，当前会话可重新加载。</p>
       <div class="subagent-policy__actions">
         <AppButton
           v-if="reloadNeeded && !sessionStore.opening"

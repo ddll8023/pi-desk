@@ -150,7 +150,7 @@
 | `tsconfig.web.json` | Vue 页面、共享契约与局域网网页的浏览器检查范围 |
 | `electron.vite.config.ts` | `src/main/index.ts` → `out/main/index.cjs`；`src/preload/index.ts` → `out/preload/index.cjs`；`src/renderer/index.html` → 页面产物 |
 | `vite.auth-helper.config.ts` | `src/auth-helper/index.ts` → `out/auth-helper/index.mjs` |
-| `vite.sdk-host.config.ts` | SDK 宿主（`index`）、CLI（`pi-cli`）、版本检查（`update-check`）、扩展更新（`package-update`）、扩展安装（`package-install`）、运行时安装（`runtime-install`）、子代理写入守卫（`sub-agent-write-guard`）七入口 → `out/sdk-host/` 下各自 ESM 产物 |
+| `vite.sdk-host.config.ts` | SDK 宿主（`index`）、CLI（`pi-cli`）、版本检查（`update-check`）、扩展更新（`package-update`）、扩展安装（`package-install`）、运行时安装（`runtime-install`）、子代理写入守卫（`sub-agent-write-guard`）、子代理通用运行守卫（`sub-agent-runtime-guard`）八入口 → `out/sdk-host/` 下各自 ESM 产物 |
 | `vite.terminal-daemon.config.ts` | `src/terminal-daemon/index.ts` → `out/terminal-daemon/index.cjs`；原生 PTY 与终端依赖保留外部引用 |
 | `vite.lan-web.config.ts` | `src/lan-web/index.html` → `out/lan-web/`；局域网网页产物，供局域网 HTTP 服务读取 |
 | `electron-builder.yml` | 随包文件、图标、平台发行目标、随包 MCP 二进制与第三方许可映射、输出目录；生产依赖随应用分发 |
