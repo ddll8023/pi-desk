@@ -10,7 +10,6 @@
 import type { DesktopConfigStore } from '../config/desktop-config-store'
 import { projectIdForName } from '../config/project-identity'
 import { isPluginDisabledAtStartup } from '../plugins/plugin-gate'
-import { getSessionRoot } from '../sessions/session-store'
 import type { MemoryHostConfiguration, MemoryConfigurationProvider } from '../../shared-process/memory-runtime'
 import { managedMemoryConfiguration } from '../../shared-process/memory-runtime'
 import { MemoryRemoteApi, isConfiguredConnection, mapApiError } from './remote-api'
@@ -128,7 +127,7 @@ export class MemoryManager {
     // 插件停用与用户开关是两层：任一层关闭都不向会话注入；插件层看启动期快照，重启后才变。
     const enabled = state.enabled && !isPluginDisabledAtStartup('memory')
     return managedMemoryConfiguration(enabled, this.revision, registry.projects, registry.unavailable,
-      getSessionRoot(), await this.connection())
+      await this.connection())
   }
 
   /** 写入与读取共用的连接前置检查：未配置时不发起请求，直接给出可操作的错误。 */

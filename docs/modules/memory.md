@@ -39,6 +39,8 @@
 | --- | --- |
 | `src/sdk-host/memory-configuration.ts` | 宿主内配置持有者：写进程环境并向已装配的记忆能力推送变更 |
 | `src/sdk-host/memory/` | 记忆能力（内联扩展）：任务召回、工具注册、会话控制与写入闸门；`remote-engine.ts` 是唯一的记忆 API 客户端，`config.ts` 读宿主注入的连接配置 |
+| `src/sdk-host/memory/vendor/style-sampling.mjs` | 风格取样规则唯一源（memory-manager-web `server/style-sampling.mjs`）的构建期副本，首行带源 sha256 指纹，禁止手改 |
+| `scripts/sync-style-sampling.mjs` | 同步并校验 vendor 指纹（`--check` 在 `sdk-host:build` 前执行；源仓库不可见时降级校验指纹头与关键导出） |
 | `src/sdk-host/session-runtime.ts` | 按启动期插件停用快照装配记忆能力，停用时整组不注册 |
 | `src/sdk-host/product-resources.ts` | 产品资源装配、从共享目录只读加载用户级 `AGENTS.md` 与 skills、扩展加载结果分级与必要组件核验，并核对配置是否已注入 |
 
@@ -49,7 +51,7 @@
 - [F-assembly](shared.md#f-assembly进程与页面组装混合)：`src/main/plugins/catalog.ts` 注册记忆通道（经 `src/main/app-lifecycle.ts` 调用 `registerBuiltinPlugins` 装配）；`src/main/services.ts` 建立唯一的记忆管理器并注入宿主创建参数，同时把项目注册表变更事件接线到镜像推送。
 - [F-config](shared.md#f-configdesktop-配置混合)：开关与服务器连接经 `MemoryManager` 写入 `desktop-config.json`，只读降级时不假称已保存。
 - [F-process](shared.md#f-process受管进程与-sdk-公共设施共享)：`memory-runtime.ts` 的宿主配置校验与序列化；`pi-paths.ts` 的 agentDir 与宿主产物定位。
-- [F-build](shared.md#f-build构建与发行上下文)：`sdk-host:build` 暂存产品资源，随 `out/**` 进包。
+- [F-build](shared.md#f-build构建与发行上下文)：`sdk-host:build` 先执行 `scripts/sync-style-sampling.mjs --check` 校验 vendor 指纹与源一致，再暂存产品资源，随 `out/**` 进包。
 - [会话](sessions-chat.md)：宿主初始化与配置推送走 `src/main/sessions/sdk-host-manager.ts` 的协议请求；会话创建时装配产品资源。会话内 `/memory off|on` 只控制当前分支，不能绕过桌面全局关闭。
 - [资源与 MCP](resources-mcp.md)、[偏好](preferences.md)：技能与扩展命令的展示沿用资源模块；本模块只拥有记忆开关、服务器连接与配置推送，不接管偏好存储与资源预读。
 - [项目](projects-trust.md)：项目注册表是记忆归属的权威来源；`src/main/projects/project-manager.ts` 在登记变更后发出通用通知，本模块订阅并把本地项目登记到服务器项目注册表（先 `GET /api/registry`，只登记缺失项目，同名冲突视为已登记）。
@@ -75,7 +77,7 @@
    - 设置页：`desktop:memory-profile-save` 把画像保存成「新增一条并替换旧 ID」，提交前剔除已不存在的来源记录并把条数随回执返回；`desktop:memory-style-save` 保存风格，名称不变时覆盖本条、改名时替换本条，被删掉的原句进入排除集合。两者与卡片候选共用同一把写入互斥，并在提交成功后递增配置版本推送宿主以更新配置。
 6. 删除入口：会话内的 `memory_delete` 只接受 1..50 个真实记录 ID；工具先按 ID 取回原文，再用宿主原生确认框列出条数、类型、日期、主题与正文摘要，用户确认后才经服务器删除端点提交，拒绝或取消都不删除，宿主没有可写能力时连预览都不生成。服务器删除端点没有 dry-run，受影响关联与月摘要撤回只在删除回执里可见。
 
-7. 没有「应查未查」检测：工具指引不强制调用，也不因此阻断任何写操作。只读的记忆工具（`memory_status`、`memory_recall`、`memory_search`、`memory_rules`、`memory_read`、`memory_profiles`）与风格只读工具（`style_sample`、`style_list`、`style_read`）、轻量标注工具 `memory_reinforce`（只写库内去重事件）不触发写入闸门；`style_sample` 从本地会话取样，分别读取库内样本与已删除原句的排除集合；一项失败仍用另一项可用的结果去重。写工具（`memory_save`、`memory_profile_save`、`style_save`）经写入闸门后直接提交：准备前记录当前分支叶节点，发请求前复核，叶节点变化或取消时不发请求；请求发出后不撤销，以服务端回执为准。`memory_delete` 在闸门之后另有宿主确认。
+7. 没有「应查未查」检测：工具指引不强制调用，也不因此阻断任何写操作。只读的记忆工具（`memory_status`、`memory_recall`、`memory_search`、`memory_rules`、`memory_read`、`memory_profiles`）与风格只读工具（`style_sample`、`style_list`、`style_read`）、轻量标注工具 `memory_reinforce`（只写库内去重事件）不触发写入闸门；`style_sample` 处理 Agent 自行解析会话后提交的用户发言，并分别读取库内样本与已删除原句的排除集合；一项失败仍用另一项可用的结果去重；蒸馏水位（`distilled_through`，meta 键 `style_distilled_through`）与风格保存在同一事务推进。写工具（`memory_save`、`memory_profile_save`、`style_save`）经写入闸门后直接提交：准备前记录当前分支叶节点，发请求前复核，叶节点变化或取消时不发请求；请求发出后不撤销，以服务端回执为准。`memory_delete` 在闸门之后另有宿主确认。
 8. 配置读取失败与用户主动关闭在会话内不可区分：两者都表现为 `disabled_by: "user"`，`/memory status` 不单独报告读取故障。
 9. 记录的项目归属由宿主按项目注册表解析后随保存写入，写入的是记录级字段而非新的段标记。项目 id 由项目名派生：固定命名空间加归一化名称（NFKC、去首尾空白、小写）取 UUIDv5，同一名称在任意机器与任意 userData 下一致。注册表变更后本模块读服务器注册表并只登记缺失项目（`POST /api/registry-entry`，按项目名派生 ID，不传 id；同名冲突视为已登记，失败只留 stderr）；服务器没有归属改判端点，项目改名后服务器库里旧 ID 的归属保持原样——按项目收窄的检索对改名前的旧记录失配，属已知限制。无项目归属即通用记忆，承载跨项目的方法与写法约定，未登记项目同样留空，读取与召回仍覆盖全库。
 10. `memory_reinforce` 仅在记忆实际影响任务时写入去重事件，同一记录每会话计一次。标注用于统计，不改变词法检索排序。

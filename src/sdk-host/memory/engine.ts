@@ -11,7 +11,6 @@ export type MemoryApiConfig = NonNullable<MemoryHostConfiguration['api']>
 export type MemoryConfig = Pick<MemoryHostConfiguration,
   'revision' | 'available' | 'projects' | 'projectsUnavailable'> & {
   api: MemoryApiConfig | null
-  sessions: string | null
   profileDomains: Domain[]
   hostEnabled: boolean
   unavailableReason: string | null
@@ -51,6 +50,5 @@ export async function loadConfig(host?: MemoryHostConfiguration): Promise<Memory
     : [...DOMAINS]
   return { profileDomains, revision: host?.revision ?? 0, hostEnabled: host?.enabled ?? true,
     available: host?.available ?? false, unavailableReason: host === undefined ? '记忆连接未配置' : host.error,
-    api: host?.api ?? null, projects: host?.projects ?? [], projectsUnavailable: host?.projectsUnavailable ?? false,
-    sessions: host?.sessions ?? null }
+    api: host?.api ?? null, projects: host?.projects ?? [], projectsUnavailable: host?.projectsUnavailable ?? false }
 }

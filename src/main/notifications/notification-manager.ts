@@ -28,7 +28,7 @@ export class NotificationManager {
   private viewed: NoticeTarget | null = null
   private readonly completions = new Map<string, TurnNotice>()
   private readonly latest = new Map<number, symbol>()
-  private flushTimer?: ReturnType<typeof setTimeout>
+  private flushTimer: ReturnType<typeof setTimeout> | undefined
   constructor(private readonly changed: () => void) {}
 
   /** 后台标签不等于已查看，窗口重新聚焦时再确认。 */

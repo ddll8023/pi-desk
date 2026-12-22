@@ -8,7 +8,7 @@ export interface MemoryProject {
   readonly path: string
 }
 export interface MemoryHostConfiguration {
-  readonly version: 5
+  readonly version: 6
   readonly revision: number
   readonly enabled: boolean
   readonly available: boolean
@@ -18,8 +18,6 @@ export interface MemoryHostConfiguration {
   readonly projects: readonly MemoryProject[]
   /** 项目注册表本次读取失败：记忆仍可写入，但记录不带归属，也不能按项目收窄。 */
   readonly projectsUnavailable: boolean
-  /** 本产品会话根（会话 JSONL 的分组目录父目录）；风格取样只读这一处，不根据工作目录推断。 */
-  readonly sessions: string
   readonly error: string | null
 }
 export interface MemoryConfigurationProvider {
@@ -41,7 +39,7 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 function nullableText(value: unknown): boolean { return value === null || typeof value === 'string' }
 export function isMemoryHostConfiguration(value: unknown): value is MemoryHostConfiguration {
-  return record(value) && value.version === 5 && typeof value.revision === 'number'
+  return record(value) && value.version === 6 && typeof value.revision === 'number'
     && Number.isSafeInteger(value.revision) && value.revision >= 0
     && typeof value.enabled === 'boolean'
     && typeof value.available === 'boolean'
@@ -49,7 +47,6 @@ export function isMemoryHostConfiguration(value: unknown): value is MemoryHostCo
     && typeof value.api.url === 'string' && typeof value.api.token === 'string'
     // 未配置连接是合法形态（记忆明确不可用并引导配置）；只有 available=true 才要求连接有效
     && (!value.available || (/^https?:\/\//.test(value.api.url) && value.api.token !== ''))
-    && typeof value.sessions === 'string' && isAbsolute(value.sessions)
     && nullableText(value.error)
     && Array.isArray(value.projects) && value.projects.every(project => record(project)
       && Object.keys(project).length === 3 && typeof project.id === 'string' && project.id !== ''
@@ -57,15 +54,15 @@ export function isMemoryHostConfiguration(value: unknown): value is MemoryHostCo
       && typeof project.path === 'string' && isAbsolute(project.path))
     && typeof value.projectsUnavailable === 'boolean'
     && Object.keys(value).every(key => ['version', 'revision', 'enabled', 'available', 'api',
-      'projects', 'projectsUnavailable', 'sessions', 'error'].includes(key))
+      'projects', 'projectsUnavailable', 'error'].includes(key))
 }
 
 /** 未配置服务器连接时记忆明确不可用；桌面宿主只走服务器记忆 API。 */
 export function managedMemoryConfiguration(enabled: boolean, revision: number,
-  projects: readonly MemoryProject[], projectsUnavailable: boolean, sessions: string,
+  projects: readonly MemoryProject[], projectsUnavailable: boolean,
   api: { url: string; token: string } | null): MemoryHostConfiguration {
-  const base: MemoryHostConfiguration = { version: 5, revision, enabled, available: false,
-    api: { url: api?.url ?? '', token: api?.token ?? '' }, projects, projectsUnavailable, sessions, error: null }
+  const base: MemoryHostConfiguration = { version: 6, revision, enabled, available: false,
+    api: { url: api?.url ?? '', token: api?.token ?? '' }, projects, projectsUnavailable, error: null }
   if (api === null || !/^https?:\/\//.test(api.url) || api.token === '') {
     return { ...base, error: '未配置记忆服务器连接；请在设置页填写服务器地址与访问令牌。' }
   }

@@ -7,7 +7,7 @@ import { CONTROL_TYPE, applicableProfiles, resolveProjectId, resolveProjectTarge
 import type { Lease, MemoryRuntime } from './context'
 import { DOMAINS, array, domain, errorText, object, text } from './engine'
 import type { JsonObject } from './engine'
-import { collectStyleSamples, sampleKey } from './style-sampling'
+import { STYLE_SAMPLE_DEFAULTS, collectStyleSamples, isIsoTimestamp, sampleKey } from './style-sampling'
 import { assertWritableHost } from './write-gate'
 
 const MonthSchema = Type.String({ pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', description: '月份 YYYY-MM' })
@@ -22,7 +22,6 @@ const Ids = Type.Array(Type.String({ pattern: '^m_[0-9A-HJKMNP-TV-Z]{26}$' }), {
 /** 风格 ID 用独立前缀：与记录、画像 ID 不通用，也不能靠笔误读到日记。 */
 const StyleId = Type.String({ pattern: '^t_[0-9A-HJKMNP-TV-Z]{26}$' })
 /** 取样默认值：设计把具体数值交给实现取定，这里集中一处，工具描述不另写一份。 */
-const STYLE_DEFAULTS = { days: 30, sessionLimit: 20, maxChars: 12_000, minChars: 24 } as const
 const Offset = Type.Optional(Type.Integer({ minimum: 0 }))
 const Limit = Type.Optional(Type.Integer({ minimum: 1, maximum: 200 }))
 const Output = Type.Object({ ok: Type.Literal(true), data: Type.Unknown(), error: Type.Null() })
@@ -536,34 +535,49 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
   // ---- 风格库：按需读取要点、原句，提供取样与保存；不参与词法检索 ----
   pi.registerTool({
     name: 'style_sample', label: '取样用户发言样本',
-    description: '用户要求提炼自己的表达风格时先取样。只读本产品会话记录中用户本人发的消息，已剔除确认句、系统与技能注入段、代码、日志与路径；已收录样本与用户删除过的原句一并剔除，路径由宿主提供，不能指定。返回样本与过滤计数，用于判断语料是否够用；超出预算或会话上限时给出 has_more 与 next_offset。宿主未提供会话目录时直接报错；会话根不存在时返回 sessions_root 与 sessions_root_missing（stopped_by 为 root_missing），不当作无样本。',
+    description: '用户要求提炼自己的表达风格时先取样。由 Agent 自行从当前对话或宿主会话里提取用户本人发言（quote/session_id/date/timestamp）提交；工具按上次蒸馏水位、已收录样本与已删原句剔除，并过滤确认句、注入段、代码、日志与路径。返回样本、过滤计数与 processed_through，用于判断语料是否够用；不读会话文件。',
     parameters: Type.Object({
+      messages: Type.Array(Type.Object({
+        quote: Type.String({ minLength: 1, maxLength: 20_000 }),
+        session_id: Type.String({ minLength: 1, maxLength: 200 }),
+        date: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
+        timestamp: Type.String({ minLength: 1, maxLength: 64 }),
+        cwd: Type.Optional(Type.String({ maxLength: 2_000 }))
+      }, { additionalProperties: false }), { minItems: 1, maxItems: 5_000 }),
       scope: Type.Optional(Type.Union([Type.Literal('current-project'), Type.Literal('all')])),
-      days: Type.Optional(Type.Integer({ minimum: 1, maximum: 365 })),
-      session_limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
       max_chars: Type.Optional(Type.Integer({ minimum: 2_000, maximum: 40_000 })),
       min_chars: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_000 })),
-      include_used: Type.Optional(Type.Boolean()),
-      offset: Offset
+      include_used: Type.Optional(Type.Boolean())
     }, { additionalProperties: false }),
     outputSchema: Output, annotations: ReadHints,
     async execute(_id, params, signal, _onUpdate, ctx) {
       return globalRead(ctx, signal, async lease => {
-        const root = runtime.config.sessions
-        if (root === null) throw new Error('宿主未提供会话目录，无法取样')
-        const scope = params.scope ?? 'current-project'
+        const scope = params.scope ?? 'all'
         const projectId = scope === 'current-project' ? runtime.projectId(lease.state.cwd) : null
         if (scope === 'current-project' && projectId === null) {
-          throw new Error('当前工作目录未登记为项目，无法按当前项目取样；可改用 scope=all')
+          throw new Error('当前工作目录未登记为项目，无法按当前项目筛选；可改用 scope=all')
         }
+        const isCalendarDate = (value: string): boolean => {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+          const parsed = new Date(`${value}T00:00:00Z`)
+          return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+        }
+        const messages = params.messages.map((item) => {
+          if (!isCalendarDate(item.date)) throw new Error(`messages 的 date 必须是合法的 YYYY-MM-DD 日期：${item.session_id}`)
+          if (!isIsoTimestamp(item.timestamp)) throw new Error(`messages 的 timestamp 必须是合法的 ISO 8601 时间：${item.session_id}`)
+          return { quote: item.quote, session_id: item.session_id, date: item.date, timestamp: item.timestamp,
+            ...(item.cwd === undefined ? {} : { cwd: item.cwd }) }
+        })
         const { usedKeys, usedSource } = await usedStyleSamples(runtime, lease.signal)
-        const collected = await collectStyleSamples({ sessionsRoot: root, scope, projectId,
-          projects: runtime.config.projects, days: params.days ?? STYLE_DEFAULTS.days,
-          sessionLimit: params.session_limit ?? STYLE_DEFAULTS.sessionLimit,
-          maxChars: params.max_chars ?? STYLE_DEFAULTS.maxChars,
-          minChars: params.min_chars ?? STYLE_DEFAULTS.minChars, offset: params.offset ?? 0,
+        const progress = await runtime.engine.styleProgress(lease.signal)
+        const since = typeof progress.distilled_through === 'string' && progress.distilled_through.trim()
+          ? progress.distilled_through.trim() : null
+        const collected = collectStyleSamples({ messages, since, scope, projectId,
+          projects: runtime.config.projects,
+          maxChars: params.max_chars ?? STYLE_SAMPLE_DEFAULTS.maxChars,
+          minChars: params.min_chars ?? STYLE_SAMPLE_DEFAULTS.minChars,
           usedKeys, includeUsed: params.include_used === true },
-        cwd => resolveProjectId(runtime.config.projects, cwd))
+        cwd => (typeof cwd === 'string' && cwd.trim() ? resolveProjectId(runtime.config.projects, cwd) : null))
         return { ...collected, used_source: usedSource }
       })
     }
@@ -622,22 +636,34 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
   pi.registerTool({
     name: 'style_save', label: '保存风格资产', exposure: 'model-only', executionMode: 'sequential',
     description: '仅在用户明确要求提炼或更新自己的表达风格时使用，并先经 style_sample 取样、核实语料规模。只保存工作表达类风格（提要求、评审意见、决策与收尾）；不用于对外文案、私人消息或需要体裁模板的成文材料——会话语料里没有这类体裁。同名且未指定替换时自动合并（保留 ID 与创建日期，样本去重追加，合计不超过 12 条）；若本条 name 与某条既有风格同名，把该既有风格的 ID 放进 replace_style_ids 即整体覆盖该条（样本按本次列表写入，可删改原句，至少保留 1 条，仅当用户明确要求覆盖时使用）；改名换条目同样用 replace_style_ids。生成计划后直接提交并返回回执，不接受 approved 或外部 plan_id。',
-    parameters: Type.Object({ styles: Type.Array(StyleSchema, { minItems: 1, maxItems: 10 }) }, { additionalProperties: false }),
+    parameters: Type.Object({
+      styles: Type.Optional(Type.Array(StyleSchema, { maxItems: 10 })),
+      distilled_through: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
+    }, { additionalProperties: false }),
     outputSchema: Output, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     async execute(_id, params, signal, _onUpdate, ctx) {
-      keys(params, ['styles'])
+      keys(params, ['styles', 'distilled_through'])
       // 固化候选：后续交互不复用可被另一处理器修改的参数引用。
       const candidate = object(JSON.parse(JSON.stringify(params)))
       return save(ctx, signal, 'style', async lease => {
-        const styles = array(candidate.styles).map(value => {
+        const styles = (candidate.styles === undefined ? [] : array(candidate.styles)).map(value => {
           const row = object(value)
           keys(row, ['name', 'scene', 'points', 'samples', 'replace_style_ids'])
           for (const sample of array(row.samples)) keys(object(sample), ['quote', 'source_session', 'source_date'])
           return row
         })
+        let distilled: string | undefined
+        if (candidate.distilled_through !== undefined) {
+          distilled = text(candidate.distilled_through, '蒸馏水位')
+          if (!isIsoTimestamp(distilled)) throw new Error('distilled_through 必须是合法的 ISO 8601 时间戳')
+        }
+        if (styles.length === 0 && distilled === undefined) {
+          throw new Error('请提供风格候选，或提供 distilled_through 仅推进蒸馏水位')
+        }
         // 会话身份与日记保存同源：同一会话重跑不会因 ID 变化绕过重复判断。
         return { agent: ctx.mode === 'tui' ? 'pi' : 'pi-desk',
-          session_id: diarySessionId(ctx.sessionManager.getSessionId()), styles }
+          session_id: diarySessionId(ctx.sessionManager.getSessionId()), styles,
+          ...(distilled === undefined ? {} : { distilled_through: distilled }) }
       })
     }
   })

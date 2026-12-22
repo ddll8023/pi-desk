@@ -124,9 +124,9 @@ export interface SdkSessionStatus {
   /** 活动会话的模型身份；未绑定或官方尚未选定模型时为 null。 */
   readonly modelProvider: string | null
   readonly modelId: string | null
-  readonly sessionName?: string
+  readonly sessionName?: string | undefined
   /** 首条可展示用户消息的短标题，独立于 SDK 自定义名称。 */
-  readonly sessionPreview?: string
+  readonly sessionPreview?: string | undefined
   /** 投影中当前展示的消息条数；未绑定时为 0。 */
   readonly messageCount: number
   /** 绑定失败时的原始异常摘要；只用于诊断，不参与状态判定。 */

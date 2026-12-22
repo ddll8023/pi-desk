@@ -29,7 +29,6 @@ import { turnSnapshotService } from '../services'
 import { ExtensionUiManager } from './extension-ui-manager'
 import type { ExtensionDialogResponseInput, ExtensionUiSnapshot } from '../../shared/extension-ui-api'
 import { getPiAgentDir, getPiProcessEnvironment, getSharedPiAgentDir } from '../shared/pi-paths'
-import { getSessionRoot } from './session-store'
 import { agentResourcesDirectory } from '../../shared-process/agent-resources'
 import { HOST_TIMING_LOG_ENV } from '../../sdk-host/host-timing'
 import { registerProcess, unregisterProcess } from '../process-usage/process-registry'
@@ -296,7 +295,7 @@ const READ_ONLY_RUNS: SdkHostRunRegistry = {
  * 它不代表用户关掉了记忆，只说明这个宿主没有拿到桌面侧的用户级配置。
  */
 const READ_ONLY_MEMORY: MemoryConfigurationProvider = {
-  read: async () => managedMemoryConfiguration(false, 0, [], false, getSessionRoot(), null)
+  read: async () => managedMemoryConfiguration(false, 0, [], false, null)
 }
 
 /**

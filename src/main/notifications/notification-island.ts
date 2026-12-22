@@ -11,7 +11,7 @@ import { configStore, sdkRuntime } from '../services'
 interface Marker {
   readonly sessionId: string
   readonly state: string
-  readonly timer?: ReturnType<typeof setTimeout>
+  readonly timer?: ReturnType<typeof setTimeout> | undefined
 }
 
 /** 运行状态直接读取注册表，只暂存提醒标记，不接管任务生命周期。 */
@@ -23,8 +23,8 @@ export class NotificationIsland {
   private readonly markers = new Map<number, Marker>()
   private readonly off: () => void
   private disposed = false
-  private retry?: ReturnType<typeof setTimeout>
-  private stable?: ReturnType<typeof setTimeout>
+  private retry: ReturnType<typeof setTimeout> | undefined
+  private stable: ReturnType<typeof setTimeout> | undefined
   private attempts = 0
   private state: NoticeStatus['island'] = 'off'
   get status(): NoticeStatus['island'] { return this.state }
