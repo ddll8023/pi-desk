@@ -458,7 +458,7 @@ export class SdkHostManager {
 
   /**
    * 提交 Prompt：只表达接受、排队或已处理，不等待本轮结束。
-   * 运行中由宿主按 `behavior` 排队（缺省 followUp），主进程只透传，不做状态判断。
+   * 运行中缺省由宿主按 `followUp` 排队；`steer` 由宿主中止当前轮次并作为新一轮发送，主进程只透传。
    * 文本与图片在进入宿主前完成校验，页面传入的其他字段一律丢弃。
    */
   async prompt(message: string, images: readonly PromptImageInput[],
@@ -476,7 +476,7 @@ export class SdkHostManager {
 
   /**
    * 排队输入的查询与操作：主进程只透传动作与下标，队列真源始终在宿主。
-   * 返回的文本供页面逐条渲染，主进程不缓存队列。
+   * snapshot/clear/remove 只改队列，promote 会中止当前轮次并立即发送该条；返回文本供页面逐条渲染。
    */
   async queueCommand(action: SdkQueueAction, index = 0):
     Promise<{ steering: readonly string[]; followUp: readonly string[] }> {

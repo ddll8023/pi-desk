@@ -190,7 +190,7 @@ export interface RuntimeCore {
   currentTarget(): RuntimeTarget | null
   rewindBlocksWrites(): boolean
   send(message: string, images?: readonly PromptImageInput[], behavior?: PromptBehavior): Promise<PromptResult | null>
-  /** 查询或重排尚未派发的排队输入；成功返回文本视图，供调用方逐条渲染。 */
+  /** 查询或重排尚未派发的排队输入；promote 会中止当前 run 并立即发送该条，成功返回文本视图供逐条渲染。 */
   queueCommand(action: QueueAction, index?: number): Promise<QueueViewResult | null>
   rewind(request: RuntimeRewindRequest): Promise<boolean>
   compact(instructions: string | null): Promise<CompactOutcome>
@@ -439,7 +439,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   }
 
   /**
-   * 查询或重排尚未派发的排队输入：只影响队列，不中止当前 run。
+   * 查询或重排尚未派发的排队输入：snapshot/clear/remove 只影响队列，promote 会中止当前 run 并立即发送该条。
    * 目标在往返前后必须仍属同一绑定与会话，否则结果作废（避免把上一次绑定的文本回填到新会话）。
    */
   async function queueCommand(action: QueueAction, index?: number): Promise<QueueViewResult | null> {

@@ -1,7 +1,7 @@
 <!-- 图片与编号说明由坞内附件区独立管理；点击发送即固定提示词、图片及标注快照，说明由 SDK 独立资料消息承接。
      结果未确认时可补读同步，确认结束原运行后恢复输入，不自动重发。
      原位新建以独立草稿承接输入：旧实例结束期间可编辑但不发送，首次发送才建立新会话（新会话草稿选定 Antigravity 时，提交后转为独立 ACP 会话面板，不经 Pi 宿主）。
-     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主排队（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 在工具调用后插队；但存在未收起的停靠确认卡时，非新草稿态下会拦截发送、保留草稿并触发卡片轻抖提示），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件与目录引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，目录写成 `./<路径>/`，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；系统外部拖入的非图片文件以磁盘绝对路径引用进入草稿，图片仍走附件区；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、技能、常用消息；常用消息一行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条））；中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（提交清单后出现）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
+     Prompt 输入坞：处理输入法组合态、Enter 发送与 Shift+Enter 换行、焦点回归与重复提交、响应侧栏「新建」的聚焦请求并给出一次性提示，并在 Agent 运行期间原位提供停止入口；在 Agent 运行与流式响应期间草稿文本、图片附件与标注编辑保持可用；此时的发送不被拦，而是交给宿主处理（缺省 followUp 等当前 run 结束，Ctrl/⌘+Enter 为 steer 中止当前轮次并立即作为新一轮发送；但存在未收起的停靠确认卡时，非新草稿态下会拦截发送、保留草稿并触发卡片轻抖提示），坞上方按条目展示已排队消息，可逐条插队、编辑、删除或整队撤回（文本真源在宿主），停止时把队列文本交回输入框；同时承接 Extension 的 set_editor_text 填充文本、图片附件的选择/文本框与活动视窗全局快捷粘贴（兼容系统截图提取）/拖拽入口、输入行按内容自动增高、＋ 菜单内的常用消息（短语取自界面偏好，可在设置里增删改与排序，点击即发送）、Pi 命令的斜杠模糊补全（Runtime 就绪后用运行中的命令清单，未就绪时用主进程预读的技能清单，按类型分组并按匹配优先级排序；另含 Desktop 层自己拦截的界面命令）与 `@` 项目文件与目录引用（编辑器内以胶囊包裹，提交的仍是相对路径文本，目录写成 `./<路径>/`，不传文件内容）；右侧文件树的行拖入坞内也走同一条相对路径引用规则；系统外部拖入的非图片文件以磁盘绝对路径引用进入草稿，图片仍走附件区；输入行是富文本，纯文本与引用胶囊混排，草稿字符串仍是唯一文本真源。输入坞是单行结构：左侧 ＋ 菜单是两列双级结构——左列分类行（添加图片、技能、常用消息；常用消息一行受对应插件启停控制，本次启动被停用时整行不出现），右列是当前分类的二级面板（添加图片直接触发选择，其余项常驻在面板里、仅列表区内部滚动，其中技能点击在光标处插入 `/skill:<名称>` 命令胶囊、不发送（同一消息可插多条，宿主只展开开头那条））；中间是输入行，模型与思考程度胶囊在输入框与发送/停止键之间；坞上方是待办清单面板（提交清单后出现）；坞下方一行是水平居中的信息行：异常与进行中的状态文本、被收起的 Extension 对话入口与会话用量指标（累计缓存命中率、上下文占用与平均速率，点击开明细；累计 token 与费用只在明细浮层展示）。Extension 的 setStatus 项不在输入区展示。 -->
 <script setup lang="ts">
 import { storeToRefs } from 'pinia'
 import { beginResponse, sample } from '../services/performance'
@@ -63,8 +63,8 @@ let startupTabKey: string | null = null
 /** 续聊固定到点击发送时的历史身份，不接受其他实例的就绪通知。 */
 let startupSessionId: string | null = null
 /**
- * 本次派发的排队方式：按待发送输入的唯一编号临时记录，只在派发时读取一次。
- * 不进入草稿持久化，也不改会话状态——排队语义完全由宿主按此值决定。
+ * 本次派发的提交方式：按待发送输入的唯一编号临时记录，只在派发时读取一次。
+ * 不进入草稿持久化，也不改会话状态——排队与插队语义完全由宿主按此值决定。
  */
 const submittedAt = new Map<number, number>()
 const promptBehaviors = new Map<number, PromptBehavior>()
@@ -267,6 +267,10 @@ const queuedCount = computed(() => (runtimeReady.value ? runtimeInfo.value?.pend
 /** 排队条目视图：只由宿主回传，页面不缓存文本，也不按顺序自行推断。 */
 const queueView = ref<QueueView | null>(null)
 const queueBusy = ref(false)
+/** 停止流程在途标记：与 abortView.requesting 共同禁用停止键，避免等待期间连点重复发起。 */
+const stopping = ref(false)
+/** 在途队列操作的完成信号：停止键先等它落定，避免宿主忙碌时收集队列文本失败。 */
+let queueOperation: Promise<void> | null = null
 /** 队列里有过图片：重排以「清空后重入」实现，会丢图片，因此此时禁用单条操作。 */
 const queueHasImages = ref(false)
 
@@ -274,19 +278,18 @@ interface QueueItem {
   readonly key: string
   readonly index: number
   readonly text: string
-  readonly steer: boolean
 }
 
-/** 条目顺序与宿主一致：steer 在前、followUp 在后；`index` 直接用于 promote/remove。 */
+/**
+ * 条目只列 followUp：插队不再入队，宿主也不会产生 steering 队列条目，旧 steer 展示分支已随新语义删除；
+ * `index` 仍按宿主「steering 在前、followUp 在后」的合并顺序计算，保证 promote/remove 定位一致。
+ */
 const queueItems = computed<readonly QueueItem[]>(() => {
   const view = queueView.value
   if (view === null) return []
-  return [
-    ...view.steering.map((text, offset) => ({ key: `s${offset}`, index: offset, text, steer: true })),
-    ...view.followUp.map((text, offset) => (
-      { key: `f${offset}`, index: view.steering.length + offset, text, steer: false }
-    ))
-  ]
+  return view.followUp.map((text, offset) => (
+    { key: `f${offset}`, index: view.steering.length + offset, text }
+  ))
 })
 
 /**
@@ -306,7 +309,8 @@ watch([queuedCount, () => props.active] as const, ([count]) => {
 }, { immediate: true })
 
 async function refreshQueue(): Promise<void> {
-  if (!props.active) return
+  // 队列操作在途时不读：插队/删除期间宿主拒绝 snapshot，读到的也只是过期视图。
+  if (!props.active || queueBusy.value) return
   const token = ++queueReadToken
   const result = await runtimeStore.queueCommand('snapshot')
   if (token !== queueReadToken) return
@@ -318,6 +322,9 @@ async function refreshQueue(): Promise<void> {
 async function runQueueCommand(action: QueueAction, index?: number): Promise<QueueView | null> {
   if (queueBusy.value) return null
   queueBusy.value = true
+  let settleTask: () => void = () => {}
+  const task = new Promise<void>(resolvePromise => { settleTask = resolvePromise })
+  queueOperation = task
   try {
     const result = await runtimeStore.queueCommand(action, index)
     if (result === null) {
@@ -329,11 +336,15 @@ async function runQueueCommand(action: QueueAction, index?: number): Promise<Que
       return null
     }
     queueView.value = result.data
+    // 作废在途 snapshot：队列视图只有本函数与操作结果两个写入时机，防止旧快照覆盖新结果。
+    queueReadToken += 1
     // 队列已空：图片标记随队列一起失效，后续提交重新判定。
     if (result.data.steering.length + result.data.followUp.length === 0) queueHasImages.value = false
     return result.data
   } finally {
     queueBusy.value = false
+    if (queueOperation === task) queueOperation = null
+    settleTask()
   }
 }
 
@@ -358,10 +369,10 @@ async function clearQueuedPrompts(): Promise<void> {
     : `已撤回 ${texts.length} 条排队输入；图片附件不会随队列恢复。`)
 }
 
-/** 插队：该条改为在当前助手回合与工具调用结束后送达。 */
+/** 插队：中止当前轮次，并立即把该条作为新一轮发送。 */
 async function promoteQueueItem(item: QueueItem): Promise<void> {
   const view = await runQueueCommand('promote', item.index)
-  if (view !== null) showCommandHint('已插队，将在当前工具调用结束后送达。')
+  if (view !== null) showCommandHint('已插队，已停止当前回复并开始该条。')
 }
 
 /** 删除单条：官方只支持清空全部，宿主按剩余条目重入，图片不参与重入。 */
@@ -381,7 +392,7 @@ async function editQueueItem(item: QueueItem): Promise<void> {
 
 /**
  * 就绪后允许发送的条件：投影同步、未在提交、未压缩、未切模型或回退。
- * 运行中不再拦：输入交给宿主排队（缺省 followUp，Ctrl/⌘+Enter 为 steer）；
+ * 运行中不再拦：输入交给宿主处理（缺省 followUp 排队，Ctrl/⌘+Enter 为中止当前轮次并立即发送）；
  * 压缩进行中是唯一仍禁用的运行态，因为官方在该阶段不接受排队。
  * 未就绪时仅允许有项目且没有并发启动的首次启动请求。
  */
@@ -396,7 +407,8 @@ const canSubmit = computed(() => {
     || rewindView.value.phase === 'requesting' || compactView.value.phase === 'requesting'
     || (rewindView.value.phase === 'error' && rewindView.value.blocked)) return false
   if (runtimeReady.value) {
-    // 运行中允许提交：由宿主按排队方式接住，不在此拦。压缩进行中官方不接受排队，仍然禁用。
+    // 运行中允许提交：由宿主按提交方式处理（followUp 排队，steer 中止当前轮次并立即发送），不在此拦。
+    // 压缩进行中官方不接受排队，仍然禁用。
     return projectionSync.value === 'synced' && runtimeInfo.value?.isCompacting !== true
   }
   return canStartRuntime.value && projectStore.currentProject !== null
@@ -1091,7 +1103,7 @@ function onEditorNav(direction: 'up' | 'down' | 'accept' | 'dismiss'): void {
  * 在途提交先拦住界面命令并保留草稿；无在途提交时，`/compact`、`/new` 在启动分支与普通发送门禁之前处理。
  * 命令被拦下时说明原因；未就绪的压缩只保留草稿、不启动 Runtime。
  * 其余输入点击即移交待发送展示，Runtime 未就绪时先启动，就绪后提交固定快照；失败交回输入。
- * `steer` 由 Ctrl/⌘+Enter 带来：运行中要求插队，其余情况由宿主按空闲处理，等价普通发送。
+ * `steer` 由 Ctrl/⌘+Enter 带来：运行中中止当前轮次并立即发送，其余情况由宿主按空闲处理，等价普通发送。
  */
 async function submit(steer = false): Promise<void> {
   if (historyOnly.value) return
@@ -1154,9 +1166,9 @@ async function submit(steer = false): Promise<void> {
 
   if (!canSend.value) return
 
-  // 图片本体随该轮入队，但标注资料只在启动用户轮次时作为独立消息附带，
-  // 排队会让它错过所属轮次，因此带标注的图片要求等本轮结束再发，而不是静默丢弃。
-  if (runtimeInfo.value?.isStreaming === true
+  // 图片本体随该轮入队，但标注资料只在启动用户轮次时作为独立消息附带：
+  // followUp 排队会让它错过所属轮次，因此只在普通排队时拦下；插队会启动新一轮，标注可随该轮附带。
+  if (!steer && runtimeInfo.value?.isStreaming === true
     && pendingImages.value.some(image => hasImageAnnotations(image.annotations))) {
     showCommandHint('带标注的图片不能排队，请等本轮结束再发送。')
     return
@@ -1193,8 +1205,11 @@ async function submit(steer = false): Promise<void> {
   submittedAt.set(pending.id, Date.now())
   sample('submit', 0, 0, 0, 0, pending.id)
   if (steer) promptBehaviors.set(pending.id, 'steer')
-  // 运行中带图片提交会把图片放进官方队列；重排无法重入图片，先标记以禁用单条操作。
-  if (runtimeInfo.value?.isStreaming === true && pendingImages.value.length > 0) queueHasImages.value = true
+  // 运行中 followUp 带图提交会把图片放进官方队列；重排无法重入图片，先标记以禁用单条操作。
+  // 插队会直接启动新一轮，图片不进入队列，不置位。
+  if (!steer && runtimeInfo.value?.isStreaming === true && pendingImages.value.length > 0) {
+    queueHasImages.value = true
+  }
   draft.value = ''
   pendingImages.value = []
 
@@ -1348,7 +1363,7 @@ async function dispatchPendingPrompt(id: number): Promise<void> {
       restorePendingPrompt(id)
       return
     }
-    // 排队方式只按本次提交读取一次；缺省 followUp，让运行中的输入等当前 run 结束。
+    // 提交方式只按本次提交读取一次；缺省 followUp 等当前 run 结束，steer 中止当前轮次并立即发送。
     const behavior = promptBehaviors.get(id) ?? 'followUp'
     promptBehaviors.delete(id)
     const at = submittedAt.get(id) ?? Date.now()
@@ -1489,20 +1504,29 @@ async function confirmPendingRecovery(): Promise<void> {
   }
 }
 
-/** 停止：先把尚未派发的排队文本交回草稿，再中止——宿主中止时会一并清空队列，文本否则静默丢失。 */
+/** 停止：先等在途队列操作落定，再收集排队文本交回草稿并中止；清队未确认时暂缓，避免文本被静默清掉。 */
 function stop(): void {
-  if (queuedCount.value > 0) {
-    void (async () => {
-      const restored = await takeQueuedTexts()
-      if (restored !== null && restored.length > 0) {
-        draft.value = [restored.join('\n'), draft.value].filter(Boolean).join('\n')
-        showCommandHint('已停止，排队消息已交回输入框；其中的图片不会恢复。')
+  if (stopping.value) return
+  stopping.value = true
+  void (async () => {
+    try {
+      while (queueOperation !== null) await queueOperation
+      if (queuedCount.value > 0) {
+        const restored = await takeQueuedTexts()
+        if (restored === null) {
+          showCommandHint('排队撤回未确认，已暂缓停止；请再次点击停止。')
+          return
+        }
+        if (restored.length > 0) {
+          draft.value = [restored.join('\n'), draft.value].filter(Boolean).join('\n')
+          showCommandHint('已停止，排队消息已交回输入框；其中的图片不会恢复。')
+        }
       }
       await runtimeStore.stopOperation()
-    })()
-    return
-  }
-  void runtimeStore.stopOperation()
+    } finally {
+      stopping.value = false
+    }
+  })()
 }
 
 /** 启动只等待原标签绑定就绪；首发和已绑定后的重试共用同一派发入口。 */
@@ -1851,9 +1875,9 @@ onMounted(() => {
           :key="item.key"
           class="flex items-center gap-2 rounded-desk-sm border border-desk-line bg-desk-surface-subtle px-2 py-1"
         >
-          <span class="shrink-0 text-2xs text-desk-muted">{{ item.steer ? '插队' : '排队' }}</span>
+          <span class="shrink-0 text-2xs text-desk-muted">排队</span>
           <span class="min-w-0 flex-1 truncate text-xs text-desk-ink">{{ item.text }}</span>
-          <AppButton v-if="!item.steer" variant="compact" :disabled="queueBusy || queueHasImages"
+          <AppButton variant="compact" :disabled="queueBusy || queueHasImages"
             @click="promoteQueueItem(item)">
             插队
           </AppButton>
@@ -2074,7 +2098,7 @@ onMounted(() => {
             @click="submit(false)"
           >
             <template #tooltip>
-              {{ stopVisible ? '排队发送（Enter 排队，Ctrl+Enter 插队）' : '发送（Enter 发送，Shift+Enter 换行）' }}
+              {{ stopVisible ? '排队发送（Enter 排队，Ctrl+Enter 中止当前回复并立即发送）' : '发送（Enter 发送，Shift+Enter 换行）' }}
             </template>
             ↑
           </AppButton>
@@ -2082,7 +2106,7 @@ onMounted(() => {
             v-if="stopVisible"
             variant="icon-primary"
             class="prompt-composer-send"
-            :disabled="abortView.phase === 'requesting'"
+            :disabled="abortView.phase === 'requesting' || stopping"
             aria-label="停止当前操作"
             @click="stop"
           >

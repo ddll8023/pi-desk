@@ -89,12 +89,12 @@ export interface SdkLogTarget {
 export type SdkMcpCommandAction = 'login' | 'logout' | 'reconnect'
 
 /**
- * 运行中提交的排队方式，取值与 SDK `PromptOptions.streamingBehavior` 一致：
- * `followUp` 等当前 run 全部结束再作为下一轮处理，`steer` 在当前助手回合与其工具调用后插队。
+ * 运行中提交的处理方式：`followUp` 等当前 run 全部结束再作为下一轮处理，
+ * `steer` 中止当前轮次（流式回复与工具调用），空闲后立即作为新一轮发送。
  */
 export type SdkPromptBehavior = 'followUp' | 'steer'
 
-/** 排队输入的命令集合：查询、撤回全部、把条目改成插队、删除条目。 */
+/** 排队输入的命令集合：查询、撤回全部、把条目改为立即插队发送、删除条目。 */
 export type SdkQueueAction = 'snapshot' | 'clear' | 'promote' | 'remove'
 
 export type SdkHostFailureCode =
@@ -190,15 +190,15 @@ export type SdkHostRequest =
       readonly taskId: string; readonly lines: number })
   /**
    * 提交只表达是否被接受；本轮结束不属于提交响应。
-   * 运行中按 `behavior` 排队：缺省 followUp（等当前 run 结束），steer（工具调用结束后插队）。
+   * 运行中按 `behavior` 处理：缺省 followUp（等当前 run 结束），steer（中止当前轮次并立即作为新一轮发送）。
    */
   | (RequestEnvelope & { readonly type: 'prompt'; readonly bindingId: number; readonly message: string;
       readonly images: readonly { readonly type: 'image'; readonly data: string; readonly mimeType: string;
         readonly annotations?: ImageAnnotationDocument }[];
       readonly behavior?: SdkPromptBehavior })
   /**
-   * 排队输入的操作与查询：`snapshot` 只读，`clear` 撤回全部，`promote` 把指定条目改成插队，
-   * `remove` 删除指定条目；后两者按剩余条目重新入队，因此队列里的图片会随重排丢弃。
+   * 排队输入的操作与查询：`snapshot` 只读，`clear` 撤回全部，`promote` 中止当前轮次并把该条作为新一轮发送，
+   * `remove` 删除指定条目；后两者以清空后重入实现，因此队列里的图片会随重排丢弃。
    * 返回的文本按 steer 在前、followUp 在后的顺序。
    */
   | (RequestEnvelope & { readonly type: 'queue'; readonly bindingId: number;

@@ -7,7 +7,7 @@ import type { ImageAnnotationDocument } from '../image-annotation'
 
 export const RUNTIME_STATUS_CHANNEL = 'desktop:runtime-status'
 export const RUNTIME_PROMPT_CHANNEL = 'desktop:runtime-prompt'
-/** 排队输入的查询与重排：snapshot 只读，clear 撤回，promote 改成插队，remove 删除。 */
+/** 排队输入的查询与重排：snapshot 只读，clear 撤回，promote 中止当前轮次并立即发送该条，remove 删除。 */
 export const RUNTIME_QUEUE_CHANNEL = 'desktop:runtime-queue'
 /** 仅回退对话；目标由主进程核对，页面不能指定任意会话文件或 Pi 条目。 */
 export const RUNTIME_REWIND_CHANNEL = 'desktop:runtime-rewind'
@@ -115,7 +115,7 @@ export interface RuntimeInfo {
   readonly isStreaming: boolean
   /** 压缩或分支摘要正在进行；界面据此把运行中提示写成压缩文案。 */
   readonly isCompacting: boolean
-  /** 已排队但尚未派发的输入条数（steer 与 followUp 合计）。 */
+  /** 已排队但尚未派发的输入条数（官方 steering 与 followUp 队列合计；桌面插队不再入队）。 */
   readonly pendingMessages: number
   /** 会话累计用量与上下文占用；统计未取到或形状不符时为 null。 */
   readonly usage: SessionUsage | null
@@ -263,14 +263,14 @@ export type PromptResult =
   | { readonly ok: false; readonly error: RuntimeError }
 
 /**
- * 运行中提交的排队方式，取值与 SDK 一致：`followUp` 等当前 run 全部结束再作为下一轮，
- * `steer` 在当前助手回合与其工具调用结束后插队。
+ * 运行中提交的处理方式：`followUp` 等当前 run 全部结束再作为下一轮，
+ * `steer` 中止当前轮次（流式回复与工具调用）并立即作为新一轮发送。
  */
 export type PromptBehavior = 'followUp' | 'steer'
 
 /**
- * 排队输入的动作集合：`promote`/`remove` 以「清空后按原顺序重入」实现，
- * 因此队列里的图片会随重排丢弃；`snapshot` 只读，`clear` 撤回全部文本。
+ * 排队输入的动作集合：`promote` 中止当前轮次并立即发送该条，`remove` 删除该条，
+ * 两者以「清空后按原顺序重入」实现，因此队列里的图片会随重排丢弃；`snapshot` 只读，`clear` 撤回全部文本。
  */
 export type QueueAction = 'snapshot' | 'clear' | 'promote' | 'remove'
 

@@ -405,7 +405,7 @@ export class SdkRuntimeBridge {
   private readonly reclaiming = new Map<number, Promise<void>>()
   private shuttingDown = false
   private readonly workspaceBindings = new Map<number, Promise<void>>()
-  /** 发送尚未确认期间不允许生命周期清理越过状态事件的传输窗口。 */
+  /** 发送（含插队 promote）尚未确认期间不允许生命周期清理越过状态事件的传输窗口。 */
   private readonly submittingRuns = new Map<number, number>()
   /** 前台选择序号：打开与重载提交时递增，用于不让先提交后完成的选择把前台改回旧目标。 */
   private selectionSeed = 0
@@ -1220,7 +1220,7 @@ export class SdkRuntimeBridge {
 
   /**
    * 提交只表达接受、排队或已处理；文本与图片仍由宿主再次校验。
-   * 运行中按 `behavior` 排队（缺省 followUp），主进程不做空闲判断。
+   * 运行中缺省按 `followUp` 排队；`steer` 由宿主中止当前轮次并作为新一轮发送，主进程不做空闲判断。
    */
   async prompt(
     target: RuntimeTarget,
@@ -1253,16 +1253,30 @@ export class SdkRuntimeBridge {
     }
   }
 
-  /** 排队输入的查询与操作；当前 run 不受影响，结果只含文本。 */
+  /** 排队输入的查询与操作；snapshot/clear/remove 只改队列，promote 会中止当前轮次并立即发送该条，结果只含文本。 */
   async queueCommand(target: RuntimeTarget, action: QueueAction, index: number): Promise<QueueViewResult> {
     const matched = this.matchedRun(target)
     if (matched === null) return { ok: false, error: TARGET_CHANGED_ERROR }
     if (matched.bindingId === null) return { ok: false, error: UNBOUND_ERROR }
     this.keepAlive(matched.run.runId)
+    // promote 与 prompt 同属在途写：纳入 submittingRuns，空闲回收不把插队当作空闲。
+    if (action !== 'promote') {
+      try {
+        return { ok: true, data: await matched.run.owner.queueCommand(action, index) }
+      } catch (error) {
+        return { ok: false, error: runtimeErrorOf(error) }
+      }
+    }
+    const runId = matched.run.runId
+    this.submittingRuns.set(runId, (this.submittingRuns.get(runId) ?? 0) + 1)
     try {
       return { ok: true, data: await matched.run.owner.queueCommand(action, index) }
     } catch (error) {
       return { ok: false, error: runtimeErrorOf(error) }
+    } finally {
+      const remaining = (this.submittingRuns.get(runId) ?? 1) - 1
+      if (remaining === 0) this.submittingRuns.delete(runId)
+      else this.submittingRuns.set(runId, remaining)
     }
   }
 

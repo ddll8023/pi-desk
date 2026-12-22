@@ -14,12 +14,12 @@ export interface RuntimeApi {
   readonly getRuntimeStatus: () => Promise<RuntimeResult>
   /**
    * 提交 Prompt 到目标运行实例的当前绑定；成功只表达接受、排队或已处理。
-   * 运行中缺省按 `followUp` 排队，传 `steer` 才在工具调用结束后插队。
+   * 运行中缺省按 `followUp` 排队，传 `steer` 则中止当前轮次并立即作为新一轮发送。
    */
   readonly sendPrompt: (target: RuntimeTarget, message: string, images?: readonly PromptImageInput[],
     behavior?: PromptBehavior) => Promise<PromptResult>
   /**
-   * 排队输入的查询与重排：snapshot 只读，clear 撤回全部，promote 把条目改成插队，remove 删除条目。
+   * 排队输入的查询与重排：snapshot 只读，clear 撤回全部，promote 中止当前轮次并立即发送该条，remove 删除条目。
    * 重排以「清空后重入」实现，队列里的图片会随之丢弃，返回文本按 steer 在前排列。
    */
   readonly queueRuntime: (target: RuntimeTarget, action: QueueAction, index?: number) => Promise<QueueViewResult>
