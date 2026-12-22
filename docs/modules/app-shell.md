@@ -47,7 +47,7 @@
 - [F-platform](shared.md#f-platform文件锁外链与基础错误共享)：`src/shared/desktop-api.ts` 定义应用信息和外链接口；受控外链不暴露任意系统协议。
 - [F-style](shared.md#f-style全局主题与业务样式混合)：`src/renderer/src/assets/styles/base.css` 的全局主题令牌与 `src/renderer/src/assets/styles/shell.css` 的外壳样式；由 `src/renderer/src/assets/main.css` 统一加载。
 - [偏好](preferences.md)：主题、面板宽度、折叠和页签值；主进程 `nativeTheme` 驱动页面亮暗色。
-- [通知与偏好](preferences.md)：`src/main/notifications/notification-manager.ts` 在投递时读取通知偏好并筛选系统提醒，短时多个完成合并为一条汇总提醒；汇总提醒点击只唤醒窗口，不携带单条会话定位目标，单条通知才另发会话导航意图。`src/main/notifications/notification-island.ts` 是 macOS 灵动岛适配层，订阅通知偏好变更，展示运行状态、提醒标记与会话数量，并在主进程将辅助程序回传的点击编号解析为会话目标。`src/shared/notification-api.ts` 定义固定通知动作、状态、可见性上报与导航目标校验；`src/preload/notifications.ts` 只转发可信通知动作和校验后的目标。设置页通知分节管理偏好并提供授权与测试入口，系统通知在投递时重新读取，灵动岛随偏好变更刷新。
+- [通知与偏好](preferences.md)：`src/main/notifications/notification-manager.ts` 在投递时读取通知偏好并筛选系统提醒，短时多个完成合并为一条汇总提醒；汇总提醒点击只唤醒窗口，不携带单条会话定位目标，单条通知才另发会话导航意图。`src/main/notifications/notification-island.ts` 是 macOS 灵动岛适配层，紧凑态显示首项状态色点与执行中会话数或 `Pi`，展开态显示会话标题、状态及必要的项目简称。主进程将辅助程序回传的点击编号解析为会话目标。`src/shared/notification-api.ts` 定义固定通知动作、状态、可见性上报与导航目标校验；`src/preload/notifications.ts` 只转发可信通知动作和校验后的目标。设置页通知分节管理偏好并提供授权与测试入口，系统通知在投递时重新读取，灵动岛随偏好或运行列表变化刷新；仅标题变化时，通知管理器单独刷新灵动岛。
 - [项目](projects-trust.md)、[会话](sessions-chat.md)、[标签](workspace-tabs.md)：提供标题栏和主区上下文。
 - [文件](files-editor.md)、[Git](git.md)：`RightPanel.vue` 启动各自的跟踪，切页签不等于结束业务跟踪。
 

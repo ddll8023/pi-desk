@@ -70,6 +70,7 @@ export class NotificationManager {
         void this.deliver(batch, 'completed')
       }, 900)
     }),
+    sdkRuntime.onPreviewOnlyChanged(() => this.island?.refresh()),
     sdkRuntime.onRunsChanged(({ runs }) => {
       const active = new Set(runs.map(run => run.runId))
       for (const id of this.latest.keys()) if (!active.has(id)) this.latest.delete(id)

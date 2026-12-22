@@ -20,7 +20,7 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { MAX_SESSION_WINDOW } from '../../shared/session-api'
 import type { SessionList, SessionSummary } from '../../shared/session-api'
 import type { SdkSessionReference } from '../../sdk-host/protocol'
-import { parseSkillBlock, stripImageMarkerLines } from '../../shared/user-message-text'
+import { normalizePreviewText, userMessagePreview } from '../../shared/user-message-text'
 import { getPiAgentDir } from '../shared/pi-paths'
 
 /**
@@ -29,8 +29,6 @@ import { getPiAgentDir } from '../shared/pi-paths'
  */
 const MAX_HEAD_BYTES = 1024 * 1024
 
-/** 预览长度上限；只取首条用户消息的开头。 */
-const MAX_PREVIEW_CHARS = 120
 
 /** Pi 的会话 id 只允许字母、数字、点、下划线与短横线。 */
 const SESSION_ID_PATTERN = /^[A-Za-z0-9._-]+$/
@@ -220,26 +218,6 @@ function parseJsonRecord(line: string | undefined): Record<string, unknown> | nu
   return isRecord(value) ? value : null
 }
 
-function readMessageText(content: unknown): string | null {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return null
-  for (const entry of content) {
-    if (isRecord(entry) && entry.type === 'text' && typeof entry.text === 'string') return entry.text
-  }
-  return null
-}
-
-/**
- * 预览文本归一化：先按共用判定丢弃 Pi 注入的 `[Image: …]` 标记行，再把剩余空白折叠为单个空格，
- * 去掉首尾空白并按上限截断；切成空串时返回 null，由调用方回退为「未命名会话」。
- */
-function normalizePreviewText(text: string): string | null {
-  const stripped = stripImageMarkerLines(text)
-    .replace(/\s+/g, ' ')
-    .trim()
-  return stripped === '' ? null : stripped.slice(0, MAX_PREVIEW_CHARS)
-}
-
 /**
  * 只识别 message 条目里的首条用户消息文本；其他条目一律忽略。
  * 技能调用消息的正文是被 Pi 展开的机器内容，预览只取用户追加文本，没有追加文本时才用技能名占位。
@@ -252,11 +230,7 @@ function previewFromLine(line: string): string | null {
   const message = entry.message
   if (!isRecord(message) || message.role !== 'user') return null
 
-  const text = readMessageText(message.content)
-  if (text === null) return null
-  const skill = parseSkillBlock(text)
-  if (skill !== null) return normalizePreviewText(skill.userMessage ?? `技能：${skill.name}`)
-  return normalizePreviewText(text)
+  return userMessagePreview(message.content)
 }
 
 /**

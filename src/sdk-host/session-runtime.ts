@@ -1,4 +1,5 @@
 /** 单活动 SDK 会话的生命周期所有者：负责绑定、运行请求、按分支读取历史，页面级投影与 ready 由主进程映射。 */
+import { userMessagePreview } from '../shared/user-message-text'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, realpath, stat } from 'node:fs/promises'
@@ -380,6 +381,7 @@ export class SdkSessionRuntime {
   private background: BackgroundTaskRegistry | null = null
   /** 投影上报的展示消息条数；未绑定时为 0。 */
   private projectedMessageCount = 0
+  private sessionPreview: string | undefined
   /** 当前代际收到的 Extension 运行时错误；绑定换代时清空。 */
   private extensionErrors: ExtensionErrorEntry[] = []
   /** 本代际的资源装配诊断；建立失败时也保留，页面据此列出冲突来源。 */
@@ -402,6 +404,7 @@ export class SdkSessionRuntime {
       isCompacting: session?.isCompacting ?? false,
       isBashRunning: session?.isBashRunning ?? false, waitingDialogs: this.bridge?.waitingCount ?? 0,
       needsHostRebuild: this.needsHostRebuild, lastError: this.lastError, lastErrorDetail: this.lastErrorDetail,
+      sessionPreview: this.sessionPreview,
       sessionName: session?.sessionName?.trim().slice(0, 96) || undefined,
       modelProvider: model.provider, modelId: model.id, messageCount: this.projectedMessageCount,
       usage: this.usage, rate: this.rateSnapshot, resourceIssues: this.resourceIssues.map(issue => ({ ...issue })),
@@ -1265,6 +1268,13 @@ export class SdkSessionRuntime {
     this.valid = false
     const bindStartedAt = Date.now()
     this.session = session
+    // 与侧栏按文件顺序取首条有效用户消息，只在绑定时读取一次。
+    this.sessionPreview = undefined
+    for (const entry of session.sessionManager.getEntries()) {
+      if (entry.type !== 'message' || entry.message.role !== 'user') continue
+      this.sessionPreview = userMessagePreview(entry.message.content) ?? undefined
+      if (this.sessionPreview) break
+    }
     this.target = this.factoryTarget
     this.currentCreation = this.creations.get(session) ?? null
     this.phase = 'preparing'
@@ -1509,6 +1519,10 @@ export class SdkSessionRuntime {
   /** 只维护真实执行状态，不从低层事件拼造 Agent 队列或自动恢复语义。 */
   private onSdkEvent(session: AgentSession, bindingId: number, event: AgentSessionEvent): void {
     if (this.session !== session || this.bindingId !== bindingId) return
+    if (!this.sessionPreview && event.type === 'message_start' && event.message.role === 'user') {
+      this.sessionPreview = userMessagePreview(event.message.content) ?? undefined
+      if (this.sessionPreview) this.publish()
+    }
     if (event.type === 'agent_start') {
       this.noticeTurn = { bindingId, failed: false, cancelled: false, preview: '' }
     } else if (event.type === 'message_end' && event.message.role === 'assistant' && this.noticeTurn?.bindingId === bindingId) {
@@ -1662,6 +1676,7 @@ export class SdkSessionRuntime {
     // 资源诊断属于上一次装配结果，不能随绑定失效跟到新会话。
     this.resourceIssues = []
     this.session = null
+    this.sessionPreview = undefined
     this.currentCreation = null
     this.phase = 'invalid'
     this.publish()

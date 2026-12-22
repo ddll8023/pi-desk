@@ -1,9 +1,12 @@
-// 只展示主进程发送的短标签与临时编号，不访问会话文件或系统通知中心。
+// 展示主进程发送的短标题与状态，临时编号仅用于导航。
 import AppKit
 
 struct Item: Decodable {
     let id: Int
     let label: String
+    let project: String?
+    var rowHeight: CGFloat { project == nil ? 36 : 52 }
+    var spokenLabel: String { [label, project, state].compactMap { $0 }.joined(separator: "，") }
     let state: String
 }
 struct Snapshot: Decodable {
@@ -38,6 +41,8 @@ final class Island: NSView, NSWindowDelegate {
     var timeout: Timer?
     private var hovering = false
     private var selectedID: Int?
+    private var targetFrame: NSRect?
+    private var scrollDistance: CGFloat = 0
     private var rows: [IslandButton] = []
     override var acceptsFirstResponder: Bool { true }
     override var isFlipped: Bool { true }
@@ -84,6 +89,7 @@ final class Island: NSView, NSWindowDelegate {
         layoutPanel()
     }
     func update(_ next: Snapshot) {
+        if snapshot.items.map(\.id) != next.items.map(\.id) { scrollDistance = 0 }
         snapshot = next
         if let id = selectedID {
             if let index = next.items.firstIndex(where: { $0.id == id }) {
@@ -109,15 +115,26 @@ final class Island: NSView, NSWindowDelegate {
             hovering = false
             timeout?.invalidate()
             selectedID = nil
+            targetFrame = nil
+            scrollDistance = 0
             panel.orderOut(nil)
             return
         }
         offset = min(offset, max(0, snapshot.items.count - 6))
         top = screen.safeAreaInsets.top
-        let width = max(right.minX - left.maxX + 88, expanded ? 390 : 0)
-        let height = top + (expanded ? CGFloat(min(6, snapshot.items.count)) * 36 + 10 : 0)
+        let contentWidth: CGFloat = snapshot.items.count == 1 ? 334 : 390
+        let width = max(right.minX - left.maxX + 88, expanded ? contentWidth : 0)
+        let height = top + (expanded ? rowsHeight(6) + 9 : 0)
         let center = (left.maxX + right.minX) / 2
         let frame = NSRect(x: center - width / 2, y: screen.frame.maxY - height, width: width, height: height)
+        // 动画中的实际 frame 尚未抵达目标，按目标去重但仍更新行内容和读屏标签。
+        if !expanded { scrollDistance = 0 }
+        if panel.isVisible && targetFrame == frame {
+            syncButtons()
+            needsDisplay = true
+            return
+        }
+        targetFrame = frame
         if panel.isVisible && panel.frame.maxY == frame.maxY && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.18
@@ -127,11 +144,16 @@ final class Island: NSView, NSWindowDelegate {
             panel.setFrame(frame, display: true)
         }
         syncButtons()
-        panel.orderFrontRegardless()
+        if !panel.isVisible { panel.orderFrontRegardless() }
         needsDisplay = true
     }
+    // 面板、绘制和原生按钮共享可见行几何，滚动后从当前偏移重新累计。
+    private func rowsHeight(_ count: Int) -> CGFloat {
+        snapshot.items.dropFirst(offset).prefix(count).reduce(CGFloat.zero) { $0 + $1.rowHeight }
+    }
+
     private func rowFrame(_ row: Int) -> NSRect {
-        NSRect(x: 0, y: top + CGFloat(row * 36), width: bounds.width, height: 36)
+        NSRect(x: 0, y: top + rowsHeight(row), width: bounds.width, height: snapshot.items[offset + row].rowHeight)
     }
 
     override func layout() {
@@ -144,7 +166,7 @@ final class Island: NSView, NSWindowDelegate {
         let header = rows[0]
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: top)
         header.setAccessibilityLabel(expanded ? (selectedID == nil ? "进入会话列表" : "收起会话列表") :
-            (snapshot.items.count == 1 ? first.label + "，" + first.state : "展开会话列表，共 " + String(snapshot.items.count) + " 项"))
+            (snapshot.items.count == 1 ? first.spokenLabel : "展开会话列表，共 " + String(snapshot.items.count) + " 项"))
         header.isHidden = false
         for button in rows.dropFirst() {
             let row = button.tag - 1
@@ -153,7 +175,7 @@ final class Island: NSView, NSWindowDelegate {
             if button.isHidden { continue }
             let item = snapshot.items[index]
             button.frame = rowFrame(row)
-            button.setAccessibilityLabel(item.label + "，" + item.state)
+            button.setAccessibilityLabel(item.spokenLabel)
         }
     }
 
@@ -214,6 +236,7 @@ final class Island: NSView, NSWindowDelegate {
         guard snapshot.items.indices.contains(index) else { return }
         timeout?.invalidate()
         expanded = true
+        scrollDistance = 0
         selectedID = snapshot.items[index].id
         offset = max(0, min(index, max(offset, index - 5)))
         layoutPanel()
@@ -225,7 +248,7 @@ final class Island: NSView, NSWindowDelegate {
     override func keyDown(with event: NSEvent) {
         guard !snapshot.items.isEmpty else { return }
         let index = snapshot.items.firstIndex { $0.id == selectedID } ?? offset
-        if selectedID == nil && [36, 76].contains(event.keyCode) { select(index); return }
+        if selectedID == nil && [36, 76, 125, 126].contains(event.keyCode) { select(offset); return }
         switch event.keyCode {
         case 125: select(min(snapshot.items.count - 1, index + 1))
         case 126: select(max(0, index - 1))
@@ -235,36 +258,75 @@ final class Island: NSView, NSWindowDelegate {
         }
     }
     override func scrollWheel(with event: NSEvent) {
-        guard expanded && event.scrollingDeltaY != 0 else { return }
+        guard expanded && snapshot.items.count > 6 else { return }
+        let delta = -event.scrollingDeltaY
+        if event.phase == .began || event.phase == .cancelled || delta * scrollDistance < 0 {
+            scrollDistance = 0
+        }
+        guard delta != 0 else { return }
+        var next = offset
+        let last = snapshot.items.count - 6
+        let step = delta > 0 ? 1 : -1
+        if event.hasPreciseScrollingDeltas {
+            // 触控板按实际移出或移入的行高累计，惯性事件沿用本次手势余量。
+            scrollDistance += delta
+            while (0...last).contains(next + step) {
+                let height = snapshot.items[step > 0 ? next : next - 1].rowHeight
+                guard abs(scrollDistance) >= height else { break }
+                scrollDistance -= CGFloat(step) * height
+                next += step
+            }
+            if !(0...last).contains(next + step) { scrollDistance = 0 }
+        } else {
+            scrollDistance = 0
+            next = min(last, max(0, next + step))
+        }
+        guard next != offset else { return }
         selectedID = nil
-        offset = max(0, offset + (event.scrollingDeltaY < 0 ? 1 : -1))
+        offset = next
         layoutPanel()
     }
     override func draw(_ dirtyRect: NSRect) {
         guard let first = snapshot.items.first else { return }
         NSColor.black.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 13, yRadius: 13).fill()
-        bounds.insetBy(dx: 0, dy: 0).intersection(NSRect(x: 0, y: 0, width: bounds.width, height: 13)).fill()
+        let radius: CGFloat = expanded ? 22 : 13
+        NSBezierPath(roundedRect: bounds, xRadius: radius, yRadius: radius).fill()
+        NSRect(x: 0, y: 0, width: bounds.width, height: radius).fill()
         let colors: [String: NSColor] = ["等待确认": .systemOrange, "等待回答": .systemYellow, "执行失败": .systemRed, "对话完成": .systemGreen]
-        func text(_ value: String, _ x: CGFloat, _ y: CGFloat, _ color: NSColor = .white) {
-            (value as NSString).draw(at: CGPoint(x: x, y: y), withAttributes: [.foregroundColor: color, .font: NSFont.systemFont(ofSize: 13, weight: .medium)])
+        if !expanded {
+            (colors[first.state] ?? NSColor.systemBlue).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 16, y: top / 2 - 3.5, width: 7, height: 7)).fill()
+            let running = snapshot.items.filter { $0.state == "执行中" }.count
+            let count = snapshot.count && running > 0 ? (running > 99 ? "99+" : String(running)) : "Pi"
+            let badge = NSAttributedString(string: count, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.white
+            ])
+            badge.draw(at: NSPoint(x: bounds.width - 16 - badge.size().width, y: (top - badge.size().height) / 2))
+            return
         }
-        text("●", 15, top / 2 - 9, colors[first.state] ?? .systemBlue)
-        let running = snapshot.items.filter { $0.state == "执行中" }.count
-        text(snapshot.count && running > 0 ? (running > 99 ? "99+" : String(running)) : "Pi", bounds.width - 36, top / 2 - 9)
-        guard expanded else { return }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        func drawLine(_ value: String, _ rect: NSRect, _ font: NSFont, _ color: NSColor) {
+            (value as NSString).draw(in: rect, withAttributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+        }
         for (i, item) in snapshot.items.dropFirst(offset).prefix(6).enumerated() {
             let frame = rowFrame(i)
             if item.id == selectedID {
-                NSColor.selectedContentBackgroundColor.setFill()
-                NSBezierPath(roundedRect: frame.insetBy(dx: 6, dy: 1), xRadius: 6, yRadius: 6).fill()
+                NSColor(white: 1, alpha: 0.13).setFill()
+                NSBezierPath(roundedRect: frame.insetBy(dx: 10, dy: 1), xRadius: 11, yRadius: 11).fill()
             }
-            let y = frame.minY + 9
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(rect: NSRect(x: 16, y: y, width: bounds.width - 115, height: 24)).addClip()
-            text(item.label, 18, y)
-            NSGraphicsContext.restoreGraphicsState()
-            text(item.state, bounds.width - 85, y, colors[item.state] ?? .systemBlue)
+            let status = NSAttributedString(string: item.state, attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+                .foregroundColor: colors[item.state] ?? NSColor.systemBlue
+            ])
+            let right = frame.maxX - 19 - status.size().width
+            status.draw(at: NSPoint(x: right, y: frame.midY - status.size().height / 2))
+            let title = NSRect(x: 19, y: frame.minY + 8, width: max(0, right - 33), height: 20)
+            drawLine(item.label, title, .systemFont(ofSize: 14, weight: .medium), .white)
+            if let project = item.project {
+                drawLine(project, NSRect(x: 19, y: frame.minY + 29, width: title.width, height: 17),
+                         .systemFont(ofSize: 11), NSColor(white: 0.68, alpha: 1))
+            }
         }
     }
 }

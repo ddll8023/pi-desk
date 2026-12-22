@@ -381,6 +381,8 @@ export class SdkRuntimeBridge {
   private readonly backgroundListeners = new Set<(snapshot: BackgroundTasksSnapshot) => void>()
   private readonly runsListeners = new Set<(snapshot: SessionRunsSnapshot) => void>()
   private status: RuntimeStatus = IDLE_STATUS
+  /** 标题单独变化时通知订阅者重新取值，不传递消息正文。 */
+  private readonly previewListeners = new Set<() => void>()
   /** 上一次广播的运行实例状态列表；只比较展示字段。 */
   private runs: readonly SessionRunState[] = []
   /** 运行实例到事件订阅的映射：每个实例只在建立时挂接一次，停止时逐个释放。 */
@@ -481,6 +483,12 @@ export class SdkRuntimeBridge {
     return mapStatus(run.owner.getStatus(), run.owner.getSessionStatus(), run.runId)
   }
 
+  /** 标题单独变化时通知主进程展示层重新取值，不向运行列表广播用户文本。 */
+  onPreviewOnlyChanged(listener: () => void): () => void {
+    this.previewListeners.add(listener)
+    return () => this.previewListeners.delete(listener)
+  }
+
   /** 每个运行实例只挂接一次：状态、会话、投影与交互都按实例订阅，便于按实例释放。 */
   private attachRun(runId: number, host: SdkHostManager): void {
     this.detachers.get(runId)?.()
@@ -490,9 +498,19 @@ export class SdkRuntimeBridge {
       this.publishState()
       this.scheduleReclaim(runId)
     })
-    const offSession = host.onSessionChanged(() => {
+    let previousPreview = host.getSessionStatus().sessionPreview
+    const offSession = host.onSessionChanged(({ sessionPreview }) => {
+      const previewChanged = previousPreview !== sessionPreview
+      previousPreview = sessionPreview
+      const previousRuns = this.runs
       this.syncRunSession(runId)
       this.publishState()
+      // publishRuns 仅在广播时替换数组；已随列表更新的标题无需再次刷新。
+      if (previewChanged && this.runs === previousRuns) {
+        for (const listener of this.previewListeners) {
+          try { listener() } catch { /* 展示失败不影响宿主事件。 */ }
+        }
+      }
       this.scheduleReclaim(runId)
     })
     const offTurn = host.onTurnNotice((failed, preview) => {

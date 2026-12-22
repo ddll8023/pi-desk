@@ -140,7 +140,10 @@ export class NotificationIsland {
     const prefs = this.prefs
     if (!this.child || !prefs) return
     this.targets.clear()
-    const items: { id: number; label: string; state: string; priority: number }[] = []
+    const items: { id: number; label: string; project?: string; state: string; priority: number }[] = []
+    const projects = new Set<string>()
+    const titles = new Set<string>()
+    const duplicates = new Set<string>()
     const runs = sdkRuntime.listRunStates()
     const streaming = new Set(runs.filter(run => run.isStreaming).map(run => run.runId))
     for (const id of streaming) if (!this.streaming.has(id) && !this.markers.get(id)?.state.startsWith('等待')) this.clear(id)
@@ -165,9 +168,17 @@ export class NotificationIsland {
       if (!state) continue
       this.targets.set(id, { projectPath, sessionId })
       const session = sdkRuntime.sessionStatusOfRun(id)
-      const name = session?.sessionId === sessionId ? session.sessionName?.replace(/\s+/gu, ' ') : null
-      items.push({ id, label: basename(projectPath).slice(0, 24) + ' · ' + (name || sessionId.slice(0, 8)), state,
+      const label = (session?.sessionId === sessionId && session.sessionPreview?.trim()) || '未命名会话'
+      projects.add(projectPath)
+      if (titles.has(label)) duplicates.add(label)
+      titles.add(label)
+      items.push({ id, label, state,
         priority: state.startsWith('等待') ? 0 : state === '执行失败' ? 1 : state === '对话完成' ? 2 : 3 })
+    }
+    for (const item of items) {
+      if (projects.size === 1 && !duplicates.has(item.label)) continue
+      const target = this.targets.get(item.id)
+      if (target) item.project = Array.from(basename(target.projectPath)).slice(0, 24).join('').replace(/\s+/gu, ' ')
     }
     items.sort((a, b) => a.priority - b.priority)
     const input = this.child.stdin

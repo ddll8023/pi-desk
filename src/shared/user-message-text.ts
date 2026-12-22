@@ -49,3 +49,36 @@ export function stripImageMarkerLines(text: string): string {
   while (lines.length > 0 && lines[lines.length - 1]?.trim() === '') lines.pop()
   return lines.join('\n')
 }
+
+/** 预览长度上限；只取首条用户消息的开头。 */
+export const MAX_PREVIEW_CHARS = 120
+
+/** 仅提取第一个文本块，忽略图片附件。 */
+function readMessageText(content: unknown): string | null {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return null
+  for (const entry of content) {
+    if (typeof entry === 'object' && entry !== null && entry.type === 'text' && typeof entry.text === 'string') return entry.text
+  }
+  return null
+}
+
+/**
+ * 预览文本归一化：先按共用判定丢弃 Pi 注入的 `[Image: …]` 标记行，再把剩余空白折叠为单个空格，
+ * 去掉首尾空白并按上限截断；切成空串时返回 null，由调用方回退为「未命名会话」。
+ */
+export function normalizePreviewText(text: string): string | null {
+  const stripped = stripImageMarkerLines(text)
+    .replace(/\s+/g, ' ')
+    .trim()
+  return stripped === '' ? null : stripped.slice(0, MAX_PREVIEW_CHARS).replace(/[\uD800-\uDBFF]$/, '')
+}
+
+/** 侧栏与灵动岛共用的用户消息标题，不展示技能注入正文。 */
+export function userMessagePreview(content: unknown): string | null {
+  const text = readMessageText(content)
+  if (text === null) return null
+  const skill = parseSkillBlock(text)
+  if (skill !== null) return normalizePreviewText(skill.userMessage ?? `技能：${skill.name}`)
+  return normalizePreviewText(text)
+}

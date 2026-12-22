@@ -1,4 +1,5 @@
 /** SDK 宿主内部生命周期、目标授权、日志读取与交互契约；不引入 SDK，不开放任意调用或凭据快照。 */
+import { MAX_PREVIEW_CHARS } from '../shared/user-message-text'
 import { isExtensionDialogResponseInput, projectExtensionUiRequest } from '../shared/extension-ui-api'
 import { isMemoryHostConfiguration } from '../shared-process/memory-runtime'
 import type { MemoryHostConfiguration } from '../shared-process/memory-runtime'
@@ -123,8 +124,10 @@ export interface SdkSessionStatus {
   /** 活动会话的模型身份；未绑定或官方尚未选定模型时为 null。 */
   readonly modelProvider: string | null
   readonly modelId: string | null
-  /** 投影中当前展示的消息条数；未绑定时为 0。 */
   readonly sessionName?: string
+  /** 首条可展示用户消息的短标题，独立于 SDK 自定义名称。 */
+  readonly sessionPreview?: string
+  /** 投影中当前展示的消息条数；未绑定时为 0。 */
   readonly messageCount: number
   /** 绑定失败时的原始异常摘要；只用于诊断，不参与状态判定。 */
   readonly lastErrorDetail?: string | null
@@ -381,6 +384,7 @@ export function isSdkSessionStatus(value: unknown): value is SdkSessionStatus {
     && (value.lastError === null || isSdkHostFailureCode(value.lastError))
     && (value.modelProvider === null || isIdentifier(value.modelProvider))
     && (value.modelId === null || isIdentifier(value.modelId))
+    && (value.sessionPreview === undefined || (typeof value.sessionPreview === 'string' && value.sessionPreview.length <= MAX_PREVIEW_CHARS))
     && (value.sessionName === undefined || (typeof value.sessionName === 'string' && value.sessionName.length <= 96))
     && isCount(value.messageCount)
     && (value.usage === null || isSessionUsage(value.usage))
@@ -395,7 +399,7 @@ export function isSdkSessionStatus(value: unknown): value is SdkSessionStatus {
     && isCount(value.projectionSeq)
     && hasKeys(value, ['phase', 'bindingId', 'activityVersion', 'operationId', 'projectPath',
       'sessionId', 'sessionFile', 'isIdle', 'isCompacting', 'pendingMessages', 'isBashRunning', 'waitingDialogs',
-      'needsHostRebuild', 'lastError', 'modelProvider', 'modelId', 'sessionName', 'messageCount', 'usage', 'rate',
+      'needsHostRebuild', 'lastError', 'modelProvider', 'modelId', 'sessionName', 'sessionPreview', 'messageCount', 'usage', 'rate',
       'lastErrorDetail', 'resourceIssues', 'projectionSeq'])
 }
 /** 中断确认只属于一个具体绑定及执行版本。 */
