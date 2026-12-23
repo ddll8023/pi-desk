@@ -1,4 +1,4 @@
-// 唯一源：memory-manager-web/server/style-sampling.mjs（sha256 4dcb3124b2d89a41cea8281da2ad75f8ae7bfd1c239043587db54fbf87200242）；由 scripts/sync-style-sampling.mjs 同步，勿手改。
+// 唯一源：memory-manager-web/server/style-sampling.mjs（sha256 32dde6530b2a89e3ec5014cd510441ef832fe4f13dfbc7e47358cdbfea098fdd）；由 scripts/sync-style-sampling.mjs 同步，勿手改。
 /**
  * 风格取样规则（唯一实现）：只处理调用方提交的用户发言列表，不读取任何会话文件。
  *
