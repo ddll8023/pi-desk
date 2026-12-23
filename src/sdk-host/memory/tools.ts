@@ -1,5 +1,6 @@
 /** 按需检索、受控保存与删除工具；Memory Skill 决定何时用记忆，有用性标注由模型在记忆实际影响任务时显式发起；月摘要发布和删除还须经过宿主确认。 */
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { readStyleBatch, styleSourceId } from './style-source'
 import { Type } from '@earendil-works/pi-ai'
 import type { JsonValue } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionToolContext } from '@earendil-works/pi-coding-agent'
@@ -187,7 +188,9 @@ Promise<{ usedKeys: Set<string>; usedSource: string }> {
   return { usedKeys, usedSource }
 }
 
-export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): void {
+export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime, sessionRoot: string): void {
+  const styleSource = styleSourceId(sessionRoot)
+  let pendingStyle: { id: string; owner: string; store: string; batch: JsonObject } | undefined
   // 全局检索不探测项目目录；停用、取消和会话换代仍使用同一租约边界。
   const globalRead = async (ctx: ExtensionToolContext, signal: AbortSignal | undefined,
     work: (lease: Lease) => Promise<JsonObject>) => {
@@ -535,15 +538,15 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
   // ---- 风格库：按需读取要点、原句，提供取样与保存；不参与词法检索 ----
   pi.registerTool({
     name: 'style_sample', label: '取样用户发言样本',
-    description: '用户要求提炼自己的表达风格时先取样。由 Agent 自行从当前对话或宿主会话里提取用户本人发言（quote/session_id/date/timestamp）提交；工具按上次蒸馏水位、已收录样本与已删原句剔除，并过滤确认句、注入段、代码、日志与路径。返回样本、过滤计数与 processed_through，用于判断语料是否够用；不读会话文件。',
+    description: '传 messages 为手工挑样，不推进断点；省略 messages 则顺序读取本机 pi-desk 历史，返回样本和可提交的 batch_id。未读完可继续下一批。',
     parameters: Type.Object({
-      messages: Type.Array(Type.Object({
+      messages: Type.Optional(Type.Array(Type.Object({
         quote: Type.String({ minLength: 1, maxLength: 20_000 }),
         session_id: Type.String({ minLength: 1, maxLength: 200 }),
         date: Type.String({ pattern: '^\\d{4}-\\d{2}-\\d{2}$' }),
         timestamp: Type.String({ minLength: 1, maxLength: 64 }),
         cwd: Type.Optional(Type.String({ maxLength: 2_000 }))
-      }, { additionalProperties: false }), { minItems: 1, maxItems: 5_000 }),
+      }, { additionalProperties: false }), { minItems: 1, maxItems: 5_000 })),
       scope: Type.Optional(Type.Union([Type.Literal('current-project'), Type.Literal('all')])),
       max_chars: Type.Optional(Type.Integer({ minimum: 2_000, maximum: 40_000 })),
       min_chars: Type.Optional(Type.Integer({ minimum: 1, maximum: 1_000 })),
@@ -553,6 +556,25 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
     async execute(_id, params, signal, _onUpdate, ctx) {
       return globalRead(ctx, signal, async lease => {
         const scope = params.scope ?? 'all'
+        const maxChars = params.max_chars ?? STYLE_SAMPLE_DEFAULTS.maxChars
+        if (params.messages === undefined) {
+          if (scope !== 'all' || params.include_used) throw new Error('连续批次只处理完整来源，不支持项目筛选或重用原句')
+          pendingStyle = undefined
+          const engine = runtime.engine
+          const data = await engine.styleProgress(styleSource, lease.signal)
+          const current = data.progress === null ? null : object(data.progress)
+          const base = current === null ? null : text(current.revision, '断点版本')
+          const page = await readStyleBatch(sessionRoot, current ? object(current.positions) : {}, maxChars, lease.signal)
+          const { usedKeys, usedSource } = await usedStyleSamples(runtime, lease.signal)
+          const collected = collectStyleSamples({ messages: page.messages, since: null, scope: 'all', projectId: null,
+            projects: [], maxChars, minChars: params.min_chars ?? STYLE_SAMPLE_DEFAULTS.minChars, usedKeys, includeUsed: false }, () => null)
+          lease.assert()
+          if (collected.stopped_by === 'budget') throw new Error('连续批次取样未完成，未生成可提交断点')
+          if (page.lines > 0) pendingStyle = { id: randomUUID(), owner: ctx.sessionManager.getSessionId(), store: engine.store,
+            batch: { source: styleSource, base, positions: page.positions } }
+          const { processed_through: _through, ...result } = collected
+          return { ...result, source: styleSource, processed_lines: page.lines, batch_id: pendingStyle?.id ?? null, used_source: usedSource }
+        }
         const projectId = scope === 'current-project' ? runtime.projectId(lease.state.cwd) : null
         if (scope === 'current-project' && projectId === null) {
           throw new Error('当前工作目录未登记为项目，无法按当前项目筛选；可改用 scope=all')
@@ -569,16 +591,14 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
             ...(item.cwd === undefined ? {} : { cwd: item.cwd }) }
         })
         const { usedKeys, usedSource } = await usedStyleSamples(runtime, lease.signal)
-        const progress = await runtime.engine.styleProgress(lease.signal)
-        const since = typeof progress.distilled_through === 'string' && progress.distilled_through.trim()
-          ? progress.distilled_through.trim() : null
-        const collected = collectStyleSamples({ messages, since, scope, projectId,
+        const collected = collectStyleSamples({ messages, since: null, scope, projectId,
           projects: runtime.config.projects,
           maxChars: params.max_chars ?? STYLE_SAMPLE_DEFAULTS.maxChars,
           minChars: params.min_chars ?? STYLE_SAMPLE_DEFAULTS.minChars,
           usedKeys, includeUsed: params.include_used === true },
         cwd => (typeof cwd === 'string' && cwd.trim() ? resolveProjectId(runtime.config.projects, cwd) : null))
-        return { ...collected, used_source: usedSource }
+        const { processed_through: _through, ...result } = collected
+        return { ...result, batch_id: null, used_source: usedSource }
       })
     }
   })
@@ -638,11 +658,11 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
     description: '仅在用户明确要求提炼或更新自己的表达风格时使用，并先经 style_sample 取样、核实语料规模。只保存工作表达类风格（提要求、评审意见、决策与收尾）；不用于对外文案、私人消息或需要体裁模板的成文材料——会话语料里没有这类体裁。同名且未指定替换时自动合并（保留 ID 与创建日期，样本去重追加，合计不超过 12 条）；若本条 name 与某条既有风格同名，把该既有风格的 ID 放进 replace_style_ids 即整体覆盖该条（样本按本次列表写入，可删改原句，至少保留 1 条，仅当用户明确要求覆盖时使用）；改名换条目同样用 replace_style_ids。生成计划后直接提交并返回回执，不接受 approved 或外部 plan_id。',
     parameters: Type.Object({
       styles: Type.Optional(Type.Array(StyleSchema, { maxItems: 10 })),
-      distilled_through: Type.Optional(Type.String({ minLength: 1, maxLength: 64 }))
+      batch_id: Type.Optional(Type.String({ minLength: 36, maxLength: 36, description: '仅接受宿主连续读取返回的批次 ID，提交时与风格同事务推进该来源断点；省略时只保存风格' }))
     }, { additionalProperties: false }),
     outputSchema: Output, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     async execute(_id, params, signal, _onUpdate, ctx) {
-      keys(params, ['styles', 'distilled_through'])
+      keys(params, ['styles', 'batch_id'])
       // 固化候选：后续交互不复用可被另一处理器修改的参数引用。
       const candidate = object(JSON.parse(JSON.stringify(params)))
       return save(ctx, signal, 'style', async lease => {
@@ -652,18 +672,15 @@ export function registerMemoryTools(pi: ExtensionAPI, runtime: MemoryRuntime): v
           for (const sample of array(row.samples)) keys(object(sample), ['quote', 'source_session', 'source_date'])
           return row
         })
-        let distilled: string | undefined
-        if (candidate.distilled_through !== undefined) {
-          distilled = text(candidate.distilled_through, '蒸馏水位')
-          if (!isIsoTimestamp(distilled)) throw new Error('distilled_through 必须是合法的 ISO 8601 时间戳')
-        }
-        if (styles.length === 0 && distilled === undefined) {
-          throw new Error('请提供风格候选，或提供 distilled_through 仅推进蒸馏水位')
-        }
+        const pending = pendingStyle
+        const batch = candidate.batch_id === undefined ? undefined : pending?.batch
+        if (candidate.batch_id !== undefined && (!pending || pending.id !== candidate.batch_id
+          || pending.owner !== ctx.sessionManager.getSessionId() || pending.store !== runtime.engine.store)) throw new Error('连续批次不可用，请重新取样')
+        if (styles.length === 0 && !batch) throw new Error('请提供风格候选或有效连续批次')
         // 会话身份与日记保存同源：同一会话重跑不会因 ID 变化绕过重复判断。
         return { agent: ctx.mode === 'tui' ? 'pi' : 'pi-desk',
           session_id: diarySessionId(ctx.sessionManager.getSessionId()), styles,
-          ...(distilled === undefined ? {} : { distilled_through: distilled }) }
+          ...(batch === undefined ? {} : { batch }) }
       })
     }
   })

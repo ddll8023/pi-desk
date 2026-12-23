@@ -283,12 +283,10 @@ export class RemoteMemoryEngine {
     return this.get('/api/memory/style-exclusions', READ_TIMEOUT_MS, signal)
   }
 
-  /** 风格蒸馏水位：上次成功保存风格/推进时处理到的用户发言时间戳，未记录时为 null。 */
-  async styleProgress(signal?: AbortSignal): Promise<JsonObject> {
-    const data = await this.get('/api/memory/style-progress', READ_TIMEOUT_MS, signal)
-    if (data.distilled_through !== null && typeof data.distilled_through !== 'string') {
-      throw new Error('蒸馏水位返回格式无效')
-    }
+  /** 只读取指定会话来源的断点。 */
+  async styleProgress(source: string, signal?: AbortSignal): Promise<JsonObject> {
+    const data = await this.get(`/api/memory/style-progress?source=${encodeURIComponent(source)}`, READ_TIMEOUT_MS, signal)
+    if (data.source !== source || !Object.hasOwn(data, 'progress')) throw new Error('蒸馏断点返回格式无效')
     return data
   }
 
@@ -313,8 +311,7 @@ export class RemoteMemoryEngine {
   async styleSaveViaApi(input: JsonObject, _signal?: AbortSignal): Promise<JsonObject> {
     return this.post('/api/memory/style-save', { styles: input.styles,
       agent: text(input.agent, '写入身份'), sessionId: text(input.session_id, '会话身份'),
-      ...(typeof input.distilled_through === 'string' && input.distilled_through
-        ? { distilled_through: input.distilled_through } : {}) })
+      ...(input.batch === undefined ? {} : { batch: input.batch }) })
   }
 
   /** 画像直接保存：引擎输入白名单不含会话身份，服务端不做会话判重；替换目标的存在性由引擎复核。 */

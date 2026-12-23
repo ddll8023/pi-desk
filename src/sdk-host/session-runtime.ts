@@ -1274,7 +1274,7 @@ export class SdkSessionRuntime {
             factory: createToolCallGuardExtension() },
           // 记忆：工具与 /memory 命令同属一个插件，停用时整组不注册。
           ...(isPluginDisabled(MEMORY_EXTENSION_NAME) ? [] : [{
-            name: MEMORY_EXTENSION_NAME, builtin: true, replaceable: true, factory: createMemoryExtension()
+            name: MEMORY_EXTENSION_NAME, builtin: true, replaceable: true, factory: createMemoryExtension(resolve(this.options.agentDir, 'sessions'))
           } as InlineExtension]),
           // 委派工具由宿主注入子进程入口与取消控制端：页面只能按任务标识取消，不能指定路径或进程。
           { name: 'sub-agent-delegation', builtin: true, replaceable: true,

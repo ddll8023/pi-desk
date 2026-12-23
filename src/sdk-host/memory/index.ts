@@ -9,13 +9,13 @@ import { createMemoryEngine } from './remote-engine'
 /** 内联扩展名：与能力插件标识一致，便于装配与诊断对齐。 */
 export const MEMORY_EXTENSION_NAME = 'memory'
 
-export function createMemoryExtension(): ExtensionFactory {
+export function createMemoryExtension(sessionRoot: string): ExtensionFactory {
   return async function memory(pi: ExtensionAPI): Promise<void> {
     // 配置由宿主进程提供（服务器记忆 API）；未提供时按不可用处理，不回退本地库。
     const host = readHostConfiguration()
     const config = await loadConfig(host)
     const runtime = new MemoryRuntime(config, createMemoryEngine(config))
-    registerMemoryTools(pi, runtime)
+    registerMemoryTools(pi, runtime, sessionRoot)
 
     // 开关或运行时资源变化由桌面推送：只替换配置与引擎，不重载代码、不强杀已启动的提交。
     if (host !== undefined) {
