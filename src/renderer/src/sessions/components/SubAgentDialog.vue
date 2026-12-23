@@ -109,6 +109,7 @@ interface TurnTool {
   readonly tool: string
   readonly target: string | null
   readonly durationMs: number | null
+  readonly phase: SubAgentActivity['phase']
 }
 
 /** 一轮 = 一条助手叙述 + 它发起的工具调用；没有叙述的开头归为「准备工作」。 */
@@ -141,7 +142,7 @@ const turns = computed<readonly SubAgentTurn[]>(() => {
       groups.push({ key: `turn-${groups.length}`, intent: firstLine(item.text), text: item.text, tools: [] })
       continue
     }
-    const tool: TurnTool = { tool: item.tool, target: item.target, durationMs: item.durationMs }
+    const tool: TurnTool = { tool: item.tool, target: item.target, durationMs: item.durationMs, phase: item.phase }
     const current = groups[groups.length - 1]
     if (current === undefined) {
       groups.push({ key: 'turn-0', intent: null, text: null, tools: [tool] })
@@ -378,9 +379,11 @@ async function stopActive(): Promise<void> {
                             :key="`${turn.key}-${toolIndex}`"
                             class="subagent-tool-row"
                             :data-tone="operationTone(item.tool)"
+                            :data-phase="item.phase"
                           >
                             <span class="subagent-tool-op">{{ operationLabel(item.tool) }}</span>
                             <span class="subagent-tool-target">{{ toolTarget(item.tool, item.target) }}</span>
+                            <span class="subagent-tool-flag">{{ item.phase === 'blocked' ? '已拦截' : '' }}</span>
                             <span v-if="item.durationMs !== null" class="subagent-tool-duration">{{ formatDuration(item.durationMs) }}</span>
                           </li>
                         </ul>
@@ -399,6 +402,7 @@ async function stopActive(): Promise<void> {
                     >
                       <span class="subagent-tool-op">{{ operationLabel(activity.tool) }}</span>
                       <span class="subagent-tool-target">{{ activityText(activity) }}</span>
+                      <span class="subagent-tool-flag">{{ activity.phase === 'blocked' ? '已拦截' : '' }}</span>
                       <span v-if="activityDuration(activity) !== null" class="subagent-tool-duration">{{ activityDuration(activity) }}</span>
                     </li>
                   </ul>
@@ -764,7 +768,7 @@ async function stopActive(): Promise<void> {
 .subagent-tool-row {
   position: relative;
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr auto auto;
   align-items: baseline;
   column-gap: 8px;
   padding: 3px 4px;
@@ -797,6 +801,15 @@ async function stopActive(): Promise<void> {
 .subagent-tool-row[data-phase="error"]::before {
   border-color: var(--color-desk-danger);
   background: var(--color-desk-danger);
+}
+.subagent-tool-row[data-phase="blocked"]::before {
+  border-color: var(--color-desk-warning);
+  background: var(--color-desk-warning);
+}
+.subagent-tool-flag {
+  color: var(--color-desk-warning);
+  font-size: var(--text-2xs);
+  white-space: nowrap;
 }
 /* 历史降级列表没有轮次卡托底，缩进让出节点位置。 */
 .subagent-tools.is-flat .subagent-tool-row {

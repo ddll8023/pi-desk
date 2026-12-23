@@ -17,10 +17,10 @@
 每次委派为独立子进程：`out/sdk-host/pi-cli.mjs --mode json`，经 `ELECTRON_RUN_AS_NODE` 让 Electron 二进制以 Node 模式启动。能力边界由进程参数强制，不是提示词劝阻：
 
 - `--tools` 白名单：只读任务为 `read/batch_read/grep/find/ls`，调研任务和显式开启联网的动态角色另加 `web_search/fetch_content/get_search_content/source_check`，文档任务另加 `edit/write`（其中 `batch_read` 由通用运行守卫提供，守卫缺失时自动剔除）；
-- `--no-extensions --no-skills --no-prompt-templates --no-context-files --no-mcp`：关闭自动装载的扩展、技能、提示模板、上下文文件和 MCP；仅 `review` 与 `research` 通过 `collectSkillSources` 与主会话同源以 `--skill` 显式挂载可用规范技能（未受信项目不挂载项目技能，`subAgentOnly` 规范仍不入技能列表），`query` 与 `document` 不挂载无关外部技能以压低初始上下文；子代理会话不写入产品会话记录，而是落在任务级临时目录（`--session-dir`），首次启动不传 `--session-id`，输出校验失败续跑时用 `--continue`，任务结束即删除；通用运行守卫可用时，各任务以 `-e` 显式加载通用运行守卫 `out/sdk-host/sub-agent-runtime-guard.mjs`（提供只读 `batch_read`、同参数重复调用拦截，以及软截止/探索步数上限阻断以引导收敛输出）；文档任务额外以 `-e` 显式加载写入守卫；需要联网的任务以 `-e` 显式加载用户安装的 `pi-web-access`，入口缺失时直接返回 `web_unavailable`，不降级成只读本地的调研；
+- `--no-extensions --no-skills --no-prompt-templates --no-context-files --no-mcp`：关闭自动装载的扩展、技能、提示模板、上下文文件和 MCP；仅 `review` 与 `research` 通过 `collectSkillSources` 与主会话同源以 `--skill` 显式挂载可用规范技能（未受信项目不挂载项目技能，`subAgentOnly` 规范仍不入技能列表），`query` 与 `document` 不挂载无关外部技能以压低初始上下文；子代理会话不写入产品会话记录，而是落在任务级临时目录（`--session-dir`），首次启动不传 `--session-id`，输出校验失败续跑时用 `--continue`，任务结束即删除；通用运行守卫可用时，各任务以 `-e` 显式加载通用运行守卫 `out/sdk-host/sub-agent-runtime-guard.mjs`（提供只读 `batch_read`、同参数重复调用拦截、二进制文档拒绝，以及软截止/探索步数上限阻断：进入结论收敛态后取消自动压缩、关闭思考并注入一次收敛指令，硬截止时中止流式输出）；文档任务额外以 `-e` 显式加载写入守卫；需要联网的任务以 `-e` 显式加载用户安装的 `pi-web-access`，入口缺失时直接返回 `web_unavailable`，不降级成只读本地的调研；
 - 子进程没有委派工具，因此不能递归委派；不下发 `bash`。
 
-模型和思考程度分别继承，不按任务类型区分。模型取子代理默认模型，未设置时用发起委派时的当前会话模型。思考程度取子代理默认档位，包括显式关闭；未设置默认档位（`null`）时继承发起委派时的当前主会话思考程度，统一通过 `--thinking` 传入，Pi 按实际模型能力适配。批内并发上限同样在设置页配置，随会话授权下发，在宿主侧收敛到批内任务数上限。配置入口见[供应商与认证](providers-auth.md#调用链与数据所有者)。
+模型和思考程度分别继承，不按任务类型区分。模型取子代理默认模型，未设置时用发起委派时的当前会话模型。思考程度取子代理默认档位，包括显式关闭；未设置默认档位（`null`）时继承发起委派时的当前主会话思考程度，并受上限约束（默认上限 `medium`，小窗口模型上限 `low`），统一通过 `--thinking` 传入，Pi 按实际模型能力适配。批内并发上限同样在设置页配置，随会话授权下发，在宿主侧收敛到批内任务数上限。配置入口见[供应商与认证](providers-auth.md#调用链与数据所有者)。
 
 任务说明由规范正文、本次请求 JSON 与输出要求组成，不注入父会话历史。预算按实测设定并写入请求约束，具体取值见 `TASK_PROFILES`（`src/sdk-host/sub-agent/delegation-extension.ts`）。
 
@@ -30,7 +30,7 @@
 
 - 可重试：输出不可解析或不合输出契约（`invalid_output`）时，在同一临时会话上续跑一轮，把具体校验失败原因作为新消息回给子代理，只要求修正输出、不重复已有工具调用；子进程未能启动或异常退出（`subprocess_error`）时，以原任务说明重跑一次。
 - 不重试：模型终态失败（`model_error`：子进程内 `stopReason` 为 `error`/`aborted`/`length`，无结论可修，错误信息带该停止原因与模型侧说明）、用户取消（`cancelled`）、输出超限（`output_exceeded`）、超时（`timeout`，预算已耗尽）、`model_unavailable`/`skill_missing`/`role_unavailable`/`web_unavailable`，以及子代理自报的 `status: error|partial`。
-- `invalid_output` 的失败原因只取子进程 stderr 中的真实错误行；Pi CLI 的 `Warning:` 启动告警不算失败原因。未产出最终文本时，文案附带 `stopReason`、已完成的工具调用数与最后一次工具，便于区分提前收尾还是被截断。
+- `invalid_output` 的失败原因只取子进程 stderr 中的真实错误行；Pi CLI 的 `Warning:` 启动告警不算失败原因。未产出最终文本时，文案附带 `stopReason`、已完成的工具调用数与最后一次工具，便于区分提前收尾还是被截断。超时文案另附已读文件清单与最近叙述；被运行守卫拦截的工具调用标为 `blocked`（非工具故障）。
 - 任何已有写入（`writes` 非空）的任务不自动重试；重试后仍失败（取消除外）的 `error.message` 带尝试次数与首次失败原因；自报 `error`/`partial` 时保留子代理给出的 `error.code` 与 `message`。
 
 ## 批次与并行
@@ -67,9 +67,9 @@
 
 ## 可观察性与契约
 
-子进程以 JSONL 事件流输出，扩展据此生成有界快照：对话时间线（assistant 叙述与工具调用按发生顺序交错，工具输出正文不进入快照）、工具活动、真实用量、终态与结论，另有实际写入的文件路径。快照另记 `attemptCount`（已启动的执行次数）与 `lastRetryReason`（最近一次触发重试的失败原因）：重试时尝试次数递增、原因保留，成功时也不抹掉；历史记录缺这两个字段时归一为 1 与 null。用量跨尝试累计，不因重试丢掉首次尝试的消耗。快照在运行中随工具开始/结束与 assistant 消息结束推送、结束时随最终结果交付，两处都写入 `details.subAgents`，一个数组元素对应一项任务。模型流式增量不逐次推送，按固定节拍（`PROGRESS_HEARTBEAT_MS`）补一次心跳，快照里的 `lastEventAt` 因此持续前进：渲染层靠它把「父代理在等子进程」与「子代理没有输出」分开，不会把委派任务误判成停滞；子代理真的没有事件时不发心跳，停滞提醒仍然成立。契约与上限在 `src/shared/sub-agent-view.ts`；历史记录没有对话时间线与 `lastEventAt` 时分别归一为空数组与 null，快照仍可展示。宿主投影只从 `details.subAgents` 读取并重新校验一次，历史记录里只有单个 `details.subAgent` 的卡片归一为单元素数组。
+子进程以 JSONL 事件流输出，扩展据此生成有界快照：对话时间线（assistant 叙述与工具调用按发生顺序交错，工具输出正文不进入快照）、工具活动、真实用量、终态与结论，另有实际写入的文件路径。超时与阻断时随结果带回已读文件清单与最近叙述，供主代理判断进度。快照另记 `attemptCount`（已启动的执行次数）与 `lastRetryReason`（最近一次触发重试的失败原因）：重试时尝试次数递增、原因保留，成功时也不抹掉；历史记录缺这两个字段时归一为 1 与 null。用量跨尝试累计，不因重试丢掉首次尝试的消耗。快照在运行中随工具开始/结束与 assistant 消息结束推送、结束时随最终结果交付，两处都写入 `details.subAgents`，一个数组元素对应一项任务。模型流式增量不逐次推送，按固定节拍（`PROGRESS_HEARTBEAT_MS`）补一次心跳，快照里的 `lastEventAt` 因此持续前进：渲染层靠它把「父代理在等子进程」与「子代理没有输出」分开，不会把委派任务误判成停滞；子代理真的没有事件时不发心跳，停滞提醒仍然成立。契约与上限在 `src/shared/sub-agent-view.ts`；历史记录没有对话时间线与 `lastEventAt` 时分别归一为空数组与 null，快照仍可展示。宿主投影只从 `details.subAgents` 读取并重新校验一次，历史记录里只有单个 `details.subAgent` 的卡片归一为单元素数组。
 
-页面在发生委派的位置渲染入口行 `SubAgentCard.vue`：给出一行摘要（任务类型或派发时的角色名、目标、状态、调用数、尝试次数与耗时），多次尝试时把尝试次数显示在行内；批内多任务另加一行汇总，部分完成单独计数。点击后在 `SubAgentDialog.vue` 的弹窗里读一次委派的执行报告：弹窗顶部锚定并锁定高度，头部给身份、状态、尝试次数、耗时与用量，批次条固定在头部下方，同名项标注批内位置，只有主体滚动；主体按过程优先排列任务目标、执行过程、结论、上次重试说明、未完成原因或错误、未解决事项、写入文件。执行过程按轮次分组——每轮是一条助手叙述加它发起的工具调用，轮头给意图与规模，默认只展开当前轮，轮内工具行以中文类别、等宽目标与右端耗时呈现；没有对话时间线的历史快照降级为工具活动列表。关闭弹窗不中断执行，停止仍走单项取消。子任务自报部分成果或超时时已有写入，均以 `partial`（部分完成）结束，保留已有信息并记录结束时间。批次整体返回 `partial` 也可能是成功与失败混合，不改变各项的终态。
+页面在发生委派的位置渲染入口行 `SubAgentCard.vue`：给出一行摘要（任务类型或派发时的角色名、目标、状态、调用数、尝试次数与耗时），多次尝试时把尝试次数显示在行内；批内多任务另加一行汇总，部分完成单独计数。点击后在 `SubAgentDialog.vue` 的弹窗里读一次委派的执行报告：弹窗顶部锚定并锁定高度，头部给身份、状态、尝试次数、耗时与用量，批次条固定在头部下方，同名项标注批内位置，只有主体滚动；主体按过程优先排列任务目标、执行过程、结论、上次重试说明、未完成原因或错误、未解决事项、写入文件。执行过程按轮次分组——每轮是一条助手叙述加它发起的工具调用，轮头给意图与规模，默认只展开当前轮，轮内工具行以中文类别、等宽目标与右端耗时呈现，被运行守卫拦截的工具行标「已拦截」；没有对话时间线的历史快照降级为工具活动列表。关闭弹窗不中断执行，停止仍走单项取消。子任务自报部分成果或超时时已有写入，均以 `partial`（部分完成）结束，保留已有信息并记录结束时间。批次整体返回 `partial` 也可能是成功与失败混合，不改变各项的终态。
 
 任务状态用专用契约表达，不复用工具的展示字段：两者的生命周期不同。扩展将空白摘要归一为 `null`，避免空串导致整项快照校验失败。委派结束时，宿主按任务标识合并最终结果与已有快照；仍无有效终态的在途项保留执行记录，标为失败（`missing_result`），不据此推断进程已退出。已结束的委派不再接受迟到的开始或进度事件。
 
@@ -86,9 +86,9 @@
 | `src/sdk-host/sub-agent/delegation-extension.ts` | 委派工具注册、任务校验、子进程装载与事件流快照、任务级重试、批次调度与定向取消 |
 | `src/sdk-host/sub-agent/custom-role.ts` | 动态角色来源校验、受信入口及角色文件解析 |
 | `src/sdk-host/sub-agent/control.ts` | 取消登记表：按任务标识登记与注销取消入口 |
-| `src/sdk-host/sub-agent/runtime-guard.ts` | 子代理通用运行守卫：只读 `batch_read`、重复调用拦截与软收敛步数/时间预算阻断 |
+| `src/sdk-host/sub-agent/runtime-guard.ts` | 子代理通用运行守卫：只读 `batch_read`、重复调用拦截、二进制文档拒绝、软收敛结论收敛态与硬截止中止 |
 | `src/sdk-host/sub-agent/write-guard.ts` | 文档写入守卫扩展：按绝对路径范围拦截 `write`/`edit` |
-| `src/shared/sub-agent-view.ts` | 执行快照契约、字段上限与跨进程校验 |
+| `src/shared/sub-agent-view.ts` | 执行快照契约（活动阶段含 `blocked`）、字段上限与跨进程校验 |
 | `src/shared/sub-agent-types.ts` | 任务与结果类型、角色名称归一化、文档写入产品上限 |
 | `src/renderer/src/sessions/components/SubAgentCard.vue` | 子任务入口行：单项与批次共用，点击打开执行弹窗 |
 | `src/renderer/src/sessions/components/SubAgentDialog.vue` | 执行弹窗：轮次过程、结论、写入、用量与单项停止 |

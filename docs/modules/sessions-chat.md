@@ -41,6 +41,7 @@
 | `src/sdk-host/write-scope.ts` | 写入路径判定的共享实现：真实路径解析（取最近存在祖先）、目录前缀边界比较与绝对范围解析 |
 | `src/sdk-host/present-card-extension.ts` | 会话内卡片工具 `present_card`：只接受枚举内的卡片类型与动作 ID，载荷经共享契约校验后随工具结果 `details.card` 下发；只给模型一句结论，不写盘、不改清单；交付汇总与记忆候选两类卡片；记忆候选是本轮已写入记录的展示面（先 `memory_save` 再按 `new_record_ids` 发卡片，缺替代目标的候选被拒），记忆插件停用时该类型被拒绝 |
 | `src/sdk-host/confirm-extension.ts` | 流程门禁确认工具 `request_confirmation`：将方案确认、执行清单批准与运行／高影响操作授权交给输入坞上方停靠卡，支持批准、带意见退回、拒绝与取消；同时生成完整纯文本 `message` 供非桌面宿主与手机端回退，无交互界面时明确不放行 |
+| `src/sdk-host/tool-call-guard.ts` | 未知工具调用守卫：首次报错附可用工具清单，同一未知工具本轮重复出现时移除该调用并收敛本轮 |
 | `src/sdk-host/product-resources.ts` | 产品资源解析、用户级 `AGENTS.md` 与 skills 的只读挂载，技能覆盖与同名技能诊断、扩展加载结果分级与必要组件及配置注入的核验 |
 | `src/sdk-host/conflicts.ts` | 扩展加载结果的冲突分级：按工具名与路径归属区分致命项与仅诊断项，不解析 SDK 错误文案 |
 | `src/sdk-host/memory-configuration.ts` | 宿主内记忆配置的唯一持有者；写进程环境并向已加载扩展推送变更 |

@@ -18,6 +18,7 @@ import { SubAgentControlRegistry } from './sub-agent/control'
 import { createSubAgentDelegationExtension } from './sub-agent/delegation-extension'
 import { createPresentCardExtension } from './present-card-extension'
 import { CONFIRM_EXTENSION_NAME, createConfirmExtension } from './confirm-extension'
+import { TOOL_CALL_GUARD_EXTENSION_NAME, createToolCallGuardExtension } from './tool-call-guard'
 // 后台任务：工具、进程登记与快照推送同属一个内联插件，由宿主在会话关闭时统一回收。
 import { createBackgroundTasksExtension } from './background-tasks/extension'
 import { BackgroundTaskRegistry } from './background-tasks/registry'
@@ -1268,6 +1269,9 @@ export class SdkSessionRuntime {
           // 流程门禁确认：方案确认、执行清单与运行授权走输入坞停靠卡，与问询工具职责分离。
           { name: CONFIRM_EXTENSION_NAME, builtin: true, replaceable: true,
             factory: createConfirmExtension() },
+          // 未知工具调用守卫：首次报错附可用工具清单，重复调用同一未知工具时移除该调用并收敛本轮。
+          { name: TOOL_CALL_GUARD_EXTENSION_NAME, builtin: true, replaceable: true,
+            factory: createToolCallGuardExtension() },
           // 记忆：工具与 /memory 命令同属一个插件，停用时整组不注册。
           ...(isPluginDisabled(MEMORY_EXTENSION_NAME) ? [] : [{
             name: MEMORY_EXTENSION_NAME, builtin: true, replaceable: true, factory: createMemoryExtension()

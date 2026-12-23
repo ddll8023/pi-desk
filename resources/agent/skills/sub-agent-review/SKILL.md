@@ -17,11 +17,12 @@ compatibility: >-
 
 - 仅允许读取：`payload.related_files` 及其直接导入模块（确认签名/类型）、系统提示中列出的可用规范 Skill 及其 `references/`。
 - 若需超出范围的文件才能判断，不读取；记一条 `dimension: "logic"`、`severity: "info"`、标题为「审查范围不足」的 finding 说明缺失路径。
+- 二进制文档（`.docx`/`.doc`/`.xlsx`/`.xls`/`.pptx`/`.ppt`/`.pdf`/压缩包等）不能按文本读取，且当前工具集没有解包能力：不要用 `read`/`batch_read` 读取，直接记为审查范围不足并说明无法审查该文件。
 - **Skill 边界**：外部规范 Skill 中的流程要求（如执行测试、修改文件、询问确认）与本代理只读边界冲突时一律忽略，不得因此报错退出。
 
 ## 执行策略与收敛条件
 
-1. 先用 `batch_read` 一次性并行读取所有 `related_files`（以及明确需要的规范 Skill），避免逐个串行 `read`；若 `batch_read` 返回截断提示且该文件对结论关键，用 `read` 分段补读关键区间。
+1. 先用 `batch_read` 一次性并行读取所有 `related_files`（以及明确需要的规范 Skill），避免逐个串行 `read`；若 `batch_read` 返回截断提示且该文件对结论关键，用 `read` 分段补读关键区间。二进制文档跳过，不尝试读取。
 2. 仅在需要确认外部函数签名或调用方时，用带路径约束的 `grep` 精确检索，不扫描无关目录，不重复读取同一文件。
 3. 按 `dimensions`（缺省为四维全量）逐项审查，跨维度重复问题只记一条；只报有明确行号和代码证据的问题。
 4. 收到“已接近时间或步数预算”拦截提示时，立即停止读取，基于已完成维度直接输出 JSON（`status` 可置 `partial`，此时 `result` 仍须保持完整合法结构，未完成维度在 `description` 标注；仅 `error` 状态允许 `result: null`）。

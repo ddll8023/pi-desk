@@ -2,7 +2,7 @@
  * 子代理委派工具：把一次内置任务或动态角色任务交给独立 Pi 子进程执行，返回结构化结果。
  *
  * 隔离方式：独立进程 + `--tools` 白名单 + 不携带父会话历史；子进程只看得到传入的任务说明、项目文件与宿主按信任边界同源挂载的 Skill 目录。
- * 模型取子代理默认模型，未设置时用当前会话模型。思考程度取子代理默认档位，未设置时继承当前主会话思考程度，统一通过 `--thinking` 传给子进程。
+ * 模型取子代理默认模型，未设置时用当前会话模型。思考程度取子代理默认档位，未设置时继承当前主会话思考程度并受上限约束（默认上限 `medium`，小窗口模型上限 `low`），统一通过 `--thinking` 传给子进程。
  * 文档任务额外受限：写入范围由宿主注入的守卫扩展按绝对路径强制执行，越界写入被阻断。
  * 不下发 bash，子进程没有本工具因而不能再委派。
  * 工具边界由进程参数强制，不是提示词劝阻；但子进程仍能读取项目内文件，不构成文件系统隔离。
@@ -21,6 +21,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { Type } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
+import type { ThinkingLevel } from '../../shared/runtime-api'
 import { customProblem, resolveCustomRole } from './custom-role'
 import { SUB_AGENT_TYPES as TASK_TYPES, SUB_AGENT_SKILLS, SUB_AGENT_WRITE_POLICY, ROLE_NAME_LIMIT, normalizeRoleName, type CustomPayload } from '../../shared/sub-agent-types'
 import { collectSkillSources } from '../../shared-process/skill-sources'
@@ -38,7 +39,7 @@ export interface SubAgentWorkerConfig {
   readonly skillsDir: string
   /** 写入守卫扩展绝对路径；文档任务以 `-e` 显式加载，其余任务不加载。 */
   readonly guardPath: string
-  /** 通用运行守卫扩展绝对路径；所有子代理以 `-e` 显式加载，提供软收敛、去重与 batch_read。 */
+  /** 通用运行守卫扩展绝对路径；所有子代理以 `-e` 显式加载，提供软收敛、去重、batch_read、二进制文档拒绝，软收敛时取消自动压缩并关闭思考，硬截止中止流式输出。 */
   readonly runtimeGuardPath?: string
   /** 产品自己的 Pi agent 目录；调研任务据此定位首启导入的 pi-web-access 扩展入口，并与 sharedAgentDir 共同作为子代理技能来源。 */
   readonly agentDir: string
@@ -46,7 +47,7 @@ export interface SubAgentWorkerConfig {
   readonly sharedAgentDir: string
   /** 当前工作区是否已受信；未受信项目不向子代理挂载项目级技能目录。 */
   readonly projectTrusted: boolean
-  /** 会话授权时固定的子代理模型与思考程度策略；各类任务共用，未指定的项分别继承主会话。 */
+  /** 会话授权时固定的子代理模型与思考程度策略；各类任务共用，未指定的项分别继承主会话（思考程度受上限约束）。 */
   readonly modelPreference: SubAgentModelPreference
 }
 
@@ -134,6 +135,34 @@ const BATCH_TASK_LIMIT = 6
  * 重试没有独立预算，时间不够时不会再启动；超时、取消、输出超限、配置缺失、自报错误与已有写入都不重试。
  */
 const TASK_RETRY_LIMIT = 1
+
+/** 子代理默认思考级别上限：慢模型与有限预算下，继续继承主会话 high 会耗尽整段预算。 */
+const SUB_AGENT_MAX_THINKING: ThinkingLevel = 'medium'
+/** 小窗口模型（<=128k）再压一档，减少长篇思考挤占上下文与时间。 */
+const SUB_AGENT_SMALL_WINDOW_MAX_THINKING: ThinkingLevel = 'low'
+const SMALL_CONTEXT_WINDOW_TOKENS = 131_072
+const THINKING_ORDER: readonly ThinkingLevel[] = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+/** 思考级别比较与夹紧：按固定档位序取不超过上限的那一档。 */
+function clampThinking(level: ThinkingLevel, max: ThinkingLevel): ThinkingLevel {
+  const current = THINKING_ORDER.indexOf(level)
+  const ceiling = THINKING_ORDER.indexOf(max)
+  if (current < 0 || ceiling < 0) return max
+  return current <= ceiling ? level : max
+}
+
+/**
+ * 计算子代理实际思考级别：用户显式设置优先但同样受上限约束；
+ * 模型上下文窗口小（<=128k）时上限压到 low，否则压到 medium。
+ */
+function clampSubAgentThinking(level: ThinkingLevel, provider: string, modelId: string,
+  registry: { find(provider: string, modelId: string): { readonly contextWindow?: number } | undefined }): ThinkingLevel {
+  const contextWindow = registry.find(provider, modelId)?.contextWindow
+  const ceiling = typeof contextWindow === 'number' && contextWindow > 0 && contextWindow <= SMALL_CONTEXT_WINDOW_TOKENS
+    ? SUB_AGENT_SMALL_WINDOW_MAX_THINKING
+    : SUB_AGENT_MAX_THINKING
+  return clampThinking(level, ceiling)
+}
 /**
  * 批内并发上限：并发子进程等于并发模型请求，过多容易触发供应商限流。
  * 取会话授权时固定的子代理策略，已跨进程校验为 1–6；这里再兜底一次边界，避免上游契约漂移。
@@ -399,7 +428,8 @@ function startWorker(entry: string, args: readonly string[], cwd: string, timeou
 interface TraceActivity {
   tool: string
   target: string | null
-  phase: 'running' | 'done' | 'error'
+  /** blocked：被运行守卫拦截（软收敛、重复调用或二进制文档拒绝），并非工具自身执行失败。 */
+  phase: 'running' | 'done' | 'error' | 'blocked'
   durationMs: number | null
 }
 
@@ -436,6 +466,20 @@ function readTarget(args: unknown): string | null {
     if (typeof value === 'string' && value.trim() !== '') return value.trim().slice(0, 240)
   }
   return null
+}
+
+/** 从 batch_read 参数里取全部目标路径；非数组或项无 path 时返回空数组，不猜测。 */
+function readBatchTargets(args: unknown): string[] {
+  if (typeof args !== 'object' || args === null) return []
+  const files = (args as Record<string, unknown>).files
+  if (!Array.isArray(files)) return []
+  const targets: string[] = []
+  for (const file of files) {
+    if (typeof file !== 'object' || file === null) continue
+    const path = (file as Record<string, unknown>).path
+    if (typeof path === 'string' && path.trim() !== '') targets.push(path.trim().slice(0, 240))
+  }
+  return targets
 }
 
 /** 助手消息的文本内容；其他角色与工具输出不作为最终结论。 */
@@ -500,6 +544,10 @@ class AgentTrace {
   private readonly transcript: TraceTranscriptEntry[] = []
   /** 仍在时间线内的工具条目，按调用标识回填结束状态。 */
   private readonly transcriptTools = new Map<string, TraceTranscriptTool>()
+  /** 开始读取但尚未确认成功的目标：只有 done 时才计入已读清单。 */
+  private readonly pendingReadTargets = new WeakMap<TraceActivity, readonly string[]>()
+  /** 开始写入但尚未确认成功的目标：只有 done 时才计入已写入清单，避免被守卫阻断的调用误报已写入。 */
+  private readonly pendingWriteTargets = new WeakMap<TraceActivity, string>()
   private transcriptTotal = 0
   private total = 0
   /** 已完成助手响应的用量累计：一次委派会跑多轮，只留最后一段会少算。 */
@@ -513,6 +561,10 @@ class AgentTrace {
   private lastErrorMessage: string | null = null
   /** 实际发生的写入目标（去重、有上限）；只记工具参数里的真实路径。 */
   private readonly writes: string[] = []
+  /** 已成功读取的项目内文件目标（去重、有上限）：超时与阻断时给主代理判断进度的线索。 */
+  private readonly readTargets: string[] = []
+  /** 最近一次非空的助手叙述：超时或阻断时说明子代理已推进到哪一步。 */
+  private lastNarration: string | null = null
   /**
    * 最近一次真实事件的时刻（本机时钟）。任何子进程事件都算，包括 `message_update`
    * 的流式增量：模型长思考期间没有工具事件，只有它能证明子代理仍在推进。
@@ -533,9 +585,16 @@ class AgentTrace {
         phase: 'running',
         durationMs: null
       }
-      // 写入目标只取 write/edit 的路径参数；被守卫阻断的调用没有路径事实可记。
+      // 写入目标只取 write/edit 的路径参数；成功与否要到结束事件才知道。
       if ((activity.tool === 'write' || activity.tool === 'edit') && activity.target !== null) {
-        this.noteWrite(activity.target)
+        this.pendingWriteTargets.set(activity, activity.target)
+      }
+      if (activity.tool === 'read' && activity.target !== null) {
+        this.pendingReadTargets.set(activity, [activity.target])
+      }
+      if (activity.tool === 'batch_read') {
+        const batchTargets = readBatchTargets(event.args)
+        if (batchTargets.length > 0) this.pendingReadTargets.set(activity, batchTargets)
       }
       if (id !== null) this.running.set(id, activity)
       this.record(activity)
@@ -551,8 +610,17 @@ class AgentTrace {
         phase: 'running' as const,
         durationMs: null
       }
-      activity.phase = event.isError === true ? 'error' : 'done'
-      activity.durationMs = typeof event.durationMs === 'number' && isCount(event.durationMs) ? event.durationMs : null
+      const durationMs = typeof event.durationMs === 'number' && isCount(event.durationMs) ? event.durationMs : null
+      // 工具没有真正执行（守卫 block、未知工具或参数校验失败）时事件不带 durationMs；
+      // 这类 error 不是工具自身失败，标成 blocked 以免被误读为 read/grep 故障。
+      activity.phase = event.isError !== true ? 'done' : durationMs === null ? 'blocked' : 'error'
+      activity.durationMs = durationMs
+      if (activity.phase === 'done' && existing !== undefined) {
+        const pendingRead = this.pendingReadTargets.get(existing) ?? []
+        for (const target of pendingRead) this.noteRead(target)
+        const pendingWrite = this.pendingWriteTargets.get(existing) ?? null
+        if (pendingWrite !== null) this.noteWrite(pendingWrite)
+      }
       if (existing === undefined) this.record(activity)
       this.closeTranscriptTool(id, activity)
       if (id !== null) this.running.delete(id)
@@ -570,7 +638,9 @@ class AgentTrace {
         this.finalText = text
         // 中间叙述在对话弹窗里按发言顺序展示；空文本不占位置。
         if (text.trim() !== '') {
-          this.pushTranscript({ kind: 'assistant', text: text.trim().slice(0, TRANSCRIPT_TEXT_LIMIT) })
+          const trimmed = text.trim()
+          this.lastNarration = trimmed.slice(0, 200)
+          this.pushTranscript({ kind: 'assistant', text: trimmed.slice(0, TRANSCRIPT_TEXT_LIMIT) })
         }
       }
       const message = event.message
@@ -622,6 +692,23 @@ class AgentTrace {
   /** 已发生的工具调用总数；超时等无结论路径据此说明子代理做到了哪一步。 */
   get activityCount(): number {
     return this.total
+  }
+
+  /** 最近一次非空的助手叙述；没有时为 null，不臆造进度。 */
+  get progressNarration(): string | null {
+    return this.lastNarration
+  }
+
+  /** 已成功读取过的文件目标（去重、有上限）。 */
+  get readFiles(): readonly string[] {
+    return this.readTargets
+  }
+
+  /** 记一次成功读取的目标：只记实际执行完成的 read/batch_read 调用，按上限去重。 */
+  private noteRead(target: string | null): void {
+    if (target === null) return
+    if (this.readTargets.length >= 12 || this.readTargets.includes(target)) return
+    this.readTargets.push(target)
   }
 
   /** 整个子代理运行的用量：已完成各轮之和加当前轮，未上报时三段仍为 null。 */
@@ -1286,8 +1373,10 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           state.extra = { errorCode: 'skill_missing', errorMessage: `未找到规范：${skill}` }
           return failure(spec.type, spec.taskId, 'skill_missing', `未找到规范：${skill}`, Date.now() - taskStart)
         }
-        // 策略选「跟随默认（null）」时继承当前主会话的思考程度，避免落入全局设置黑盒。
-        const thinkingLevel = config.modelPreference.defaultThinkingLevel ?? pi.getThinkingLevel()
+        // 策略选「跟随默认（null）」时继承当前主会话的思考程度，但子代理预算内必须能收敛：
+        // 默认上限压到 medium，小窗口模型（<=128k）再压到 low，避免慢本地模型单轮思考耗尽整段预算。
+        const inheritedThinking = config.modelPreference.defaultThinkingLevel ?? pi.getThinkingLevel()
+        const thinkingLevel = clampSubAgentThinking(inheritedThinking, selectedModel.provider, selectedModel.modelId, ctx.modelRegistry)
         const documentTask = spec.type === 'document'
         const runtimeGuardPath = config.runtimeGuardPath !== undefined && existsSync(config.runtimeGuardPath)
           ? config.runtimeGuardPath
@@ -1320,8 +1409,10 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
           return args
         }
         const softDeadlineMs = Math.floor(taskStart + profile.timeoutMs * profile.softRatio)
+        const hardDeadlineMs = taskStart + profile.timeoutMs
         const workerEnvExtra: Record<string, string> = {
           PI_SUB_AGENT_SOFT_DEADLINE_MS: String(softDeadlineMs),
+          PI_SUB_AGENT_HARD_DEADLINE_MS: String(hardDeadlineMs),
           PI_SUB_AGENT_SOFT_TOOL_LIMIT: String(profile.softToolLimit),
           ...(documentTask ? { PI_SUB_AGENT_WRITE_SCOPE: JSON.stringify(toAbsoluteScope(ctx.cwd, spec.writeScope)) } : {})
         }
@@ -1384,7 +1475,17 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
               const last = trace.lastActivity
               const written = trace.writtenFiles
               const partial = trace.text === null ? null : trace.text.slice(0, SUMMARY_LIMIT)
-              const lastNote = last === null ? '' : `，最后一次工具调用为 ${last.tool}`
+              // 守卫拦截（blocked）与工具自身失败分开报：主代理需要知道是预算/守卫停的，而不是 read/grep 坏了。
+              const lastNote = last === null
+                ? ''
+                : last.phase === 'blocked'
+                  ? `，最后一次工具调用为 ${last.tool}（被运行守卫拦截，非工具故障）`
+                  : `，最后一次工具调用为 ${last.tool}`
+              // 已读文件与最近叙述是主代理判断进度的唯一线索，不能只报一句超时。
+              const readFiles = trace.readFiles
+              const readNote = readFiles.length === 0 ? '' : `；已读 ${readFiles.join('、')}`
+              const narration = trace.progressNarration
+              const narrationNote = narration === null ? '' : `；最近叙述：${narration}`
               // 写入可能已落盘：把已写入路径带回，主代理才会先核对再决定是否重试。
               const writtenNote = written.length === 0
                 ? ''
@@ -1396,7 +1497,7 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
               const exitNote = outcome.exitCode === null ? '退出码未知' : `退出码 ${outcome.exitCode}`
               const stderrTail = outcome.stderr.trim().slice(-200)
               const stderrNote = stderrTail === '' ? '' : `；stderr：${stderrTail}`
-              const timeoutNote = `子代理执行超时（${profile.timeoutMs / 1_000}s），${processNote}，${exitNote}；已完成 ${done} 次工具调用${lastNote}${writtenNote}${stderrNote}`
+              const timeoutNote = `子代理执行超时（${profile.timeoutMs / 1_000}s），${processNote}，${exitNote}；已完成 ${done} 次工具调用${lastNote}${readNote}${writtenNote}${narrationNote}${stderrNote}`
               const message = attempt > 1
                 ? `重试 ${attempt - 1} 次后仍失败：${timeoutNote}；首次失败：${firstFailure?.message ?? '未知'}`
                 : timeoutNote

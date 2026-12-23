@@ -4,11 +4,13 @@
  * 职责：
  * 1. 注册只读 `batch_read` 工具，允许一次读取多个项目内文件片段，减少串行往返轮次；
  * 2. 拦截完全相同参数的重复只读调用（read/grep/find/ls），防止小参数模型原地打转；
- * 3. 在达到软截止时间（`PI_SUB_AGENT_SOFT_DEADLINE_MS`）或探索工具软上限（`PI_SUB_AGENT_SOFT_TOOL_LIMIT`）后，
- *    阻断后续探索工具，引导子代理基于已有上下文立即输出最终 JSON 结论，避免硬超时导致成果全部丢失。
+ * 3. 拒绝把二进制文档（.docx/.xlsx/.pdf/压缩包等）按文本读取，避免乱码挤占小窗口并触发反复慢压缩；
+ * 4. 在达到软截止时间（`PI_SUB_AGENT_SOFT_DEADLINE_MS`）或探索工具软上限（`PI_SUB_AGENT_SOFT_TOOL_LIMIT`）后，
+ *    进入结论收敛态：阻断后续探索工具、取消自动压缩、关闭思考并注入一次「立即输出最终 JSON」指令，
+ *    避免硬超时导致成果全部丢失；到达硬截止（`PI_SUB_AGENT_HARD_DEADLINE_MS`）时中止仍在流式的输出。
  */
 import { readFile } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { extname, isAbsolute, resolve } from 'node:path'
 import { Type } from '@earendil-works/pi-ai'
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { isInsideWriteScope, realpathOfTarget } from '../write-scope'
@@ -29,11 +31,25 @@ const EXPLORE_TOOLS = new Set([
 /** 需要做精确参数去重的只读工具。 */
 const DEDUP_TOOLS = new Set(['read', 'grep', 'find', 'ls'])
 
+/**
+ * 不能按文本读取的二进制文档与归档后缀：read 会把它们当 UTF-8 文本读出大量乱码，
+ * 在小窗口模型上挤占上下文并触发反复慢压缩，且子代理没有解包工具，读了也无法审查。
+ */
+const BINARY_DOCUMENT_EXTENSIONS = new Set([
+  '.docx', '.doc', '.xlsx', '.xls', '.pptx', '.ppt', '.pdf',
+  '.zip', '.rar', '.7z', '.gz', '.tar', '.bz2', '.xz',
+  '.exe', '.dll', '.bin', '.so', '.dylib', '.class', '.jar', '.db', '.sqlite'
+])
+
 const SOFT_DEADLINE_ENV = 'PI_SUB_AGENT_SOFT_DEADLINE_MS'
+const HARD_DEADLINE_ENV = 'PI_SUB_AGENT_HARD_DEADLINE_MS'
 const SOFT_TOOL_LIMIT_ENV = 'PI_SUB_AGENT_SOFT_TOOL_LIMIT'
 const BATCH_READ_MAX_FILES = 8
 const BATCH_READ_DEFAULT_LINES = 160
 const BATCH_READ_MAX_TOTAL_BYTES = 40 * 1024
+
+/** 收敛指令：软截止或步数上限触发后注入一次，要求立即基于已有上下文输出最终 JSON。 */
+const CONCLUSION_INSTRUCTION = '已到达本次任务的时间或步数预算，探索工具已停用，思考已关闭。请立即停止一切读取与检索，仅基于已掌握的事实直接输出最终 JSON 结论（未能完成部分按 partial 或如实说明，不要输出解释或前言）。'
 
 function parsePositiveIntEnv(name: string): number | null {
   const raw = process.env[name]
@@ -42,13 +58,20 @@ function parsePositiveIntEnv(name: string): number | null {
   return Number.isSafeInteger(value) && value > 0 ? value : null
 }
 
+/** 取 read 的目标路径：兼容 `path` 与 `file_path` 两种参数名，与去重签名使用同一规则。 */
+function readTargetPath(input: unknown): string | null {
+  if (typeof input !== 'object' || input === null) return null
+  const record = input as Record<string, unknown>
+  const value = typeof record.path === 'string' ? record.path : typeof record.file_path === 'string' ? record.file_path : null
+  return value !== null && value.trim() !== '' ? value : null
+}
+
 /** 构造用于去重的规范化调用签名，只提取核心定位参数。 */
 function callSignature(toolName: string, input: unknown): string {
   if (typeof input !== 'object' || input === null) return toolName
   const record = input as Record<string, unknown>
   if (toolName === 'read') {
-    const target = typeof record.path === 'string' ? record.path : (typeof record.file_path === 'string' ? record.file_path : '')
-    return `read:${target}:${String(record.offset ?? '')}:${String(record.limit ?? '')}`
+    return `read:${readTargetPath(input) ?? ''}:${String(record.offset ?? '')}:${String(record.limit ?? '')}`
   }
   if (toolName === 'grep') {
     return `grep:${String(record.pattern ?? '')}:${String(record.path ?? '')}:${String(record.glob ?? '')}:${String(record.context ?? '')}:${String(record.limit ?? '')}:${String(record.ignoreCase ?? '')}:${String(record.literal ?? '')}`
@@ -62,15 +85,56 @@ function callSignature(toolName: string, input: unknown): string {
   return toolName
 }
 
+/** 判定路径是否是不能按文本读取的二进制文档；只看后缀，大小写不敏感。 */
+function binaryDocumentOf(target: string): string | null {
+  const extension = extname(target).toLowerCase()
+  return BINARY_DOCUMENT_EXTENSIONS.has(extension) ? extension : null
+}
+
+/** 二进制文档的统一拒绝说明：说明原因并明确要求不要重复尝试。 */
+function binaryDocumentReason(target: string, extension: string): string {
+  return `${target} 是二进制文档（${extension}），不能按文本读取；子代理没有解包工具，反复读取只会把乱码塞进上下文并触发慢压缩。请立即放弃读取该文件，在结论或未解决事项里如实说明无法审查该文件。`
+}
+
 function resolveCwdScope(cwd: string): string | null {
   return realpathOfTarget(resolve(cwd))
 }
 
 const factory: ExtensionFactory = pi => {
   const softDeadlineMs = parsePositiveIntEnv(SOFT_DEADLINE_ENV)
+  const hardDeadlineMs = parsePositiveIntEnv(HARD_DEADLINE_ENV)
   const softToolLimit = parsePositiveIntEnv(SOFT_TOOL_LIMIT_ENV)
   const seenCalls = new Set<string>()
   let exploreCalls = 0
+  /** 是否已进入结论收敛态：只进入一次，触发关闭思考并注入收敛指令。 */
+  let concluding = false
+  /** 是否已中止过流式输出，避免每个增量都重复中止。 */
+  let abortedAtHardDeadline = false
+
+  /** 进入结论收敛态：关闭思考并注入一次收敛指令；空闲时带 triggerTurn 确保新一轮被触发。 */
+  const enterConclusion = (): void => {
+    if (concluding) return
+    concluding = true
+    if (pi.getThinkingLevel() !== 'off') pi.setThinkingLevel('off')
+    pi.sendMessage({
+      customType: 'sub-agent.conclusion.v1',
+      content: CONCLUSION_INSTRUCTION,
+      display: false,
+      details: { version: 1 }
+    }, { deliverAs: 'steer', triggerTurn: true })
+  }
+
+  /** 按时间或步数判断是否应当进入结论收敛态。 */
+  const checkConclusionDue = (): void => {
+    const now = Date.now()
+    if (softDeadlineMs !== null && now >= softDeadlineMs) {
+      enterConclusion()
+      return
+    }
+    if (softToolLimit !== null && exploreCalls >= softToolLimit) {
+      enterConclusion()
+    }
+  }
 
   pi.registerTool({
     name: 'batch_read',
@@ -99,6 +163,11 @@ const factory: ExtensionFactory = pi => {
       for (const item of params.files) {
         if (isAbsolute(item.path)) {
           sections.push(`=== ${item.path} ===\n[错误] 仅允许项目内相对路径`)
+          continue
+        }
+        const binary = binaryDocumentOf(item.path)
+        if (binary !== null) {
+          sections.push(`=== ${item.path} ===\n[错误] ${binaryDocumentReason(item.path, binary)}`)
           continue
         }
         const targetReal = realpathOfTarget(resolve(root, item.path))
@@ -141,17 +210,32 @@ const factory: ExtensionFactory = pi => {
   pi.on('tool_call', event => {
     if (!EXPLORE_TOOLS.has(event.toolName)) return undefined
 
-    if (softDeadlineMs !== null && Date.now() >= softDeadlineMs) {
-      return {
-        block: true,
-        reason: '已接近本次任务的时间预算，探索工具已停用。请立即停止检索或读取，仅基于目前已掌握的事实直接输出最终 JSON 结论（未能完成部分按 partial 或如实说明）。'
+    // 二进制文档按文本读会产生大量乱码：直接拒绝，不让它进入上下文。
+    if (event.toolName === 'read') {
+      const path = readTargetPath(event.input)
+      if (path !== null) {
+        const binary = binaryDocumentOf(path)
+        if (binary !== null) return { block: true, reason: binaryDocumentReason(path, binary) }
+      }
+    }
+    if (event.toolName === 'batch_read') {
+      const input = event.input as { readonly files?: unknown }
+      if (Array.isArray(input.files)) {
+        for (const file of input.files) {
+          const path = readTargetPath(file)
+          if (path !== null) {
+            const binary = binaryDocumentOf(path)
+            if (binary !== null) return { block: true, reason: binaryDocumentReason(path, binary) }
+          }
+        }
       }
     }
 
-    if (softToolLimit !== null && exploreCalls >= softToolLimit) {
+    checkConclusionDue()
+    if (concluding) {
       return {
         block: true,
-        reason: `已达到探索步数预算（${softToolLimit} 次），探索工具已停用。请立即停止继续探索，仅基于目前已读取的事实直接输出最终 JSON 结论。`
+        reason: '已接近本次任务的时间或步数预算，探索工具已停用。请立即停止检索或读取，仅基于目前已掌握的事实直接输出最终 JSON 结论（未能完成部分按 partial 或如实说明）。'
       }
     }
 
@@ -168,6 +252,34 @@ const factory: ExtensionFactory = pi => {
 
     exploreCalls += 1
     return undefined
+  })
+
+  // 自动压缩同样走同一个慢模型，进入收敛态后继续压缩只会吃掉结论生成时间；手动压缩不受影响。
+  pi.on('session_before_compact', event => {
+    if (event.reason === 'manual') return undefined
+    if (concluding || (softDeadlineMs !== null && Date.now() >= softDeadlineMs)) {
+      enterConclusion()
+      return { cancel: true }
+    }
+    return undefined
+  })
+
+  // 模型流式期间也可能越过软截止：在流式增量上检查并进入结论态，让下一轮请求直接无思考输出 JSON。
+  pi.on('message_update', (_event, ctx) => {
+    const now = Date.now()
+    if (hardDeadlineMs !== null && now >= hardDeadlineMs) {
+      if (!abortedAtHardDeadline) {
+        abortedAtHardDeadline = true
+        ctx.abort()
+      }
+      return
+    }
+    checkConclusionDue()
+  })
+
+  // 回合结束时再补一次检查：请求若在软截止前发起、截止后才结束，也能立即进入结论态。
+  pi.on('turn_end', () => {
+    checkConclusionDue()
   })
 }
 

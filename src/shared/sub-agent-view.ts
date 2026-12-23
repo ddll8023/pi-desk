@@ -18,9 +18,14 @@ export interface SubAgentActivity {
   readonly tool: string
   /** 目标（文件路径、检索式等）；无法确定时为 null，不猜测。 */
   readonly target: string | null
-  readonly phase: 'running' | 'done' | 'error'
+  /** blocked：被运行守卫拦截（软收敛、重复调用或二进制文档拒绝），并非工具自身执行失败。 */
+  readonly phase: ActivityPhase
   readonly durationMs: number | null
 }
+
+/** 活动阶段的完整集合：联合类型从该数组反推，新增阶段漏改数组会在编译期暴露。 */
+const ACTIVITY_PHASES = ['running', 'done', 'error', 'blocked'] as const
+export type ActivityPhase = typeof ACTIVITY_PHASES[number]
 
 /**
  * 对话时间线条目：子代理真实说过的话与真实发生过的工具调用，按发生顺序交错。
@@ -124,7 +129,7 @@ export function subAgentLabel(view: SubAgentView): string {
   return view.taskType === 'custom' ? view.roleName : TASK_LABELS[view.taskType]
 }
 
-const ACTIVITY_PHASES: readonly SubAgentActivity['phase'][] = ['running', 'done', 'error']
+const ACTIVITY_PHASE_VALUES: readonly string[] = ACTIVITY_PHASES
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -158,13 +163,13 @@ function parseActivity(value: unknown): SubAgentActivity | null {
   const { tool, target, phase, durationMs } = value
   if (!isText(tool, SUB_AGENT_VIEW_LIMITS.tool)) return null
   if (!isNullableText(target, SUB_AGENT_VIEW_LIMITS.target)) return null
-  if (typeof phase !== 'string' || !(ACTIVITY_PHASES as readonly string[]).includes(phase)) return null
+  if (typeof phase !== 'string' || !ACTIVITY_PHASE_VALUES.includes(phase)) return null
   if (!isCountOrNull(durationMs)) return null
-  return { tool, target, phase: phase as SubAgentActivity['phase'], durationMs }
+  return { tool, target, phase: phase as ActivityPhase, durationMs }
 }
 
 /**
- * 对话条目校验：文本条目只要文本，工具条目只要工具名与目标；
+ * 对话条目校验：文本条目只要文本，工具条目校验工具名、目标、阶段与耗时；
  * 任一字段超限或形状不符即整条判为不合规，不做部分修补。
  */
 function parseTranscriptItem(value: unknown): SubAgentTranscriptItem | null {
@@ -178,9 +183,9 @@ function parseTranscriptItem(value: unknown): SubAgentTranscriptItem | null {
     const { tool, target, phase, durationMs } = value
     if (!isText(tool, SUB_AGENT_VIEW_LIMITS.tool)) return null
     if (!isNullableText(target, SUB_AGENT_VIEW_LIMITS.target)) return null
-    if (typeof phase !== 'string' || !(ACTIVITY_PHASES as readonly string[]).includes(phase)) return null
+    if (typeof phase !== 'string' || !ACTIVITY_PHASE_VALUES.includes(phase)) return null
     if (!isCountOrNull(durationMs)) return null
-    return { kind: 'tool', tool, target, phase: phase as SubAgentActivity['phase'], durationMs }
+    return { kind: 'tool', tool, target, phase: phase as ActivityPhase, durationMs }
   }
   return null
 }
