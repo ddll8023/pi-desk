@@ -11,7 +11,8 @@ import type {
   SdkSessionReference
 } from './protocol'
 import { loadSdkModule } from '../shared-process/runtime'
-import { prepareBundledSkills } from './product-resources'
+import { prepareBundledSkills, prewarmGlobalJsExtensions } from './product-resources'
+import { logHostTiming } from './host-timing'
 import type { SdkModule } from '../shared-process/runtime'
 import { SdkSessionFailure, SdkSessionRuntime } from './session-runtime'
 import { MemoryConfigurationHolder } from './memory-configuration'
@@ -144,6 +145,18 @@ async function initialize(request: Extract<SdkHostRequest, { type: 'initialize' 
     setImmediate(() => {
       if (closing || !ready) return
       try { prepareBundledSkills(sdk, request.productResourcesDir) } catch { /* 预热不决定宿主可用性。 */ }
+      const prewarmAt = Date.now()
+      void prewarmGlobalJsExtensions(sdk, actualAgentDir, () => !closing && ready)
+        .then(result => {
+          logHostTiming('extension-prewarm', {
+            hostId: request.hostId,
+            loaded: result.loaded,
+            skippedTs: result.skippedTs,
+            failed: result.failed,
+            wait: Date.now() - prewarmAt
+          })
+        })
+        .catch(() => { /* 预热失败不影响宿主可用性，正式装配仍会按原路径加载。 */ })
     })
   } catch { if (!closing) fail(request, 'SDK_LOAD_FAILED') } finally { initializing = false }
 }

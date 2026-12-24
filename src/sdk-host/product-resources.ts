@@ -12,7 +12,8 @@
  * 缓存在宿主进程内：内容或设置一改，文件戳随之变化，下一次装配自动失效重读；缓存不改变装配口径。
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, extname, join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import type {
   CreateAgentSessionServicesOptions, EventBus, InlineExtension, ResourceDiagnostic, ResourceLoader, SettingsManager, Skill
 } from '@earendil-works/pi-coding-agent'
@@ -126,8 +127,47 @@ function describeFatal(issues: readonly ResourceIssue[]): string {
   return `资源装配存在必须处理的冲突：${detail}`
 }
 
-/**
- * 每次创建／重载会话都会重跑装配，不能把上个项目的显式加载清单带到新工作区；
+/** 仅预热全局受管目录内已编译的 JS 扩展模块缓存，不执行会话级工厂或项目扩展。 */
+export interface ExtensionPrewarmResult {
+  readonly loaded: number
+  readonly skippedTs: number
+  readonly failed: number
+}
+
+const PREWARM_JS_EXTENSIONS = new Set(['.js', '.mjs'])
+
+export async function prewarmGlobalJsExtensions(
+  sdk: Sdk,
+  agentDir: string,
+  shouldContinue: () => boolean
+): Promise<ExtensionPrewarmResult> {
+  const settingsManager = sdk.SettingsManager.create(agentDir, agentDir)
+  const resolver = new sdk.DefaultPackageManager({
+    cwd: agentDir, agentDir, settingsManager, builtinExtensions: []
+  })
+  const resolved = await resolver.resolve(async () => 'error')
+  let loaded = 0
+  let skippedTs = 0
+  let failed = 0
+  for (const resource of resolved.extensions) {
+    if (!shouldContinue()) break
+    if (!resource.enabled || isRetiredExtension(resource.path)) continue
+    const ext = extname(resource.path).toLowerCase()
+    if (!PREWARM_JS_EXTENSIONS.has(ext)) {
+      skippedTs += 1
+      continue
+    }
+    try {
+      await import(pathToFileURL(resource.path).href)
+      loaded += 1
+    } catch {
+      failed += 1
+    }
+  }
+  return { loaded, skippedTs, failed }
+}
+
+/** 每次创建／重载会话都会重跑装配，不能把上个项目的显式加载清单带到新工作区；
  * 因此缓存键里同时带 cwd 与信任状态，并靠文件戳保证设置一改就重新解析。
  */
 export async function prepareProductResources(sdk: Sdk, input: ProductResourceInput): Promise<ProductResourceAssembly> {
