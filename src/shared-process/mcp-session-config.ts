@@ -6,6 +6,7 @@
  * 项目条目缺少 `command`／`url`／`type` 时只覆盖同名全局条目的 `enabled`／`exposure`／`toolExposure`，
  * 否则整条替换；项目配置只在项目受信任时读取。
  * 这里只做键级读取，不展开变量、不连接服务器、不写任何文件；读不到或写坏按空配置处理。
+ * 已读取的配置文件按 `dev:ino:size:mtimeMs:ctimeMs` 在进程内做有界 LRU 缓存，文件变化、超限或读取失败时自动失效。
  */
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'

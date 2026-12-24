@@ -6,6 +6,7 @@
  * 接管后它才成为运行实例，因此「查看」与「执行」共用一套进程与同一份投影检查点，
  * 而不会被同一个进程的两种身份混在一起。
  * 读取持有租约，最后一份租约释放后才开始空闲计时；回收确认后移出池，应用退出时统一关闭。
+ * 后台预热同时仅初始化 1 个宿主（重复请求合并，切换项目替换排队目标），前台 `acquire`/`take` 不受预热限流阻塞。
  */
 import { HOST_IDLE_RECLAIM_MS, SdkHostError } from './sdk-host-manager'
 import type { SdkHostManager } from './sdk-host-manager'

@@ -10,6 +10,7 @@
  *
  * 装配在每次创建／重载会话时都会重跑，因此清单指纹复核、包解析与产品技能读取按文件戳（`mtimeMs:size`）
  * 缓存在宿主进程内：内容或设置一改，文件戳随之变化，下一次装配自动失效重读；缓存不改变装配口径。
+ * 包解析结果另有界 LRU 缓存并合并同键在途解析；`prewarmGlobalJsExtensions` 仅预热全局受管目录内已编译 `.js`/`.mjs` 扩展的 ESM 模块缓存。
  */
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
