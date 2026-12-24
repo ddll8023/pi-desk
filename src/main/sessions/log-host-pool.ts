@@ -62,7 +62,7 @@ export class LogHostPool {
   private hostSeed = 10_000
   private shuttingDown = false
   /** 后台预热最多只允许 1 个宿主处于初始化阶段，避免冷盘窗口多进程争抢拖长至数十秒。 */
-  private activeWarmProject: string | null = null
+  private activeWarm: { readonly projectPath: string; readonly host: SdkHostManager } | null = null
   private pendingWarmProject: string | null = null
   private readonly metrics: LogHostPoolMetrics = {
     warmRequested: 0,
@@ -121,11 +121,11 @@ export class LogHostPool {
     if (this.shuttingDown) return
     this.metrics.warmRequested += 1
     const existing = this.findUsable(projectPath)
-    if (existing !== null || this.activeWarmProject === projectPath) {
+    if (existing !== null || this.activeWarm?.projectPath === projectPath) {
       this.metrics.warmMerged += 1
       return
     }
-    if (this.activeWarmProject !== null) {
+    if (this.activeWarm !== null) {
       if (this.pendingWarmProject === projectPath) {
         this.metrics.warmMerged += 1
         return
@@ -146,17 +146,17 @@ export class LogHostPool {
       this.drainPendingWarm()
       return
     }
-    this.activeWarmProject = projectPath
     this.metrics.warmStarted += 1
     const startedAt = Date.now()
     let lease: LogHostHandle
     try {
       lease = this.acquire(projectPath)
     } catch {
-      this.activeWarmProject = null
       this.drainPendingWarm()
       return
     }
+    const token = { projectPath, host: lease.host }
+    this.activeWarm = token
     void lease.host.ensureStarted()
       .then(() => {
         this.options.onLog?.(`[timing] source=main hostId=${lease.hostId} stage=pool-warm wait=${Date.now() - startedAt}`)
@@ -164,14 +164,14 @@ export class LogHostPool {
       .catch(() => undefined)
       .finally(() => {
         lease.release()
-        if (this.activeWarmProject === projectPath) this.activeWarmProject = null
+        if (this.activeWarm === token) this.activeWarm = null
         this.drainPendingWarm()
       })
   }
 
   /** 消费排队中的最新活动项目预热目标。 */
   private drainPendingWarm(): void {
-    if (this.shuttingDown || this.activeWarmProject !== null || this.pendingWarmProject === null) return
+    if (this.shuttingDown || this.activeWarm !== null || this.pendingWarmProject === null) return
     const next = this.pendingWarmProject
     this.pendingWarmProject = null
     this.startWarm(next)
@@ -200,7 +200,10 @@ export class LogHostPool {
     if (entry.timer !== null) clearTimeout(entry.timer)
     entry.timer = null
     this.entries.delete(entry.hostId)
-    if (this.activeWarmProject === projectPath) this.activeWarmProject = null
+    if (this.activeWarm?.host === entry.host) {
+      this.activeWarm = null
+      this.drainPendingWarm()
+    }
     this.options.onLog?.(`[timing] source=main hostId=${entry.hostId} stage=pool-take state=${state}`)
     return entry.host
   }
@@ -209,7 +212,7 @@ export class LogHostPool {
   async shutdown(): Promise<void> {
     this.shuttingDown = true
     this.pendingWarmProject = null
-    this.activeWarmProject = null
+    this.activeWarm = null
     const entries = [...this.entries.values()]
     this.entries.clear()
     for (const entry of entries) if (entry.timer !== null) clearTimeout(entry.timer)
