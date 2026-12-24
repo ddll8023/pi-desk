@@ -228,8 +228,9 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
   const compactView = ref<CompactViewState>({ phase: 'idle' })
   let compactRequest = 0
   const modelSwitchView = ref<ModelSwitchViewState>({ phase: 'idle' })
-  const messages = ref<readonly ProjectionMessage[]>([])
-  const tools = ref<readonly ToolExecution[]>([])
+  // 消息与工具列表均通过不可变整体替换更新，使用 shallowRef 避免 Vue 对长会话深层嵌套对象建代理。
+  const messages = shallowRef<readonly ProjectionMessage[]>([])
+  const tools = shallowRef<readonly ToolExecution[]>([])
   const projectionSync = ref<ProjectionSyncState>('syncing')
   const projectionTruncated = ref(false)
   const droppedMessages = ref(0)
