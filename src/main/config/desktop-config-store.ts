@@ -527,12 +527,21 @@ export class DesktopConfigStore {
    */
   private loadedStamp: string | null = null
 
-  /** 读取列表与当前项目；首次调用从磁盘加载，之后返回内存状态。 */
-  list(): Promise<ProjectList> {
+  /**
+   * 纯内存只读快照：首次加载完成（`loaded = true`）后不再排队等待无关写盘，
+   * 由于所有写方法均在 `persist()` 成功后才更新内存字段，读取始终观察到已提交的一致状态。
+   */
+  private readLoaded<T>(reader: () => T): Promise<T> {
+    if (this.loaded) return Promise.resolve(reader())
     return this.enqueue(async () => {
       await this.loadFromDisk()
-      return this.snapshot()
+      return reader()
     })
+  }
+
+  /** 读取列表与当前项目；首次调用从磁盘加载，之后返回已提交的内存快照。 */
+  list(): Promise<ProjectList> {
+    return this.readLoaded(() => this.snapshot())
   }
 
   /**
@@ -659,10 +668,7 @@ export class DesktopConfigStore {
 
   /** 读取界面偏好；首次调用从磁盘加载。 */
   readUiPreferences(): Promise<UiPreferences> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return this.ui
-    })
+    return this.readLoaded(() => this.ui)
   }
 
   private readonly notificationListeners = new Set<(prefs: UiPreferences['notifications']) => void>()
@@ -700,10 +706,7 @@ export class DesktopConfigStore {
 
   /** 读取对话页模型展示偏好；返回副本，空列表表示全部显示。 */
   readModelDisplay(): Promise<ModelDisplayPreference> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return { hiddenModels: [...this.hiddenModels] }
-    })
+    return this.readLoaded(() => ({ hiddenModels: [...this.hiddenModels] }))
   }
 
   /** 展示偏好保存成功后才提交；只读降级不能假称已保存。 */
@@ -730,10 +733,7 @@ export class DesktopConfigStore {
 
   /** 读取子代理策略副本；缺失或非法时跟随当前会话模型，档位由 Pi 决定。 */
   readSubAgentModelPreference(): Promise<SubAgentModelPreference> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return sanitizeSubAgentModelPreference(this.subAgentModelPreference)
-    })
+    return this.readLoaded(() => sanitizeSubAgentModelPreference(this.subAgentModelPreference))
   }
 
   /** 保存子代理模型策略；只影响新建或重新加载后的 SDK 会话。 */
@@ -758,10 +758,7 @@ export class DesktopConfigStore {
 
   /** 读取快捷发送短语；返回副本，缺失或非法时为默认列表。 */
   readQuickSend(): Promise<QuickSendPreference> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return { messages: [...this.quickSendMessages] }
-    })
+    return this.readLoaded(() => ({ messages: [...this.quickSendMessages] }))
   }
 
   /** 快捷发送短语保存成功后才提交；只读降级不能假称已保存。 */
@@ -788,10 +785,7 @@ export class DesktopConfigStore {
 
   /** 读取快捷命令清单；返回副本，缺失或非法条目已被过滤。 */
   readQuickCommands(): Promise<QuickCommandsPreference> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return { commands: this.quickCommands.map((command) => ({ ...command })) }
-    })
+    return this.readLoaded(() => ({ commands: this.quickCommands.map((command) => ({ ...command })) }))
   }
 
   /** 快捷命令保存成功后才提交；只读降级不能假称已保存。 */
@@ -818,10 +812,7 @@ export class DesktopConfigStore {
 
   /** 读取扩展自动更新开关；缺失或非法时为关闭。 */
   readExtensionAutoUpdate(): Promise<AutoUpdatePreference> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return { enabled: this.extensionAutoUpdate }
-    })
+    return this.readLoaded(() => ({ enabled: this.extensionAutoUpdate }))
   }
 
   /** 自动更新开关保存成功后才提交；只读降级不能假称已保存。 */
@@ -847,10 +838,8 @@ export class DesktopConfigStore {
   }
 
   /** 读取记忆开关；缺失或非法时为开启。 */
-  readMemoryEnabled(): Promise<MemoryPreference> {    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return { enabled: this.memoryEnabled }
-    })
+  readMemoryEnabled(): Promise<MemoryPreference> {
+    return this.readLoaded(() => ({ enabled: this.memoryEnabled }))
   }
 
   /** 记忆开关保存成功后才提交；只读降级不能假称已保存。 */
@@ -912,10 +901,7 @@ export class DesktopConfigStore {
 
   /** 读取网络代理偏好；返回副本，缺失或非法字段按默认与逐项过滤处理。 */
   readNetworkProxy(): Promise<NetworkProxyPreference> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return cloneNetworkProxyPreference(this.networkProxy)
-    })
+    return this.readLoaded(() => cloneNetworkProxyPreference(this.networkProxy))
   }
 
   /** 网络代理偏好保存成功后才提交；只读降级不能假称已保存。 */
@@ -942,10 +928,7 @@ export class DesktopConfigStore {
 
   /** 读取被停用的能力插件标识；缺失或非法条目逐条丢弃，缺失字段按全部启用处理。 */
   readDisabledPlugins(): Promise<readonly string[]> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return [...this.disabledPlugins]
-    })
+    return this.readLoaded(() => [...this.disabledPlugins])
   }
 
   /** 插件停用记录保存成功后才提交；只读降级不能假称已保存。 */
@@ -970,12 +953,9 @@ export class DesktopConfigStore {
     })
   }
 
-  /** 设备身份通过同一配置队列读取；不把可变记录交给调用方。 */
+  /** 读取设备身份副本；首次加载后不再等待无关写盘，不把可变记录交给调用方。 */
   readLanDevices(): Promise<readonly LanStoredDevice[]> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return this.lanDevices.map(device => ({ ...device }))
-    })
+    return this.readLoaded(() => this.lanDevices.map(device => ({ ...device })))
   }
 
   /** 授权必须持久化成功才生效；只读降级不能签发只在内存里存在的设备身份。 */
@@ -998,10 +978,7 @@ export class DesktopConfigStore {
 
   /** 读取窗口状态；首次调用从磁盘加载，尺寸与位置的可用性校正由 window-state.ts 完成。 */
   readWindowState(): Promise<WindowState> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return this.windowState
-    })
+    return this.readLoaded(() => this.windowState)
   }
 
   /** 保存窗口状态；只读降级时只更新内存状态，不写文件。 */
@@ -1024,10 +1001,7 @@ export class DesktopConfigStore {
 
   /** 读取项目的信任决定；首次调用从磁盘加载。项目路径规范化由调用方负责。 */
   readTrustDecision(projectPath: string): Promise<TrustDecision | null> {
-    return this.enqueue(async () => {
-      await this.loadFromDisk()
-      return this.projectTrust[projectPath] ?? null
-    })
+    return this.readLoaded(() => this.projectTrust[projectPath] ?? null)
   }
 
   /**

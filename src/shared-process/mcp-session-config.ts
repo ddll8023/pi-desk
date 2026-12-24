@@ -38,32 +38,54 @@ type JsonFile = {
   readonly errors: readonly string[]
 }
 
+const MCP_FILE_CACHE_LIMIT = 16
+const mcpFileCache = new Map<string, { readonly stamp: string; readonly file: JsonFile }>()
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** 读取一份 mcp.json；缺失不算错误，其余问题只进 errors，不影响其他条目。 */
+/** 读取一份 mcp.json；缺失不算错误，按 inode/size/mtime/ctime 缓存避免重复读盘与解析。 */
 function readJsonFile(filePath: string): JsonFile {
+  let stamp: string
   let text: string
   try {
     const info = statSync(filePath)
     if (!info.isFile() || info.size > MAX_CONFIG_BYTES) {
+      mcpFileCache.delete(filePath)
       return { entries: [], errors: [`${filePath}：文件超过 ${MAX_CONFIG_BYTES} 字节上限，未读取`] }
+    }
+    stamp = `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}`
+    const cached = mcpFileCache.get(filePath)
+    if (cached !== undefined && cached.stamp === stamp) {
+      mcpFileCache.delete(filePath)
+      mcpFileCache.set(filePath, cached)
+      return cached.file
     }
     text = readFileSync(filePath, 'utf8')
   } catch {
+    mcpFileCache.delete(filePath)
     return { entries: [], errors: [] }
+  }
+  const cacheAndReturn = (file: JsonFile): JsonFile => {
+    mcpFileCache.set(filePath, { stamp, file })
+    while (mcpFileCache.size > MCP_FILE_CACHE_LIMIT) {
+      const oldest = mcpFileCache.keys().next().value
+      if (oldest === undefined) break
+      mcpFileCache.delete(oldest)
+    }
+    return file
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    return { entries: [], errors: [`${filePath}：无法解析 JSON`] }
+    return cacheAndReturn({ entries: [], errors: [`${filePath}：无法解析 JSON`] })
   }
-  if (!isRecord(parsed)) return { entries: [], errors: [`${filePath}：顶层必须是对象`] }
+  if (!isRecord(parsed)) return cacheAndReturn({ entries: [], errors: [`${filePath}：顶层必须是对象`] })
   const servers = parsed.mcpServers
-  if (servers === undefined) return { entries: [], errors: [] }
-  if (!isRecord(servers)) return { entries: [], errors: [`${filePath}：mcpServers 必须是对象`] }
+  if (servers === undefined) return cacheAndReturn({ entries: [], errors: [] })
+  if (!isRecord(servers)) return cacheAndReturn({ entries: [], errors: [`${filePath}：mcpServers 必须是对象`] })
   const entries: (readonly [string, Record<string, unknown>])[] = []
   const errors: string[] = []
   for (const [name, value] of Object.entries(servers)) {
@@ -73,7 +95,7 @@ function readJsonFile(filePath: string): JsonFile {
     }
     entries.push([name, value])
   }
-  return { entries, errors }
+  return cacheAndReturn({ entries, errors })
 }
 
 /** 覆盖型项目条目：没有启动方式字段时，只改启用状态与暴露方式。 */

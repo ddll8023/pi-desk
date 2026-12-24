@@ -108,14 +108,36 @@ function loadProductSkill(sdk: Sdk, path: string, id: string): Skill[] {
 type PackageResolver = InstanceType<Sdk['DefaultPackageManager']>
 type ResolvedResources = Awaited<ReturnType<PackageResolver['resolve']>>
 
-/** 包解析缓存：包声明可能触达 npm 与包目录，设置未变时复用上次结果。 */
-let packageResolveCache: { readonly key: string; readonly value: ResolvedResources } | null = null
+/** 包解析 LRU 缓存上限：避免跨项目反复切换必失效，同时限制内存无界增长。 */
+const PACKAGE_RESOLVE_CACHE_LIMIT = 16
+const packageResolveCache = new Map<string, ResolvedResources>()
+const packageResolveInFlight = new Map<string, Promise<ResolvedResources>>()
 
 async function resolvePackages(resolver: PackageResolver, key: string): Promise<ResolvedResources> {
-  if (packageResolveCache !== null && packageResolveCache.key === key) return packageResolveCache.value
-  const value = await resolver.resolve(async () => 'error')
-  packageResolveCache = { key, value }
-  return value
+  const cached = packageResolveCache.get(key)
+  if (cached !== undefined) {
+    // 命中时刷新 LRU 位置，保留最近使用的项目解析结果。
+    packageResolveCache.delete(key)
+    packageResolveCache.set(key, cached)
+    return cached
+  }
+  const inFlight = packageResolveInFlight.get(key)
+  if (inFlight !== undefined) return inFlight
+  const task = resolver.resolve(async () => 'error')
+    .then(value => {
+      packageResolveCache.set(key, value)
+      while (packageResolveCache.size > PACKAGE_RESOLVE_CACHE_LIMIT) {
+        const oldest = packageResolveCache.keys().next().value
+        if (oldest === undefined) break
+        packageResolveCache.delete(oldest)
+      }
+      return value
+    })
+    .finally(() => {
+      if (packageResolveInFlight.get(key) === task) packageResolveInFlight.delete(key)
+    })
+  packageResolveInFlight.set(key, task)
+  return task
 }
 
 /**
