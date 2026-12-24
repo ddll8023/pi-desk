@@ -194,8 +194,8 @@ export type McpConfigResult =
   | { readonly ok: true; readonly data: McpConfigListing }
   | { readonly ok: false; readonly error: RuntimeError }
 
-/** 内置模板的分组；与 Pi 无关，只用于界面归类。 */
-export type McpCatalogCategory = 'files' | 'browser' | 'web' | 'search' | 'reasoning' | 'data' | 'platform' | 'design'
+/** 预设在添加弹窗的分组标签；与 Pi 无关，只用于界面归类，desktop 指本机桌面与移动设备操控类能力。 */
+export type McpCatalogCategory = 'files' | 'browser' | 'web' | 'search' | 'reasoning' | 'data' | 'platform' | 'design' | 'desktop'
 
 /**
  * 一条内置 MCP 模板。只描述「怎么启动」与「需要用户补什么」，不预置任何凭据；
@@ -209,7 +209,7 @@ export interface McpCatalogEntry {
   readonly transport: 'stdio' | 'http'
   /** stdio 的可执行文件；http 为 null。 */
   readonly command: string | null
-  /** stdio 的固定参数；需要用户补的目录或路径以占位符写在 `requires` 里，不在这里猜。 */
+  /** stdio 的固定参数；需要用户补的目录或路径以尖括号占位符写在 args（预设预填命令）或 requires（前置提示）里，添加时替换。 */
   readonly args: readonly string[]
   /** http 的服务地址；stdio 为 null。 */
   readonly url: string | null

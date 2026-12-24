@@ -61,6 +61,13 @@
       "files": [
         "skills/sub-agent-document/SKILL.md"
       ]
+    },
+    {
+      "id": "skydive-computer-use",
+      "entry": "skills/skydive-computer-use/SKILL.md",
+      "files": [
+        "skills/skydive-computer-use/SKILL.md"
+      ]
     }
   ]
 }

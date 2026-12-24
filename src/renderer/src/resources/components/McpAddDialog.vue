@@ -3,7 +3,7 @@
      其余只提供「自定义」带入草稿并切到手动配置；已存在的预设禁用一键添加并标明「已添加」。
      手动配置：复用 McpServerForm（传输方式用卡片单选，与顶部标签视觉区分）。
      JSON 批量导入：复用 McpJsonImport，逐条编辑时切到表单页，应用后回到预览。
-     预设清单只有内置两项（GitHub、飞书），这是 src/shared/mcp-catalog.ts 的既定收录范围，不在界面层扩充。 -->
+     预设清单为内置三项（GitHub、飞书、MiniSkydive），这是 src/shared/mcp-catalog.ts 的既定收录范围，不在界面层扩充。 -->
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, useId, watch } from 'vue'
 import { MCP_CATALOG, findMcpCatalogEntry } from '../../../../shared/mcp-catalog'
@@ -48,12 +48,12 @@ const modes = [
 ]
 const categoryLabels: Record<string, string> = {
   files: '文件与本地', browser: '浏览器', web: '网页', search: '检索', reasoning: '推理',
-  data: '数据', platform: '平台', design: '设计'
+  data: '数据', platform: '平台', design: '设计', desktop: '桌面操控'
 }
 
 /** 预设卡片：默认值能否直接提交（toRequest 不返回 Issue）决定是否提供一键添加。 */
 const presets = computed(() => MCP_CATALOG.flatMap(entry => {
-  // 目录 id 是 string，不是合法 Scene 的预设不参与（当前内置两项都是）。
+  // 目录 id 是 string，不是合法 Scene 的预设不参与（当前内置三项都是）。
   if (!isScene(entry.id)) return []
   const draft = newDraft(entry.id)
   const request = toRequest(draft)
@@ -219,7 +219,7 @@ const cancelLabel = computed(() => tab.value === 'json' && importer.value?.proce
                 <div class="preset-grid">
                   <article v-for="item in presets" :key="item.entry.id" class="preset-card">
                     <div class="preset-card-head">
-                      <h3 class="preset-card-title">{{ item.entry.id === 'github' ? 'GitHub' : '飞书' }}</h3>
+                      <h3 class="preset-card-title">{{ item.entry.id === 'github' ? 'GitHub' : item.entry.id === 'miniskydive' ? 'MiniSkydive' : '飞书' }}</h3>
                       <span class="chip">{{ item.label }}</span>
                     </div>
                     <p class="preset-card-desc">{{ item.entry.description }}</p>

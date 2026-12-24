@@ -21,16 +21,21 @@ export const exposureDescriptions: Readonly<Record<string, string>> = {
   direct: '所有工具像内置工具一样直接声明给模型，响应最快；适合少量高频工具，占用上下文最多。',
   hidden: '保持注册但模型无法调用；服务器保留在配置中暂不使用。'
 }
-export type Scene = 'github' | 'feishu' | 'http' | 'stdio'
+/**
+ * 添加弹窗与编辑表单共用的场景状态：预设场景（github/feishu/miniskydive）按模板拆字段，
+ * 通用 stdio 与 http 共用行内命令或地址。
+ */
+export type Scene = 'github' | 'feishu' | 'miniskydive' | 'http' | 'stdio'
 
 /** 判断字符串是否为合法场景值：预设 id 在目录里是 string，传给 newDraft 前必须收窄。 */
 export function isScene(value: string): value is Scene {
-  return value === 'github' || value === 'feishu' || value === 'http' || value === 'stdio'
+  return value === 'github' || value === 'feishu' || value === 'miniskydive' || value === 'http' || value === 'stdio'
 }
 export interface Pair { key: string; value: string }
 export interface Issue { field: string; message: string }
 const github = findMcpCatalogEntry('github')
 const feishu = findMcpCatalogEntry('feishu')
+const miniskydive = findMcpCatalogEntry('miniskydive')
 
 /** 仅处理参数边界、成对引号和转义，保留 Windows 路径中的普通反斜杠。 */
 export function splitCommand(line: string): string[] | null {
@@ -70,11 +75,13 @@ export function joinCommand(parts: readonly string[]): string {
 
 export function newDraft(scene: Scene) {
   const entry = findMcpCatalogEntry(scene)
-  const line = entry?.transport === 'stdio' && entry.command && scene === 'github'
+  const line = entry?.transport === 'stdio' && entry.command && (scene === 'github' || scene === 'miniskydive')
     ? joinCommand([entry.command, ...entry.args])
     : ''
+  // 工具使用方式默认值按场景区分：桌面操控类预设不直出工具，需模型显式拉取（deferred）以降低误触发面；其余沿用 codemode。
+  const defaultExposure = scene === 'miniskydive' ? 'deferred' : 'codemode'
   return {
-    scene, name: entry?.name ?? '', description: entry?.description ?? '', exposure: 'codemode',
+    scene, name: entry?.name ?? '', description: entry?.description ?? '', exposure: defaultExposure,
     line, cwd: '', appId: '', secret: '', url: entry?.url ?? '',
     auth: entry?.bearerTokenEnvVar ? 'bearer' : 'auto', source: 'env',
     variable: entry?.bearerTokenEnvVar ?? '', token: '', registration: 'auto',
@@ -191,6 +198,11 @@ export function toRequest(d: Draft): McpAddRequest | Issue {
       parts = [feishu.command, ...feishu.args.map(arg => arg === 'FEISHU_APP_ID' ? d.appId.trim() : arg === 'FEISHU_APP_SECRET' ? d.secret.trim() : arg)]
     }
     if (!parts?.[0]) return { field: 'line', message: '请填写启动命令并检查引号是否成对。' }
+    // MiniSkydive 预设预填了带占位符的命令：占位目录未替换时直接拒绝，避免把无效路径写进配置。
+    // 用户可能去引号或拼接路径，整 token 精确匹配会漏过，因此同时检查原始命令行与拆分后的各段。
+    const placeholder = miniskydive?.args.find(arg => arg.startsWith('<') && arg.endsWith('>'))
+    if (d.scene === 'miniskydive' && placeholder && (d.line.includes(placeholder) || parts.some(part => part.includes(placeholder))))
+      return { field: 'line', message: `请把命令中的 ${placeholder} 替换为克隆后的实际路径。` }
     return { ...common, transport: { kind: 'stdio', command: parts[0], args: parts.slice(1), env: pairs, cwd: d.cwd || null } }
   }
   const url = d.url.trim()

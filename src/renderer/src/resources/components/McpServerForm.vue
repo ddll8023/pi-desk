@@ -39,7 +39,7 @@ const argsOpen = ref(false)
 
 const form = computed(() => props.draft)
 const http = computed(() => form.value.scene === 'http')
-const preset = computed(() => form.value.scene === 'github' || form.value.scene === 'feishu')
+const preset = computed(() => form.value.scene === 'github' || form.value.scene === 'feishu' || form.value.scene === 'miniskydive')
 const keyLabel = computed(() => http.value ? '请求头' : '环境变量')
 const parts = computed(() => splitCommand(form.value.line))
 
@@ -121,7 +121,11 @@ defineExpose({ focusIssue, clearError, bulkOpen })
       :model-value="http ? 'http' : 'stdio'"
       @update:model-value="onTransportChange"
     />
-    <p v-else-if="preset" class="hint-text">{{ form.scene === 'github' ? 'GitHub 官方本地服务，首次调用工具时在浏览器完成授权。' : '飞书开放平台官方包；App ID 与 Secret 将明文写入全局 mcp.json。' }}</p>
+    <p v-else-if="preset" class="hint-text">{{
+      form.scene === 'github' ? 'GitHub 官方本地服务，首次调用工具时在浏览器完成授权。'
+        : form.scene === 'miniskydive' ? 'MiniSkydive 桌面操控；需先克隆上游仓库并执行 install.sh 安装，再把下方命令中的目录占位符替换为实际路径。桌面键鼠输入不可回滚。'
+          : '飞书开放平台官方包；App ID 与 Secret 将明文写入全局 mcp.json。'
+    }}</p>
 
     <div data-field="name">
       <label for="mcp-name" class="field-label">服务器名称</label>
@@ -155,7 +159,7 @@ defineExpose({ focusIssue, clearError, bulkOpen })
       </div>
     </template>
 
-    <template v-else-if="form.scene === 'github' || form.scene === 'stdio'">
+    <template v-else-if="form.scene === 'github' || form.scene === 'miniskydive' || form.scene === 'stdio'">
       <div data-field="line">
         <div class="mcp-form-line">
           <label for="mcp-line" class="field-label">启动命令</label>
@@ -166,6 +170,7 @@ defineExpose({ focusIssue, clearError, bulkOpen })
         </div>
         <input id="mcp-line" v-model="form.line" class="text-control mt-1 font-mono" placeholder="npx -y example-server" spellcheck="false" autocomplete="off" :aria-invalid="!!message('line')">
         <p v-if="message('line')" role="alert" class="mcp-form-error">{{ message('line') }}</p>
+        <p v-if="form.scene === 'miniskydive'" class="hint-text mt-1.5">把 &lt;MiniSkydive 仓库目录&gt; 替换为本机克隆仓库的路径后才能保存；上游工具面与系统权限说明见预设卡「前置」。</p>
         <div v-if="argsOpen" class="mcp-form-fold mt-2">
           <p v-if="!parts" class="hint-text">引号未闭合，请先修正启动命令。</p>
           <div v-else class="mcp-form-stack">
