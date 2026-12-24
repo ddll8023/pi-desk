@@ -35,9 +35,25 @@ export interface LogHostHandle {
   readonly release: () => void
 }
 
+export interface LogHostPoolMetrics {
+  warmRequested: number
+  warmStarted: number
+  warmMerged: number
+  warmReplaced: number
+  warmHitReady: number
+  warmHitInFlight: number
+  warmMiss: number
+  adopted: number
+  evictedIdle: number
+  evictedCapacity: number
+  evictedFailed: number
+}
+
 export interface LogHostPoolOptions {
   /** 建立只读宿主；编号由本池分配，不与运行实例编号共用命名空间语义。 */
   readonly create: (hostId: number) => SdkHostManager
+  /** 可选耗时日志输出；未提供时不落盘，避免单元测试污染应用日志。 */
+  readonly onLog?: (line: string) => void
 }
 
 export class LogHostPool {
@@ -45,8 +61,33 @@ export class LogHostPool {
   /** 池编号与运行实例编号错开：两类宿主在日志与状态里不会互相冒充。 */
   private hostSeed = 10_000
   private shuttingDown = false
+  /** 后台预热最多只允许 1 个宿主处于初始化阶段，避免冷盘窗口多进程争抢拖长至数十秒。 */
+  private activeWarmProject: string | null = null
+  private pendingWarmProject: string | null = null
+  private readonly metrics: LogHostPoolMetrics = {
+    warmRequested: 0,
+    warmStarted: 0,
+    warmMerged: 0,
+    warmReplaced: 0,
+    warmHitReady: 0,
+    warmHitInFlight: 0,
+    warmMiss: 0,
+    adopted: 0,
+    evictedIdle: 0,
+    evictedCapacity: 0,
+    evictedFailed: 0
+  }
 
-  constructor(private readonly options: LogHostPoolOptions) {}
+  private readonly options: LogHostPoolOptions
+
+  constructor(options: LogHostPoolOptions) {
+    this.options = options
+  }
+
+  /** 返回当前宿主池运行指标快照，用于性能观测与单测断言。 */
+  getMetrics(): LogHostPoolMetrics {
+    return { ...this.metrics }
+  }
 
   /**
    * 取得该项目的解析宿主：命中同项目的可用宿主就复用，否则新建一个。
@@ -70,15 +111,70 @@ export class LogHostPool {
     return entry === null ? null : this.lease(entry)
   }
 
-  /** 预热：为该项目保住一个已就绪宿主，失败只是退回冷启动，不向页面报错。 */
+  /**
+   * 预热：后台单飞限流（最多同时初始化 1 个宿主），不阻塞前台 `acquire`/`take`。
+   * - 同项目已在池内就绪或正在预热时合并请求；
+   * - 用户切换项目时用最新活动项目替换排队中的过期预热目标；
+   * - 失败只是退回冷启动，不向页面报错。
+   */
   warm(projectPath: string): void {
     if (this.shuttingDown) return
-    try {
-      const lease = this.acquire(projectPath)
-      void lease.host.ensureStarted().catch(() => undefined).finally(lease.release)
-    } catch {
-      /* 预热是可放弃的优化。 */
+    this.metrics.warmRequested += 1
+    const existing = this.findUsable(projectPath)
+    if (existing !== null || this.activeWarmProject === projectPath) {
+      this.metrics.warmMerged += 1
+      return
     }
+    if (this.activeWarmProject !== null) {
+      if (this.pendingWarmProject === projectPath) {
+        this.metrics.warmMerged += 1
+        return
+      }
+      if (this.pendingWarmProject !== null) this.metrics.warmReplaced += 1
+      this.pendingWarmProject = projectPath
+      return
+    }
+    this.startWarm(projectPath)
+  }
+
+  /** 启动单个后台预热任务；完成后若仍有最新排队项目，按串行方式继续。 */
+  private startWarm(projectPath: string): void {
+    if (this.shuttingDown) return
+    const existing = this.findUsable(projectPath)
+    if (existing !== null) {
+      this.metrics.warmMerged += 1
+      this.drainPendingWarm()
+      return
+    }
+    this.activeWarmProject = projectPath
+    this.metrics.warmStarted += 1
+    const startedAt = Date.now()
+    let lease: LogHostHandle
+    try {
+      lease = this.acquire(projectPath)
+    } catch {
+      this.activeWarmProject = null
+      this.drainPendingWarm()
+      return
+    }
+    void lease.host.ensureStarted()
+      .then(() => {
+        this.options.onLog?.(`[timing] source=main hostId=${lease.hostId} stage=pool-warm wait=${Date.now() - startedAt}`)
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        lease.release()
+        if (this.activeWarmProject === projectPath) this.activeWarmProject = null
+        this.drainPendingWarm()
+      })
+  }
+
+  /** 消费排队中的最新活动项目预热目标。 */
+  private drainPendingWarm(): void {
+    if (this.shuttingDown || this.activeWarmProject !== null || this.pendingWarmProject === null) return
+    const next = this.pendingWarmProject
+    this.pendingWarmProject = null
+    this.startWarm(next)
   }
 
   /** 按宿主对象与项目接管；已有读取仍在同一进程完成，不再受原池的回收安排影响。 */
@@ -93,16 +189,27 @@ export class LogHostPool {
   take(projectPath: string, preferred?: SdkHostManager): SdkHostManager | null {
     if (this.shuttingDown) return null
     const entry = this.findUsable(projectPath, preferred)
-    if (entry === null) return null
+    if (entry === null) {
+      this.metrics.warmMiss += 1
+      return null
+    }
+    const state = entry.host.getStatus().state
+    if (state === 'ready') this.metrics.warmHitReady += 1
+    else this.metrics.warmHitInFlight += 1
+    this.metrics.adopted += 1
     if (entry.timer !== null) clearTimeout(entry.timer)
     entry.timer = null
     this.entries.delete(entry.hostId)
+    if (this.activeWarmProject === projectPath) this.activeWarmProject = null
+    this.options.onLog?.(`[timing] source=main hostId=${entry.hostId} stage=pool-take state=${state}`)
     return entry.host
   }
 
   /** 退出编排：阻止新宿主并并行关闭；全部任务结束后报告原始失败。 */
   async shutdown(): Promise<void> {
     this.shuttingDown = true
+    this.pendingWarmProject = null
+    this.activeWarmProject = null
     const entries = [...this.entries.values()]
     this.entries.clear()
     for (const entry of entries) if (entry.timer !== null) clearTimeout(entry.timer)
@@ -119,7 +226,8 @@ export class LogHostPool {
         || (preferred !== undefined && entry.host !== preferred)) continue
       const state = entry.host.getStatus().state
       if (state === 'failed' || state === 'stopping') {
-        void this.release(entry)
+        this.metrics.evictedFailed += 1
+        void this.release(entry, 'failed')
         continue
       }
       return entry
@@ -153,17 +261,20 @@ export class LogHostPool {
     if (entry.timer !== null) clearTimeout(entry.timer)
     entry.timer = setTimeout(() => {
       entry.timer = null
-      void this.release(entry)
+      void this.release(entry, 'idle')
     }, HOST_IDLE_RECLAIM_MS)
   }
 
   /** 回收完成才删除登记；被占用或关闭失败时保留对象，稍后重新安排而不是丢失监督。 */
-  private async release(entry: PooledHost): Promise<void> {
+  private async release(entry: PooledHost, reason: 'idle' | 'capacity' | 'failed'): Promise<void> {
     if (this.shuttingDown || entry.releasing || entry.readers > 0 || this.entries.get(entry.hostId) !== entry) return
     if (entry.host.hasHistoryReads()) { this.touch(entry); return }
     entry.releasing = true
     if (entry.timer !== null) clearTimeout(entry.timer)
     entry.timer = null
+    if (reason === 'idle') this.metrics.evictedIdle += 1
+    else if (reason === 'capacity') this.metrics.evictedCapacity += 1
+    this.options.onLog?.(`[timing] source=main hostId=${entry.hostId} stage=pool-evict reason=${reason}`)
     let suspended = false
     try {
       suspended = await entry.host.suspend()
@@ -187,7 +298,7 @@ export class LogHostPool {
       if (excess <= 0) break
       if (entry.releasing || entry.unconfirmed || entry.readers > 0 || entry.host.hasHistoryReads()) continue
       excess -= 1
-      void this.release(entry)
+      void this.release(entry, 'capacity')
     }
   }
 }

@@ -1000,11 +1000,15 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
     // 前台换实例：把上一个实例的投影留底，再取回目标实例的分片；同一实例内换代由下面的重取收敛。
     let reusedSlice = false
     if (previousRunId !== status.runId) {
+      const switchStartedAt = performance.now()
+      // 保留原有 `switch` 的 appliedSeq 语义，另记 `switch-ms` 表示前台分片切换耗时（毫秒）。
       sample('switch', appliedSeq, previousRunId ?? 0, appliedRuntimeId ?? 0, pendingSeq)
       if (previousRunId !== null) stashProjection(previousRunId)
       // 目标实例未就绪时没有可展示的投影，分片留在表里等它重新就绪。
       if (status.state === 'ready' && logPage.value === null) {
+        const restoreStartedAt = performance.now()
         restoreProjection(status.runId)
+        sample('projection-restore', performance.now() - restoreStartedAt, status.runId ?? 0, status.runtimeId ?? 0, status.projectionSeq ?? 0)
         sample('switch', appliedSeq, status.runId ?? 0, status.runtimeId ?? 0, status.projectionSeq ?? 0)
         // 绑定匹配且本地已同步的分片可先复用，仍须与就绪状态携带的宿主序号比较。
         reusedSlice = status.runId !== null && status.runtimeId !== null && status.info?.sessionId != null
@@ -1012,6 +1016,7 @@ export function createRuntimeCore(deps: RuntimeCoreDeps): RuntimeCore {
           && appliedRunId === status.runId && appliedRuntimeId === status.runtimeId
           && projectionSync.value === 'synced' && status.projectionSeq === appliedSeq
       } else resetProjection()
+      sample('switch-ms', performance.now() - switchStartedAt, status.runId ?? 0, status.runtimeId ?? 0, status.projectionSeq ?? 0)
     }
     if (targetChanged || sessionChanged) {
       if (status.state === 'ready' && logPage.value === null) {

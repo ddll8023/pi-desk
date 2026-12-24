@@ -1,5 +1,6 @@
 /** 会话性能事件只允许固定阶段和数值，不接收任意日志文本。 */
-const stages = ['submit', 'prepared', 'accepted', 'receive', 'apply', 'snapshot', 'switch', 'retry',
+const stages = ['submit', 'prepared', 'accepted', 'receive', 'apply', 'snapshot', 'switch', 'switch-ms',
+  'projection-restore', 'history-load', 'retry',
   'vue', 'frame', 'markdown', 'math', 'layout', 'long-task', 'frame-gap', 'render-lag',
   'cancel', 'first-text', 'slow-first', 'ack-lag', 'start', 'warm', 'cold', 'host', 'forward', 'ack', 'resync'] as const
 export type SessionStage = typeof stages[number]

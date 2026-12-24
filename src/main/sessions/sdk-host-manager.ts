@@ -182,7 +182,7 @@ function hostLogPath(): string {
   return join(app.getPath('userData'), 'logs', 'sdk-host.log')
 }
 
-function appendHostLog(message: string): void {
+export function appendHostLog(message: string): void {
   try {
     mkdirSync(dirname(hostLogPath()), { recursive: true })
     appendFileSync(hostLogPath(), `${new Date().toISOString()} ${message}\n`, 'utf8')
@@ -759,7 +759,7 @@ export class SdkHostManager {
       const frame = await this.request(record, { version: SDK_HOST_PROTOCOL_VERSION, hostId: record.hostId,
         requestId, type: 'session', action, expectedBindingId: expected.bindingId, interrupt, target }, SESSION_TIMEOUT_MS, WRITE_SETTLE_TIMEOUT_MS)
       // 首个新对话的等待主要落在这一段：会话装配、模型作用域与会话文件建立都在宿主侧同步完成。
-      appendHostLog(`[timing] source=main hostId=${record.hostId} stage=session-${action} wait=${Date.now() - submittedAt}`)
+      appendHostLog(`[timing] source=main hostId=${record.hostId} sdk=${this.snapshot.sdkVersion ?? 'unknown'} stage=session-${action} wait=${Date.now() - submittedAt}`)
       if (frame.type !== 'session-result') throw new SdkHostError('HOST_PROTOCOL_ERROR', 'SDK 会话结果不符合契约。')
       if (frame.cancelled) this.currentTarget = previousTarget
       return { status: this.getSessionStatus(), cancelled: frame.cancelled }
@@ -1041,7 +1041,7 @@ export class SdkHostManager {
       current.established = true
       current.ready = true
       recordSession('start', this.options.runId, 0, 0, Date.now() - startedAt)
-      appendHostLog(`[timing] source=main hostId=${current.hostId} stage=host-start`
+      appendHostLog(`[timing] source=main hostId=${current.hostId} sdk=${frame.sdkVersion ?? 'unknown'} stage=host-start`
         + ` spawn=${spawnedAt - startedAt} memory-config=${configuredAt - spawnedAt}`
         + ` initialize=${initializedAt - configuredAt} handshake=${Date.now() - initializedAt}`)
       this.publish({ state: 'ready', hostId: current.hostId,

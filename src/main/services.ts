@@ -23,7 +23,7 @@ import { TurnSnapshotService } from './git/turn-snapshot-service'
 import { GitCleanupService } from './git/git-cleanup-service'
 import { UsageStatsService } from './usage/usage-stats-service'
 import { ProjectManager } from './projects/project-manager'
-import { createReadOnlyHost, SdkHostManager } from './sessions/sdk-host-manager'
+import { appendHostLog, createReadOnlyHost, SdkHostManager } from './sessions/sdk-host-manager'
 import { LogHostPool } from './sessions/log-host-pool'
 import { SdkRuntimeBridge } from './sessions/sdk-runtime-bridge'
 import { SessionManager } from './sessions/session-manager'
@@ -54,7 +54,8 @@ export const sessionRuns = new SessionRunRegistry<SdkHostManager | null>()
  * 因此这里传入同一份真实来源，不固定成关闭。
  */
 export const logHosts = new LogHostPool({
-  create: (hostId) => createReadOnlyHost({ hostId, memory: memoryManager.provider })
+  create: (hostId) => createReadOnlyHost({ hostId, memory: memoryManager.provider }),
+  onLog: appendHostLog
 })
 
 /** 页面会话主链后端：按注册表定位运行实例，宿主按需建立，失败分类在此映射回既有 Runtime 契约。 */
