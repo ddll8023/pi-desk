@@ -1,7 +1,7 @@
 /** 按需检索、受控保存与删除工具；Memory Skill 决定何时用记忆，有用性标注由模型在记忆实际影响任务时显式发起；月摘要发布和删除还须经过宿主确认。 */
 import { createHash, randomUUID } from 'node:crypto'
 import { readStyleBatch, styleSourceId } from './style-source'
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import type { JsonValue } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionToolContext } from '@earendil-works/pi-coding-agent'
 import { CONTROL_TYPE, applicableProfiles, resolveProjectId, resolveProjectTarget } from './context'

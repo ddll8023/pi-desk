@@ -6,7 +6,7 @@
  * `read_background_output` 的输出尾部，工具本身不宣告成功；`stop_background` 终止进程树。
  * 会话关闭时由宿主统一终止全部登记进程，不依赖模型清理。
  */
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import type { JsonValue } from '@earendil-works/pi-ai'
 import type { ExtensionAPI, ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { BACKGROUND_OUTPUT_DEFAULT_LINES, BACKGROUND_OUTPUT_MAX_LINES } from '../../shared/runtime/background'

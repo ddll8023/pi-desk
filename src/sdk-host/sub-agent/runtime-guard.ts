@@ -11,7 +11,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import { extname, isAbsolute, resolve } from 'node:path'
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { isInsideWriteScope, realpathOfTarget } from '../write-scope'
 

@@ -6,7 +6,7 @@
  * 优先走宿主扩展方法 `piDeskRequestApproval`；不具备该能力的宿主回退到标准 `ctx.ui.confirm`，
  * 无交互界面时明确拒绝放行，绝不把缺失 UI 或异常当作已获批准。
  */
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import type { ExtensionContext, ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { EXTENSION_CONFIRM_MESSAGE_MAX_CHARS } from '../shared/extension-ui-api'
 import type {

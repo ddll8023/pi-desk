@@ -15,7 +15,7 @@
  * 记忆插件停用时本工具也随之拒绝 memory.candidates：卡片按钮写记忆走的是主进程通道，
  * 放开它等于给裁剪留出第二条写入路径。
  */
-import { Type } from '@earendil-works/pi-ai'
+import { Type } from 'typebox'
 import type { ExtensionFactory } from '@earendil-works/pi-coding-agent'
 import { MEMORY_RECORD_TYPES } from '../shared/memory-api'
 import {
