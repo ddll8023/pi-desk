@@ -1283,6 +1283,7 @@ export class SdkSessionRuntime {
               skillsDir: resolve(this.options.productResourcesDir, 'skills'),
               guardPath: resolve(this.options.productResourcesDir, '../sub-agent-write-guard.mjs'),
               runtimeGuardPath: resolve(this.options.productResourcesDir, '../sub-agent-runtime-guard.mjs'),
+              productResourcesDir: this.options.productResourcesDir,
               agentDir: this.options.agentDir,
               sharedAgentDir: this.options.sharedAgentDir,
               projectTrusted: target.trusted,

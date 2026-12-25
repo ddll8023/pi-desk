@@ -125,6 +125,26 @@ function providerDisplayName(entry: ModelsConfigProvider): string {
   return entry.id
 }
 
+/** 仅当条目显式声明了非空 baseUrl 时，才视为可从端点直接拉取模型的自定义端点。 */
+function hasEndpointBaseUrl(entry: ModelsConfigProvider | null): boolean {
+  if (entry === null) return false
+  try {
+    const parsed: unknown = JSON.parse(entry.json)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false
+    const baseUrl = (parsed as Record<string, unknown>).baseUrl
+    return typeof baseUrl === 'string' && baseUrl.trim() !== ''
+  } catch {
+    return false
+  }
+}
+
+/** 仅当纯自定义供应商，或内置供应商显式配置了非空 baseUrl 时，才走「从端点拉取模型」；其余内置供应商走 Pi 云端目录刷新。 */
+function usesEndpointModelFetch(row: ProviderRow): boolean {
+  const isBuiltinProvider = authProviders.value.some(provider => provider.providerId === row.id)
+  if (!isBuiltinProvider) return row.entry !== null
+  return hasEndpointBaseUrl(row.entry)
+}
+
 function hiddenIdsOf(provider: string): ReadonlySet<string> {
   return new Set(hiddenModels.value.filter(hidden => hidden.provider === provider).map(hidden => hidden.modelId))
 }
@@ -535,9 +555,9 @@ function refreshAll(): void {
   else void runtimeStore.refreshModelPreview(true)
 }
 
-/** 自定义端点先导入草稿；内置目录交给 Pi 刷新。 */
+/** 自定义端点先导入草稿；内置目录（含仅带部分覆盖字段但未换 baseUrl 的条目）交给 Pi 刷新。 */
 async function onRefreshModels(row: ProviderRow): Promise<void> {
-  if (row.entry !== null) return startEdit(row, true)
+  if (usesEndpointModelFetch(row)) return startEdit(row, true)
   if (refreshingProviderId.value !== null) return
   refreshingProviderId.value = row.id
   notice.value = null
@@ -697,7 +717,7 @@ onUnmounted(() => authStore.dispose())
               <template v-else>
                 <span>{{ selectedProviderRow.authStatus.storedType !== null ? '已保存凭据' : selectedProviderRow.authStatus.configured ? '已配置' : '未配置凭据' }}</span>
                 <AppButton v-if="!configLoading && parseError === null" variant="compact" :disabled="configBusy || refreshingProviderId === selectedProviderRow.id" @click="onRefreshModels(selectedProviderRow)">
-                  {{ selectedProviderRow.entry !== null ? '从端点拉取模型' : refreshingProviderId === selectedProviderRow.id ? '正在刷新…' : '刷新模型目录' }}
+                  {{ usesEndpointModelFetch(selectedProviderRow) ? '从端点拉取模型' : refreshingProviderId === selectedProviderRow.id ? '正在刷新…' : '刷新模型目录' }}
                 </AppButton>
                 <AppButton v-if="selectedProviderHasOverlay" variant="ghost" :disabled="configBusy" @click="startEditOverlay(selectedProviderRow)">编辑模型覆盖 JSON</AppButton>
                 <button ref="providerSettingsTrigger" type="button" class="model-settings__provider-trigger" aria-haspopup="dialog" @click="providerDrawerOpen = true">供应商设置</button>

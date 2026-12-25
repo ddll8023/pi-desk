@@ -8,7 +8,7 @@
  *   （`compat`、`thinkingLevelMap`、`cost` 等）一律原样保留；不读也不写 Pi 的
  *   其他配置文件（`settings.json`、`auth.json`、`mcp.json`）。
  * - 只声明了 `modelOverrides` 的条目属于覆盖层：单独投影为 `overlays`，不进供应商清单，
- *   避免内置 provider 因此被当成自定义供应商。
+ *   避免内置 provider 因此被当成自定义供应商；空对象条目在读取时直接跳过，不归入供应商清单或覆盖层。
  * - 凭据边界：回传前把 `apiKey` 与 `headers` 的值替换为哨兵，保存时按位置还原为磁盘上的原值。
  *   本模块不把密钥写进日志、错误文本或页面快照。
  * - 写入是同目录临时文件加改名替换；写入前比对上次读盘记录的文件标识，磁盘被其他写入者改过
@@ -180,7 +180,7 @@ function readProviders(
   const overlayEntries: ModelsConfigOverlayEntry[] = []
   let truncated = false
   for (const [id, value] of Object.entries(raw)) {
-    if (!isRecord(value)) continue
+    if (!isRecord(value) || isEmptyRecord(value)) continue
     if (isOverlayOnlyEntry(value)) {
       if (overlays.length < MODELS_CONFIG_MAX_OVERLAYS) overlays.push(...readModelOverrides(id, value))
       else truncated = true

@@ -23,6 +23,7 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { compareVersions } from '../../shared/version-compare'
 import { isRetiredExtension } from '../../shared/retired-extensions'
+import { isBuiltinExtension } from '../../shared/builtin-extensions'
 import { loadSdkModule, majorVersion, readBundledSdkVersion, readCurrentVersion } from '../../shared-process/runtime'
 import type { SdkModule } from '../../shared-process/runtime'
 import type { ExtensionUpdateInfo, PiAgentUpdateInfo, PiAgentUpdateStatus, UpdateCheckReport } from '../../shared/updates-api'
@@ -328,10 +329,11 @@ async function main(): Promise<void> {
     const settingsManager = sdk.SettingsManager.create(cwd, agentDir)
     const packageManager = new sdk.DefaultPackageManager({ cwd, agentDir, settingsManager })
     const configured = packageManager.listConfiguredPackages()
-    // 已退役的包不进检查报告：设置页列表里不出现，也无法从这里发起更新或触发启动自动更新。
-    // 只过滤报告，不改写用户的包声明。
+    // 已退役或已随包内置的扩展不进检查报告：前者不再加载，后者随桌面端发版统一管理，
+    // 不让用户在设置页重复更新。只过滤报告，不改写用户的包声明。
     extensions = await Promise.all(configured
-      .filter((entry) => !isRetiredExtension(entry.source, entry.installedPath))
+      .filter((entry) => !isRetiredExtension(entry.source, entry.installedPath)
+        && !isBuiltinExtension(entry.source, entry.installedPath))
       .map((entry) => {
         const target = { source: entry.source, scope: entry.scope, installedPath: entry.installedPath }
         switch (sourceType(entry.source)) {

@@ -1,9 +1,10 @@
 /**
- * 内置 github-mcp-server 二进制预检与暂存：按当前主机平台与架构准备官方发行版，
- * 校验归档 SHA-256 后缓存到 build/mcp-binaries/<platform>-<arch>/，再同步到 out/mcp-bin/ 供开发与打包使用。
+ * 内置 github-mcp-server 二进制预检与暂存：按目标平台与架构准备官方发行版（缺省为当前主机；
+ * 跨平台出包时由出包入口显式传入目标平台），校验归档 SHA-256 后缓存到
+ * build/mcp-binaries/<platform>-<arch>/，再同步到 out/mcp-bin/ 供开发与打包使用。
  *
  * 只处理官方预构建的四个桌面目标（darwin-arm64、darwin-x64、win32-x64、win32-arm64），
- * 不做跨平台拉取，也不污染源码目录或用户代理配置目录；离线时若缓存完整则复用，缺失则明确报错。
+ * 不污染源码目录或用户代理配置目录；离线时若缓存完整则复用，缺失则明确报错。
  */
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
@@ -58,11 +59,13 @@ const TARGET_SPECS = {
   }
 }
 
-function currentTargetSpec() {
-  const key = `${process.platform}-${process.arch}`
+function currentTargetSpec(targetPlatform, targetArch) {
+  const platform = targetPlatform ?? process.platform
+  const arch = targetArch ?? process.arch
+  const key = `${platform}-${arch}`
   const spec = TARGET_SPECS[key]
   if (!spec) {
-    throw new Error(`当前平台架构 ${key} 暂未配置对应的 github-mcp-server 随包发行版。`)
+    throw new Error(`平台架构 ${key} 暂未配置对应的 github-mcp-server 随包发行版。`)
   }
   return { key, ...spec }
 }
@@ -241,7 +244,7 @@ async function downloadAndCache(spec) {
   }
 }
 
-/** 将当前平台对应的缓存二进制同步到 out/mcp-bin/ 并清除异平台残留文件。 */
+/** 将目标平台对应的缓存二进制同步到 out/mcp-bin/ 并清除异平台残留文件。 */
 function syncOutputBinary(cachedBinaryPath, binaryName) {
   mkdirSync(outputDir, { recursive: true })
   for (const entry of readdirSync(outputDir, { withFileTypes: true })) {
@@ -256,16 +259,16 @@ function syncOutputBinary(cachedBinaryPath, binaryName) {
   return targetPath
 }
 
-/** 准备当前主机平台的 github-mcp-server 二进制到 out/mcp-bin/。 */
-export async function ensureGithubMcp() {
-  const spec = currentTargetSpec()
+/** 准备目标平台的 github-mcp-server 二进制到 out/mcp-bin/；缺省目标为当前主机平台。 */
+export async function ensureGithubMcp(targetPlatform, targetArch) {
+  const spec = currentTargetSpec(targetPlatform, targetArch)
   const cachedPath = await downloadAndCache(spec)
   return syncOutputBinary(cachedPath, spec.binaryName)
 }
 
-/** 确保 out/mcp-bin/ 已有与当前版本及缓存 SHA-256 校验一致的二进制，并具备可执行权限（不触发网络下载）。 */
-export function ensureGithubMcpExecutable() {
-  const spec = currentTargetSpec()
+/** 确保 out/mcp-bin/ 已有目标平台与当前版本及缓存 SHA-256 校验一致的二进制，并具备可执行权限（不触发网络下载）。 */
+export function ensureGithubMcpExecutable(targetPlatform, targetArch) {
+  const spec = currentTargetSpec(targetPlatform, targetArch)
   const targetPath = join(outputDir, spec.binaryName)
   if (!existsSync(targetPath) || !statSync(targetPath).isFile()) {
     throw new Error(`缺少随包二进制 ${targetPath}；请先执行 npm run setup 或 node scripts/ensure-github-mcp.mjs。`)

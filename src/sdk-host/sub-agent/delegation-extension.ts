@@ -25,6 +25,7 @@ import type { ThinkingLevel } from '../../shared/runtime-api'
 import { customProblem, resolveCustomRole } from './custom-role'
 import { SUB_AGENT_TYPES as TASK_TYPES, SUB_AGENT_SKILLS, SUB_AGENT_WRITE_POLICY, ROLE_NAME_LIMIT, normalizeRoleName, type CustomPayload } from '../../shared/sub-agent-types'
 import { collectSkillSources } from '../../shared-process/skill-sources'
+import { resolveWebAccessExtensionPath } from '../../shared-process/builtin-extensions'
 import { DEFAULT_SUB_AGENT_CONCURRENCY, MAX_SUB_AGENT_CONCURRENCY, MIN_SUB_AGENT_CONCURRENCY } from '../../shared/preferences-api'
 import type { SubAgentModelPreference } from '../../shared/preferences-api'
 import { SUB_AGENT_VIEW_LIMITS, type SubAgentPhase as SnapshotPhase } from '../../shared/sub-agent-view'
@@ -41,7 +42,9 @@ export interface SubAgentWorkerConfig {
   readonly guardPath: string
   /** 通用运行守卫扩展绝对路径；所有子代理以 `-e` 显式加载，提供软收敛、去重、batch_read、二进制文档拒绝，软收敛时取消自动压缩并关闭思考，硬截止中止流式输出。 */
   readonly runtimeGuardPath?: string
-  /** 产品自己的 Pi agent 目录；调研任务据此定位首启导入的 pi-web-access 扩展入口，并与 sharedAgentDir 共同作为子代理技能来源。 */
+  /** 随包 agent 资源目录；据此探测随包内置扩展目录（优先加载内置 pi-web-access）。 */
+  readonly productResourcesDir?: string
+  /** 产品自己的 Pi agent 目录；调研任务内置缺失时回退据此定位 pi-web-access，并与 sharedAgentDir 共同作为子代理技能来源。 */
   readonly agentDir: string
   /** 只读共享 agent 目录（缺省 `~/.agents`）；与 agentDir、受信项目目录共同作为子代理技能来源。 */
   readonly sharedAgentDir: string
@@ -220,11 +223,11 @@ const ISOLATION_ARGS = ['--no-extensions', '--no-skills', '--no-prompt-templates
   '--no-context-files', '--no-mcp'] as const
 
 /**
- * 调研用的联网工具来自产品 agent 目录中的 pi-web-access（随 npm 目录首启导入）：子进程带 `--no-extensions`，
- * 只能由宿主按已安装位置显式 `-e` 加载。找不到入口时任务直接失败，不降级成本地调研。
+ * 调研用的联网工具优先来自随包内置的 `pi-web-access`，缺失时回退产品 agent 目录中的 npm 副本：
+ * 子进程带 `--no-extensions`，只能由宿主按已定位路径显式 `-e` 加载。找不到入口时任务直接失败，不降级成本地调研。
  */
-function resolveWebAccessPath(agentDir: string): string {
-  return resolve(agentDir, 'npm', 'node_modules', 'pi-web-access', 'dist', 'index.js')
+function resolveWebAccessPath(agentDir: string, productResourcesDir?: string): string {
+  return resolveWebAccessExtensionPath(agentDir, productResourcesDir).path
 }
 
 /**
@@ -1381,11 +1384,11 @@ export function createSubAgentDelegationExtension(config: SubAgentWorkerConfig,
         const runtimeGuardPath = config.runtimeGuardPath !== undefined && existsSync(config.runtimeGuardPath)
           ? config.runtimeGuardPath
           : null
-        // 调研的联网工具由产品 agent 目录中的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
+        // 调研的联网工具优先由随包内置的 pi-web-access 提供：`--no-extensions` 下只能显式 `-e` 加载。
         const needsWeb = spec.type === 'research' || (spec.type === 'custom' && payload.web === true)
-        const webAccessPath = needsWeb ? resolveWebAccessPath(config.agentDir) : null
+        const webAccessPath = needsWeb ? resolveWebAccessPath(config.agentDir, config.productResourcesDir) : null
         if (webAccessPath !== null && !existsSync(webAccessPath)) {
-          const message = `未找到联网扩展：${webAccessPath}（首启从共享目录导入 npm 目录后可用）`
+          const message = `未找到联网扩展：${webAccessPath}（请确认随包内置扩展或产品 npm 目录中的 pi-web-access 可用）`
           state.phase = 'failed'
           state.extra = { errorCode: 'web_unavailable', errorMessage: message }
           return failure(spec.type, spec.taskId, 'web_unavailable', message, Date.now() - taskStart)

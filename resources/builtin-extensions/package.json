@@ -1,0 +1,10 @@
+{
+  "name": "pi-desk-builtin-extensions",
+  "private": true,
+  "description": "pi-desk 随包内置的配套 Pi 扩展清单（独立于根 package.json，避免 undici 等依赖主版本冲突）",
+  "dependencies": {
+    "@ff-labs/pi-fff": "0.12.1",
+    "@juicesharp/rpiv-ask-user-question": "2.16.0",
+    "pi-web-access": "0.49.0"
+  }
+}

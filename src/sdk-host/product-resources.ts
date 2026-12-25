@@ -21,6 +21,8 @@ import type {
 import { RESOURCE_ISSUE_LIMIT, isResourceIssue } from '../shared/runtime-api'
 import type { ResourceIssue } from '../shared/runtime-api'
 import { isRetiredExtension } from '../shared/retired-extensions'
+import { isBuiltinExtension } from '../shared/builtin-extensions'
+import { resolveBuiltinExtensionEntries } from '../shared-process/builtin-extensions'
 import { collectSkillSources } from '../shared-process/skill-sources'
 import { MEMORY_TOOL_NAMES } from './memory/tool-names'
 import {
@@ -220,10 +222,16 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
       .map(item => item.trim())
       .filter(Boolean)
   )
+  const builtinExtensionPaths = resolveBuiltinExtensionEntries(input.directory)
   for (const resource of resolved.extensions) {
     if (!resource.enabled) continue
     // 阻止存量配置重新加载已退役的 Antigravity 扩展；判定与版本检查共用一份名单，不改写用户配置。
     if (isRetiredExtension(resource.path)) {
+      continue
+    }
+    // 已随包内置的配套扩展（pi-web-access、rpiv-ask-user-question、pi-fff）由下方显式加载；
+    // 跳过用户 agent 目录或项目配置里的同名副本，避免双份注册触发工具冲突。
+    if (builtinExtensionPaths.length > 0 && isBuiltinExtension(resource.path)) {
       continue
     }
     // 产品件与内联例子不在发现结果里；其余都是用户自装的扩展与包，按原样显式加载。
@@ -291,6 +299,7 @@ export async function prepareProductResources(sdk: Sdk, input: ProductResourceIn
       noSkills: true,
       additionalExtensionPaths: [
         ...bundle.extensions.map(item => agentResourcePath(bundle.root, item.entry)),
+        ...builtinExtensionPaths,
         ...externalExtensions
       ],
       // 显式给出总线：扩展从这里订阅，宿主推送也走同一实例，不依赖加载结果反取。

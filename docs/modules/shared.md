@@ -86,6 +86,7 @@
 | `src/shared-process/process-tree-termination.ts` | 跨平台进程树终止 | 受管入口、资源探测、认证及终端守护进程 |
 | `src/shared-process/runtime.ts` | SDK 发布目录布局、当前版本指针、SDK 入口解析、动态加载及自带版本回退 | 主进程运行时解析、SDK 宿主、认证、CLI、版本检查、安装入口 |
 | `src/shared-process/agent-resources.ts` | 产品 Agent 资源固定布局、清单读取与内容指纹、组件摘要 | 主进程资源目录定位、SDK 宿主的产品资源装配 |
+| `src/shared-process/builtin-extensions.ts` | 随包内置配套扩展（清单与去重判定见 `src/shared/builtin-extensions.ts`）的打包态/开发态目录与入口定位 | SDK 宿主产品资源装配、调研子代理联网扩展定位 |
 | `src/shared-process/memory-runtime.ts` | 桌面记忆宿主配置（version 5，含服务器连接）的受限校验与序列化 | 主进程记忆管理器、SDK 宿主的配置注入与回写 |
 | `src/shared-process/memory-token.ts` | 记忆服务器访问令牌的用户级位置与 `600` 写入（与 memory-manager 桥共用同一文件，无删除入口） | 桌面配置的地址保存与令牌读取 |
 

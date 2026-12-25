@@ -8,6 +8,9 @@ release/
 # 随包分发的 github-mcp-server 平台二进制本地缓存（按需拉取，不入库）
 build/mcp-binaries/
 
+# 随包分发的内置 Pi 扩展按平台安装缓存（构建按需准备，不入库）
+build/builtin-extensions/
+
 # Python 虚拟环境与缓存
 .venv/
 __pycache__/

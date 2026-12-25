@@ -27,7 +27,17 @@ files:
   # 不将旧工作区残留的隔离启动器产物及按平台 extraResources 分发的随包二进制重复打入 app 目录。
   - '!out/antigravity-windows/**'
   - '!out/mcp-bin/**'
+  - '!out/builtin-extensions/**'
   - '!out/notification-island/**'
+  # 剔除生产依赖中非运行时的 source map、类型声明与说明文档，显著降低 Windows 便携包碎文件数。
+  - '!node_modules/**/*.map'
+  - '!node_modules/**/*.d.ts'
+  - '!node_modules/**/*.d.mts'
+  - '!node_modules/**/*.d.cts'
+  - '!node_modules/**/README*'
+  - '!node_modules/**/CHANGELOG*'
+  - '!node_modules/**/HISTORY*'
+  - '!node_modules/**/CONTRIBUTING*'
   # 原版 Light UI 随前端分发，版权与许可文本必须一并保留。
   - licenses/lancer-light-ui-MIT.txt
   - licenses/lancer-light-ui-NOTICE.txt
@@ -50,6 +60,12 @@ win:
         - github-mcp-server.exe
     - from: licenses/github-mcp-server-third-party-windows.md
       to: bin/third-party-licenses.md
+    - from: out/builtin-extensions/package.json
+      to: builtin-extensions/package.json
+    - from: out/builtin-extensions/node_modules
+      to: builtin-extensions/node_modules
+      filter:
+        - '**/*'
 mac:
   extendInfo:
     NSFocusStatusUsageDescription: 仅在允许时读取专注状态，避免灵动岛在专注期间展开。
@@ -72,3 +88,9 @@ mac:
       to: bin/pi-island
     - from: licenses/github-mcp-server-third-party-darwin.md
       to: bin/third-party-licenses.md
+    - from: out/builtin-extensions/package.json
+      to: builtin-extensions/package.json
+    - from: out/builtin-extensions/node_modules
+      to: builtin-extensions/node_modules
+      filter:
+        - '**/*'
